@@ -1,0 +1,122 @@
+# GPU-PC — IBM PC (8086 / VGA) Emulator in WebGPU Shaders
+
+An IBM PC (Intel 8086/80186 + VGA + PC Speaker + Mouse + Disks) emulator running **100% inside GPU shaders** (WebGPU WGSL compute & fragment shaders).
+
+The host handles raw I/O and WebGPU pipeline management. All x86 instruction fetch/decode/execution, BIOS firmware execution, VGA register/planar memory logic, PIC/PIT/PPI/UART/mouse/disk DMA controllers, and 48 kHz PC Speaker audio synthesis run directly on the GPU.
+
+---
+
+## Architecture
+
+### 100% GPU Execution (`shaders/`)
+- **[`shaders/pc_cpu.wgsl`](../shaders/pc_cpu.wgsl)** — Single-workgroup WebGPU compute shader implementing the entire IBM PC motherboard:
+  - **Intel 8086 / 80186 CPU**: Complete real-mode instruction set, prefixes (segment overrides, `REP`/`REPE`/`REPNE`, `LOCK`), accurate 8086 flags (`0xF002` fixed bits and 8086 `PUSH SP` behavior so Windows 3.0 Real Mode and DOS extenders detect an 8086/186 cleanly), ModR/M decoding, `DIV`/`IDIV` `#DE` traps (`INT 0`), BCD (`DAA`/`DAS`/`AAA`/`AAS`/`AAM`/`AAD`), shifts/rotates, interruptible batched `REP` string ops, and 80186 instructions (`PUSHA`/`POPA`, `PUSH imm`, `IMUL imm`, `BOUND`, `ENTER`/`LEAVE`, `INS`/`OUTS`, `#UD` `INT 6`).
+  - **Memory & VGA Controller**: 1 MB PC RAM/ROM (`mem`) + 256 KB 4-plane packed-`u32` VGA VRAM (`vga_vram`, packing Planes 0–3 in bytes 0–3 of each `u32`). Full Sequencer, Graphics Controller (Write Modes 0–3, Read Modes 0–1, 4-byte hardware latches, barrel rotate, ALU raster ops, Set/Reset, Bit Mask), CRTC, Attribute Controller, 256-entry 18-bit DAC, Chain-4, Odd/Even, and CGA compatibility.
+  - **Chipset**: Dual 8259A PICs (IRQs 0–7), 8253/8254 PIT (Ch0 18.2 Hz timer, Ch1 DRAM refresh, Ch2 PC Speaker), 8255 PPI / 8042 Keyboard Controller (64-byte XT Set 1 scancode FIFO, IRQ1), CMOS/RTC wall-clock registers.
+  - **Mouse**:
+    - **8250 COM1 UART (`0x3F8–0x3FF`, IRQ4)** with full Microsoft Serial Mouse `'M'` handshake on RTS `0→1` and 3-byte relative packets (used by Windows 1.x / 2.x / 3.0 Real Mode and `CTMOUSE` / `MOUSE.COM`).
+    - **GPU Mouse Hardware Ports (`0x510–0x524`)** backing the BIOS `INT 33h` DOS mouse driver.
+  - **GPU DMA Disk Controller (`0x500–0x507`)**: Reads and writes `floppy` (up to 2.88 MB Drive A:) and `hdd` (up to 16 MB Drive C:) GPU storage buffers directly into PC RAM inside the compute shader.
+  - **48 kHz PC Speaker PCM Synthesizer**: The CPU shaders share [speaker.wgsl](../shaders/speaker.wgsl) to integrate PIT channel 2 pulses (Mode 2), square waves (Mode 3), and terminal-count PWM (Mode 0). The GPU also handles port `0x61` bit-bang PCM and speaker filtering.
+
+- **[`shaders/translate.wgsl`](../shaders/translate.wgsl)** — During automatic playback the GPU checks for tight loops after 12, 24 and 48 updates. A compact shader handles up to 100 frequently executed instruction bundles. It checks stack writes against decoded code, allows separate data and stack segments and passes the remaining cycles to the base shader in the same compute pass. Broader workloads use the full 96-update profile. It joins short branches, inlines direct near calls, reuses saved arguments and removes unused flag calculations. The host expands literal tokens and submits the shader asynchronously through WebGPU. Two low-coverage checks restore the base pipeline and start a fresh profile. Auto adjusts the number of dispatches while profiling based on how often the GPU runs out of fast slots. It uses a shorter fixed queue after the GPU confirms coverage. It checks up to three cached pipelines before requesting another compilation. The GPU validates blocks against the live instruction cache and maps entry addresses to consecutive IDs in workgroup memory. A register comparison can read a patched branch condition directly. A temporary byte patch outside generated code leaves those blocks active. The full shader evicts decoded pages that overlap the stack segment unless the current instruction or a pending patch prevents eviction. Other code changes, unsupported operations and interrupt boundaries return to the interpreter.
+- **[`shaders/uop_compile.wgsl`](../shaders/uop_compile.wgsl)** and **[`shaders/fast_exec.wgsl`](../shaders/fast_exec.wgsl)** — The page compiler also packs strided byte transfers into groups of up to fourteen planar VGA writes. The execution shader checks page, timing and self-modification boundaries before using a group. On a cache miss, it can run a byte-copy sequence directly from the live x86 instructions, including the trailing stores and far return after a timer interrupt. On shared code and stack pages, the compiler leaves space for stack writes without invalidating the code. The fast path also handles CMC, PUSHA, POPA, graphics controller reads and planar VGA latch copies. On an EMS page switch, the GPU workgroup saves and loads the 16 KiB frame in parallel.
+
+- **[`shaders/vga_render.wgsl`](../shaders/vga_render.wgsl)** — Fullscreen triangle fragment shader rasterizing directly from live GPU `vga_vram` and VGA hardware registers (zero CPU framebuffer conversion):
+  - Text modes (`00h/01h/02h/03h/07h`) with Plane-2 CP437 fonts, hardware blinking cursor, blink/bright background attribute toggle.
+  - VGA 256-color (`13h` 320×200 and Mode X planar 256-color) with split-screen (`Line Compare`) and smooth panning.
+  - CGA 4-color (`04h/05h`) & 2-color (`06h`) with authentic IBM 5153 RGBI palette (including brown).
+  - EGA/VGA 16-color & 2-color planar modes (`0Dh`, `0Eh`, `10h`, `11h`, `12h` up to 640×480×16).
+  - DOS `INT 33h` cursor overlay (automatically hidden when `mouse_shown < 0` so Windows renders its own pointer) and toggleable subtle CRT scanlines.
+
+### Native x86 BIOS (`bios/bios.asm` → `bios/bios.bin`)
+- 64 KB ROM at `F000:0000`, executed natively by the GPU-emulated 8086 CPU.
+- Full POST, IVT, BDA, authentic CP437 8×16 & 8×8 fonts (with the 8×8 lower font placed at exact IBM address `F000:FA6E`), `INT 08h/09h/10h/11h/12h/13h` (CHS + EDD LBA for A: and C:), `INT 14h/15h/16h` (with `HLT` idle), `INT 17h/19h/1Ah`, and built-in `INT 33h` DOS Mouse Driver (also exposed at fixed vector `F000:FF00`).
+
+### Minimal Host I/O Plumbing (`index.html`, `main.js`, `translator.js`, `audio-worklet.js`, `serve.mjs`)
+- The host queues raw input and disk images, submits compute and render passes, and forwards GPU-generated PCM in order. Playback starts with 200 ms at 48 kHz. The worklet reports consumed samples so the host can keep two more packets in flight and queue up to 90 ms extra during profiling and compilation. With audio running, automatic mode refills the queue on GPU completions and playback reports. Once translated code is active, it submits up to two 640-sample packets (13.3 ms each) at a time. Auto checks how many cycles the guest used to avoid raising the clock during idle waits. A low buffer reduces the guest cycle budget while the audio clock stays fixed.
+
+---
+
+## Quick Start
+
+Requires a WebGPU-capable browser (Chrome, Edge, or Safari) and Node.js:
+
+```bash
+cd pc-shader
+node serve.mjs
+```
+
+Open **http://localhost:8085** in your browser.
+
+Try [Monitor](../monitor.html) or [Studio](../studio.html) on the same server. Switch designs below the display without restarting the PC.
+
+In Monitor, drag the case to swivel or tilt it. Double-click the case to center it. Drag or scroll a knob to adjust it. Double-click a knob to restore its default. Full centers the tube and hides the room.
+
+[The 3D case](../monitor-model.js) shares a camera and a canvas with the tube. The GPU caches the case until a control or the viewing angle changes. [The CRT shader](../monitor.js) maps the live VGA raster onto convex glass with scanlines, phosphor glow and room reflections.
+
+1. Click the screen to capture the mouse and enable sound. Press `Esc` to release the mouse.
+2. FreeDOS 1.4 boots automatically from `disks/freedos.img` (Drive `A:`) with a 16 MB FAT16 hard disk mounted on Drive `C:` (`disks/hdd.img`).
+3. Try the included DOS demos at `A:\>`:
+   - `CPUTEST` — 10-part 8086/186 CPU, VGA Mode 12h planar, PIT/IRQ0, PC Speaker, INT 33h, and COM1 serial mouse self-test suite.
+   - `BREAKOUT` — VGA Mode 13h (320×200×256) Breakout game with mouse/keyboard controls and PC speaker sound effects.
+   - `PAINT` — VGA Mode 12h (640×480×16) planar paint program with mouse cursor, 16-color palette swatches, and brush sizes.
+   - `PIANO` — Interactive PC Speaker synthesizer & chiptune player (`Z`–`M`, `Q`–`U`, `1` = Ode to Joy, `2` = Retro Fanfare).
+
+---
+
+## Running DOS Games & Windows (1.x / 2.x / 3.0 Real Mode)
+
+- **Mount Disks**: Drag and drop any `.img` / `.ima` floppy (≤ 2.88 MB → Drive `A:`) or hard disk image (> 2.88 MB, up to 16 MB → Drive `C:`) directly onto the monitor, or use the toolbar pickers.
+- **Boot Drive**: Switch `Boot A:` / `Boot C:` and click **Reset** (or use **Save A:** / **Save C:** to download modified GPU disk buffers back to disk).
+- **Windows 1.x / 2.x / 3.0**:
+  - Use **Real Mode** (`win /r` on Windows 3.0) with **VGA** (640×480×16 Mode 12h) or **CGA** video and **Microsoft Serial Mouse on COM1**.
+
+---
+
+## Disk images
+
+The boot floppy uses the 1.44 MB image from [FreeDOS 1.4 Floppy Edition](https://www.freedos.org/download/), with custom startup files, drivers and demos. FreeDOS provides package sources through its downloads page. The hard disk contains the shareware releases of [Wolfenstein 3D](../disks/wolf3d/READ1ST.TXT) and [Commander Keen 1](../disks/keen1/KEEN1.DOC). Their original notices are in the respective directories.
+
+## Rebuilding & Automated Real-GPU Verification
+
+Rebuilding requires NASM and Python 3. The GPU tests use Node.js 24 and Chrome on macOS.
+
+```bash
+# Assemble 64 KB BIOS ROM
+nasm -Werror -f bin -I bios/ bios/bios.asm -o bios/bios.bin
+
+nasm -Werror -f bin demos/gpuems.asm -o demos/GPUEMS.SYS
+
+# Assemble DOS demos & zero-RAM mouse activator
+for f in cputest breakout paint piano gpumouse; do
+  nasm -Werror -f bin "demos/$f.asm" -o "demos/$(echo $f | tr a-z A-Z).COM"
+done
+
+# Rebuild default FreeDOS 1.4 floppy + 16 MB FAT16 HDD from the included disk files
+python3 disks/make_disks.py
+
+# Run end-to-end real-GPU verification suite (FreeDOS boot, HDD C:, CPUTEST 10/10,
+# GPU PCM PC Speaker waveform verification, Mode 13h BREAKOUT, Mode 12h PAINT)
+node test/verify_gpu.mjs
+node test/verify_gpu.mjs --monitor  # Also test case and screen rotation
+node --test test/audio-worklet.mjs
+
+# Exercise compiled loops with shared code and stack pages, RAM copies and self-modifying code
+node test/verify_gpu.mjs --loops
+
+# Time a default Auto boot to DOS and run CPUTEST
+node test/verify_gpu.mjs --startup
+
+# Both game tests require WOLF on the boot disk.
+# Use Auto from boot, time the menu and Floor 1, warm up for eight seconds,
+# then measure ten seconds of turning and firing. Count underruns from the DOS prompt.
+node test/verify_gpu.mjs --startup --wolf
+
+# Repeat on the curved CRT
+node test/verify_gpu.mjs --startup --wolf --monitor
+
+# Fixed speed during loading, then Auto with audio for a four-second warmup and ten-second test.
+# Requires 30 VGA page changes per second on average, gaps ≤ 66.67 ms and no audio underruns.
+node test/verify_gpu.mjs --wolf
+```

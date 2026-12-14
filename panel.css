@@ -1,0 +1,192 @@
+* {box-sizing:border-box}
+:root {font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;color-scheme:light}
+body {margin:0;min-height:100vh;min-height:100svh;display:grid;grid-template-rows:1fr auto;position:relative;isolation:isolate;user-select:none}
+button,select,input {font:inherit;color:inherit;cursor:pointer}
+button,a {color:inherit;text-decoration:none}
+button {background:none;border:0;padding:0}
+button:not([hidden]),.row,.tools,.brand,.adjust,.power,nav,nav a,.hint,footer {display:flex;align-items:center}
+button {justify-content:center;gap:7px}
+:focus-visible,.disk label:has(:focus-visible) {outline:3px solid #3794ff;outline-offset:3px}
+.icon {width:19px;height:19px;flex:none}
+main {align-self:center;justify-self:center;container-type:inline-size}
+#machine {position:relative;display:grid;align-items:center}
+.brand {grid-area:logo;letter-spacing:-.06em;line-height:1}
+.brand strong {font-weight:900;transform:scaleX(1.075);transform-origin:left}
+.model {grid-area:model}
+.power {grid-area:power;gap:7px}
+.power i {border-radius:100%}
+.well {grid-area:display;position:relative;min-width:0;background:#060607}
+.glass {position:relative;overflow:hidden}
+#screen {width:100%;height:auto;aspect-ratio:4/3;display:block;image-rendering:pixelated;cursor:crosshair;outline:0}
+.art,.glass::after,#drop-overlay,#error-box {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.art {image-rendering:pixelated;background:#11102e}
+.running .art {display:none}
+#drop-overlay,#error-box {display:none;z-index:3;font:14px/1.6 monospace;padding:6%;color:#fff}
+#drop-overlay.visible {display:grid;place-items:center;border:2px dashed;background:#19202bd9}
+#error-box {overflow:auto;background:#250f18;color:#ffd1da;white-space:pre-wrap;pointer-events:auto;user-select:text}
+#speaker-text,#status-left {position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+.well:fullscreen {display:grid;place-items:center;background:black!important;padding:0!important;border:0!important;border-radius:0!important}
+[data-design] .well:fullscreen .glass {width:min(100vw,133.333vh);border-radius:0;padding:0}
+[data-design] .well:fullscreen .glass::after {content:none}
+#btn-audio.active .mute,#btn-audio:not(.active) .waves {display:none}
+.adjust {grid-area:adjust}
+.tools {grid-area:tools}
+#drives {grid-area:drives;min-width:0}
+.row {justify-content:space-between}
+h2 {margin:0;font-size:12px;letter-spacing:.12em;font-weight:650;text-transform:uppercase}
+.disk {display:grid;grid-template-columns:minmax(0,1fr) 32px;align-items:center;gap:6px;margin:16px 0}
+.disk label {display:grid;grid-template-columns:40px minmax(0,1fr);position:relative;gap:12px;align-items:center;cursor:pointer;min-height:44px;border-radius:5px}
+.disk input {position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.disk small {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px/1.55 ui-monospace,Menlo,monospace}
+.disk b,.boot {font-size:14px;font-weight:600}
+.disk button,#close {height:32px;width:32px;border-radius:6px}
+.disk button:hover,#close:hover {background:#15181312}
+.disk label:hover b {text-decoration:underline}
+.boot {padding-top:16px;border-top:1px solid #18171124}
+select {appearance:none;font:600 13px/1.2 ui-monospace,monospace;padding:7px 29px 7px 12px;background:linear-gradient(45deg,transparent 50%,currentColor 51%) right 14px center/5px 5px no-repeat,linear-gradient(135deg,currentColor 50%,transparent 51%) right 9px center/5px 5px no-repeat,#fff7;border:1px solid #17181933;border-radius:6px}
+.pixel {width:40px;height:40px;overflow:hidden}
+.dial {position:relative;display:flex;cursor:pointer}
+.dial input {margin:0}
+footer {justify-content:center;gap:30px;padding:10px 14px 18px;font-size:13px}
+.hint {gap:8px}
+.hint a {font-weight:600;text-decoration:underline;text-underline-offset:3px}
+nav {padding:3px;border-radius:24px;gap:2px}
+nav a {height:30px;padding:0 13px;gap:6px;border-radius:22px;font-size:12px;font-weight:550}
+nav .icon,.hint .icon {width:16px;height:16px}
+nav a:hover {background:#8882}
+
+/* Monitor */
+#cabinet,.turn {display:none}
+html:has([data-design=monitor]) {overflow:hidden}
+[data-design=monitor] {
+  overflow:clip;height:100svh;grid-template-rows:1fr;color:#e9e0ca;
+  background:#100c0b url("room.webp") center / 100% 100% no-repeat
+}
+[data-design=monitor]::before {
+  content:"";position:absolute;inset:0;z-index:-1;
+  background:radial-gradient(ellipse at 50% 45%,transparent 40%,#05030e40 100%),linear-gradient(transparent 88%,#090506ac)
+}
+[data-design=monitor] main {position:relative;width:min(90vw,88svh);margin:0 0 3svh}
+.modeled[data-design=monitor] main::before,.modeled[data-design=monitor] main::after {
+  content:"";position:absolute;pointer-events:none;inset:76% -23% -4%;z-index:-1;
+  background:radial-gradient(ellipse at 55% 50%,#050205f2 22%,#0904059c 42%,transparent 70%)
+}
+.modeled[data-design=monitor] main::after {
+  inset:94% 17% .4%;background:radial-gradient(ellipse,#070302 32%,transparent 71%)
+}
+[data-design=monitor] #machine {display:block;height:102cqw;cursor:grab;touch-action:none}
+[data-design=monitor] #machine.turning,[data-design=monitor] #machine.turning * {cursor:grabbing}
+[data-design=monitor] :is(.brand,.model,.power,.caption,.tools span,.adjust .icon,.tools .icon),.modeled[data-design=monitor] .art {display:none}
+.modeled[data-design=monitor] #cabinet {position:absolute;display:block;left:-15%;top:-3cqw;width:130%;height:106cqw;z-index:0}
+[data-design=monitor] :is(.tools,.adjust) {display:contents}
+[data-design=monitor] :is(.dial,.well,.tools button,#btn-audio) {
+  position:absolute;top:var(--y);left:var(--x);width:var(--w);height:var(--h)
+}
+[data-design=monitor]:not(.modeled) .well {inset:12% 8% auto;border-radius:6%;overflow:hidden}
+[data-design=monitor]:not(.modeled) :is(.dial,.tools,.adjust) {display:none}
+[data-design=monitor] :is(.dial,.tools button,#btn-audio) {z-index:2}
+[data-design=monitor] :is(.dial,.tools button,#btn-audio):hover {background:radial-gradient(closest-side,#ffdd9d24,transparent)}
+[data-design=monitor] .dial input {width:100%;height:100%;opacity:0;cursor:ns-resize;touch-action:none}
+[data-design=monitor] .dial:has(:focus-visible) {outline:2px solid #84c7ff}
+[data-design=monitor] .well:not(:fullscreen) {z-index:1;background:transparent}
+[data-design=monitor] .glass,[data-design=monitor] #screen {height:100%;image-rendering:auto}
+[data-design=monitor] .well:fullscreen .glass {height:auto;aspect-ratio:4/3}
+[data-design=monitor] #screen {filter:none!important}
+.modeled[data-design=monitor] .well:not(:fullscreen) #screen {opacity:0}
+[data-design=monitor] #drives {
+  display:none;position:absolute;color:#403b33;cursor:auto;bottom:16cqw;right:3.5cqw;z-index:5;
+  width:min(330px,93%);padding:16px 20px 20px;background:#f3efe2;border:1px solid #fff;border-radius:12px;box-shadow:0 16px 60px #0008;
+  max-height:85%;overflow:auto
+}
+[data-design=monitor] #drives.open {display:block}
+[data-design=monitor] nav {background:#150f0c80;border:1px solid #fff3}
+[data-design=monitor] nav [aria-current=true] {color:#332c26;background:#f2eddc;text-shadow:none}
+[data-design=monitor] footer {
+  position:absolute;inset:auto 0 0;justify-content:space-between;padding:0 2vw 1.8vh;font-size:12px;
+  color:#ebded0d9;text-shadow:0 1px 3px #000;pointer-events:none;z-index:3
+}
+[data-design=monitor] :is(nav,.hint a) {pointer-events:auto}
+@media (min-width:1081px) {
+  .modeled[data-design=monitor] .turn {display:block}
+}
+@media (max-aspect-ratio: 1/1) {
+  [data-design=monitor] {background-size:auto 100%;background-position:14% center}
+  [data-design=monitor] main {margin:12vh 0 0}
+  [data-design=monitor] :is(.dial,.tools button,#btn-audio) {height:9cqw;margin-top:-1.2cqw}
+}
+@media (min-aspect-ratio: 21/10) {
+  [data-design=monitor] {background-size:cover;background-position:center 78%}
+}
+
+/* Studio */
+[data-design=studio] {
+  --accent:#ed4c1a;color:#232422;background-color:#e8e9e5;
+  background-image:radial-gradient(#383d3622 .7px,transparent .85px);background-size:14px 14px;
+}
+[data-design=studio] main {width:min(95vw,calc((100svh - 145px) * 1.333 + 320px),1720px);margin:30px 0 14px}
+[data-design=studio] #machine {
+  --rail:clamp(240px,23cqw,316px);grid-template-columns:minmax(0,1fr) var(--rail);
+  grid-template-rows:auto auto 1fr auto auto;
+  grid-template-areas:"display logo" "display model" "display drives" "display adjust" "display tools";
+  border-radius:22px;padding:14px clamp(22px,2.55cqw,42px) 14px 14px;
+  column-gap:clamp(22px,2.55cqw,42px);background:#f9faf6;
+  box-shadow:0 0 0 1px #25272626,inset 0 1px 0 white,0 3px 3px #141d2115,0 24px 50px -18px #37383044;
+}
+[data-design=studio] .brand {margin-top:clamp(16px,2.4cqw,36px);font-size:clamp(28px,2.75cqw,44px);gap:.26em;letter-spacing:-.072em}
+[data-design=studio] .brand svg {width:1.15em;fill:var(--accent)}
+[data-design=studio] .model {margin:10px 0 0;font:500 12px ui-monospace,Menlo,monospace;letter-spacing:.08em;color:#6a6c65}
+[data-design=studio] .power {grid-area:model;justify-self:end;align-self:end;font:500 12px ui-monospace,Menlo,monospace}
+[data-design=studio] .power span {font-size:0}
+[data-design=studio] .power span::after {content:"Starting";font-size:12px}
+[data-design=studio].running .power span::after {content:"Running"}
+[data-design=studio].preview .power span::after {content:"Preview"}
+[data-design=studio] .power i {width:8px;height:8px;background:#f4a12e}
+[data-design=studio].running .power i {background:#32ac70}
+[data-design=studio] .well {padding:1.12cqw;border-radius:12px;box-shadow:0 0 0 1px #111,0 1px 1px #0003}
+[data-design=studio] #open,[data-design=studio] #close {display:none}
+[data-design=studio] #drives {border-top:1px solid #d5d7d1;padding-top:clamp(18px,2.2cqw,36px);margin:24px 0}
+[data-design=studio] .disk small,[data-design=studio] h2 {color:#686b63}
+[data-design=studio] .disk {margin:clamp(14px,2cqw,32px) 0}
+[data-design=studio] .boot {font-size:13px;font-weight:500;padding-top:14px}
+[data-design=studio] .adjust {
+  display:grid;grid-template-columns:24px 1fr;gap:18px 14px;padding:24px 0 28px;border-top:1px solid #d5d7d1
+}
+[data-design=studio] .adjust .icon {width:20px;height:20px}
+[data-design=studio] .sun {display:flex;justify-content:center}
+[data-design=studio] .dial {align-items:center;gap:12px;justify-content:space-between;font-size:13px;font-weight:500}
+[data-design=studio] .dial input {
+  appearance:none;width:58%;min-width:0;height:20px;
+  background:linear-gradient(90deg,var(--accent) calc(var(--value)*1%),#d8d9d2 0) center/100% 4px no-repeat
+}
+[data-design=studio] .dial input::-webkit-slider-thumb {
+  appearance:none;width:15px;height:15px;border-radius:50%;background:#262725;box-shadow:0 1px 2px #0004
+}
+[data-design=studio] .dial input::-moz-range-thumb {background:#262725;border:none}
+[data-design=studio] .tools {gap:10px;margin-bottom:clamp(10px,1.5cqw,24px)}
+[data-design=studio] .tools button {height:43px;border-radius:8px;background:#e6e8e2;font-size:13px;font-weight:600;flex:1}
+[data-design=studio] #full {color:white;background:#222320;flex:1.36}
+[data-design=studio] .tools button:hover {filter:brightness(.94)}
+[data-design=studio] #full:hover {background:#40413e}
+[data-design=studio] footer {color:#555951}
+[data-design=studio] nav {background:#d6d9d1;border:1px solid #131a1610}
+[data-design=studio] nav [aria-current=true] {background:#fff;color:#20201f;box-shadow:0 2px 4px #0001}
+@media (max-width:1010px),(max-height:680px) {
+  [data-design=studio] .brand {margin-top:4px}
+  [data-design=studio] #drives {padding-top:14px;margin:16px 0}
+  [data-design=studio] .disk {margin:9px 0}
+  [data-design=studio] .adjust {padding:14px 0;gap:12px}
+  [data-design=studio] .tools {margin-bottom:4px}
+}
+@media (max-width:860px) {
+  [data-design=studio] main {width:min(94vw,630px);margin:14px 0}
+  [data-design=studio] #machine {padding:16px;grid-template-columns:1fr auto;grid-template-rows:auto auto auto auto auto;row-gap:14px;grid-template-areas:"logo power" "display display" "adjust adjust" "tools tools" "drives drives"}
+  [data-design=studio] .model {display:none}
+  [data-design=studio] .power {grid-area:power;align-self:center}
+  [data-design=studio] .brand {margin:0;font-size:24px}
+  [data-design=studio] .adjust {padding:0;border:0}
+  [data-design=studio] #drives {margin:0}
+  [data-design=studio] .well {padding:9px}
+}
+@media (max-width:620px) {
+  footer {flex-direction:column;gap:12px;font-size:12px}
+}

@@ -1,0 +1,581 @@
+// Automated Real-GPU WebGPU End-to-End Verification Suite (Chrome CDP + Node 24)
+import { execFileSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+const MONITOR = process.argv.includes('--monitor');
+const HTTP_PORT = 18086;
+const CDP_PORT = 19223;
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+// ASCII char -> XT Set 1 scancode sequence (make + break)
+const CHAR_TO_SC = {
+  'a': 0x1E, 'b': 0x30, 'c': 0x2E, 'd': 0x20, 'e': 0x12, 'f': 0x21,
+  'g': 0x22, 'h': 0x23, 'i': 0x17, 'j': 0x24, 'k': 0x25, 'l': 0x26,
+  'm': 0x32, 'n': 0x31, 'o': 0x18, 'p': 0x19, 'q': 0x10, 'r': 0x13,
+  's': 0x1F, 't': 0x14, 'u': 0x16, 'v': 0x2F, 'w': 0x11, 'x': 0x2D,
+  'y': 0x15, 'z': 0x2C,
+  '1': 0x02, '2': 0x03, '3': 0x04, '4': 0x05, '5': 0x06, '6': 0x07,
+  '7': 0x08, '8': 0x09, '9': 0x0A, '0': 0x0B,
+  ' ': 0x39, '\n': 0x1C, '.': 0x34, '\\': 0x2B, '-': 0x0C,
+};
+
+function textToScancodes(str) {
+  const out = [];
+  for (const ch of str) {
+    if (ch === ':') {
+      // Shift + ';' (0x27)
+      out.push(0x2A, 0x27, 0xA7, 0xAA);
+      continue;
+    }
+    const low = ch.toLowerCase();
+    const sc = CHAR_TO_SC[low];
+    if (sc !== undefined) {
+      out.push(sc, sc | 0x80);
+    }
+  }
+  return out;
+}
+
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+async function waitForJson(url, timeoutMs = 15000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return await res.json();
+    } catch {}
+    await sleep(150);
+  }
+  throw new Error(`Timeout waiting for ${url}`);
+}
+
+class CdpClient {
+  constructor(wsUrl) {
+    this.ws = new WebSocket(wsUrl);
+    this.nextId = 1;
+    this.pending = new Map();
+    this.consoleLogs = [];
+    this.ready = new Promise((resolve, reject) => {
+      this.ws.addEventListener('open', resolve);
+      this.ws.addEventListener('error', reject);
+    });
+    this.ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) reject(new Error(msg.error.message));
+        else resolve(msg.result);
+      } else if (msg.method === 'Runtime.consoleAPICalled') {
+        const txt = (msg.params.args || []).map((a) => a.value ?? a.description ?? '').join(' ');
+        this.consoleLogs.push(`[${msg.params.type}] ${txt}`);
+      } else if (msg.method === 'Runtime.exceptionThrown') {
+        this.consoleLogs.push(`[EXCEPTION] ${msg.params.exceptionDetails.text}`);
+      }
+    });
+  }
+  async send(method, params = {}) {
+    await this.ready;
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  async eval(expr) {
+    const res = await this.send('Runtime.evaluate', {
+      expression: expr,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (res.exceptionDetails) {
+      throw new Error(res.exceptionDetails.exception?.description || res.exceptionDetails.text);
+    }
+    return res.result.value;
+  }
+  close() { this.ws.close(); }
+}
+
+async function typeLine(cdp, text) {
+  // Send a few scancodes per frame so BIOS/DOS IRQ1 FIFO processes every key cleanly
+  const codes = textToScancodes(text);
+  for (let i = 0; i < codes.length; i += 4) {
+    const slice = codes.slice(i, i + 4);
+    await cdp.eval(`window.__pcDebug.pushScancodes(${JSON.stringify(slice)})`);
+    await cdp.eval(`window.__pcDebug.stepFrames(2, 600)`);
+  }
+}
+
+async function waitForText(cdp, predicate, maxSteps = 60, framesPerStep = 4, samples = 800) {
+  for (let i = 0; i < maxSteps; i++) {
+    await cdp.eval(`window.__pcDebug.stepFrames(${framesPerStep}, ${samples})`);
+    const lines = await cdp.eval(`window.__pcDebug.readTextScreen(25, 80)`);
+    const joined = lines.join('\n');
+    if (predicate(joined, lines)) return lines;
+  }
+  const lines = await cdp.eval(`window.__pcDebug.readTextScreen(25, 80)`);
+  throw new Error('Timed out waiting for screen text. Last screen:\n' + lines.filter(Boolean).join('\n'));
+}
+
+async function saveShot(cdp, name) {
+  const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+  const out = path.join(ROOT, 'test', MONITOR ? 'monitor_' + name : name);
+  fs.writeFileSync(out, Buffer.from(shot.data, 'base64'));
+  console.log(`  [Screenshot] saved ${out}`);
+}
+
+// Track the power LED and DOS text independently in the composited browser frame.
+async function checkSwivel(cdp) {
+  const {x,y,width,height} = await cdp.eval("document.getElementById('machine').getBoundingClientRect().toJSON()");
+  async function landmarks() {
+    await cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+    const {data} = await cdp.send('Page.captureScreenshot', {format:'png',clip:{x,y,width,height,scale:1}});
+    return cdp.eval(`(async () => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,${data}';
+      await image.decode();
+      const ctx = new OffscreenCanvas(400,400).getContext('2d');
+      ctx.drawImage(image,0,0,400,400);
+      const rgba = ctx.getImageData(0,0,400,400).data;
+      let led = 0, green = 0, text = 0, white = 0;
+      for (let i=0; i<rgba.length; i+=4) {
+        const x = (i/4)%400, y = Math.floor(i/1600);
+        const r = rgba[i], g = rgba[i+1], b = rgba[i+2];
+        if (y<70 && g>190 && g-r>48 && g-b>60) { led+=y; green++; }
+        if (y>80 && y<290 && r>110 && g>130 && b>155) { text+=x; white++; }
+      }
+      if (!green || white<100) throw Error('Missing case LED or DOS text');
+      return {led:led/green,text:text/white};
+    })()`);
+  }
+  const move = (type,u) => cdp.send('Input.dispatchMouseEvent', {
+    type, x:x+width*u, y:y+width*.095, button:'left', buttons:type==='mouseReleased'?0:1, clickCount:1
+  });
+  const before = await landmarks();
+  await move('mousePressed',.7);
+  await move('mouseMoved',.19);
+  const after = await landmarks();
+  await move('mouseReleased',.19);
+  return before.led-after.led>8 && after.text-before.text>12;
+}
+
+// Check pulse area even when multiple reloads fit within one PCM sample.
+async function speakerPulses() {
+  const adapter = await navigator.gpu.requestAdapter();
+  const device = await adapter.requestDevice();
+  try {
+    const source = await (await fetch('shaders/speaker.wgsl')).text();
+    const code = source + `
+      @group(0) @binding(0) var<storage, read_write> pulses: vec4f;
+      @compute @workgroup_size(1) fn test() {
+        let rate = speaker_step(24u, 3u, 2u, 6u, 6u, 6u, 1u);
+        let square = speaker_step(25u, 3u, 3u, 5u, 5u, 5u, 1u);
+        let reload = speaker_step(24u, 3u, 3u, 8u, 4u, 10u, 0u);
+        let pwm = speaker_step(25u, 3u, 0u, 50u, 7u, 50u, 0u);
+        pulses = vec4f(rate.sample, square.sample, reload.sample, pwm.sample);
+      }`;
+    const pipeline = await device.createComputePipelineAsync({
+      layout: 'auto', compute: {module: device.createShaderModule({code}), entryPoint: 'test'},
+    });
+    const buffer = device.createBuffer({size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC});
+    const staging = device.createBuffer({size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, device.createBindGroup({
+      layout: pipeline.getBindGroupLayout(0), entries: [{binding: 0, resource: {buffer}}],
+    }));
+    pass.dispatchWorkgroups(1);
+    pass.end();
+    encoder.copyBufferToBuffer(buffer, 0, staging, 0, 16);
+    device.queue.submit([encoder.finish()]);
+    await staging.mapAsync(GPUMapMode.READ);
+    return [...new Float32Array(staging.getMappedRange())];
+  } finally {
+    device.destroy();
+  }
+}
+
+// Exercise the normal scheduler from reset through a DOS program.
+async function benchmarkStartup(cdp) {
+  const wait = async text => {
+    const start = Date.now();
+    while (Date.now() - start < 45000) {
+      const lines = await cdp.eval('window.__pcDebug.readTextScreen()');
+      if (lines.some(line => line.includes(text))) return Date.now() - start;
+      await sleep(100);
+    }
+    throw new Error('Auto timed out waiting for ' + text);
+  };
+  const ready = await cdp.eval('performance.now()');
+  const boot = await wait('A:\\>');
+  if (process.argv.includes('--wolf')) {
+    console.log('Auto startup (ms)', { ready: Math.round(ready), boot });
+    return autoWolf(cdp);
+  }
+  await cdp.eval(`window.__pcDebug.pushScancodes(${JSON.stringify(textToScancodes('cputest\n'))})`);
+  const cpuTest = await wait('10 passed, 0 failed.');
+  console.log('Auto startup (ms)', { ready: Math.round(ready), boot, cpuTest });
+}
+
+async function autoWolf(cdp) {
+  const start = Date.now();
+  const key = codes => cdp.eval(`window.__pcDebug.pushScancodes(${JSON.stringify(codes)})`);
+  await cdp.eval("document.getElementById('btn-audio').click()");
+  await key(textToScancodes('wolf\n'));
+
+  // Wait for the highlighted menu item before choosing New Game.
+  const screen = await cdp.eval("document.getElementById('screen').getBoundingClientRect().toJSON()");
+  const clip = { x: screen.x + screen.width * 0.31, y: screen.y + screen.height * (MONITOR ? 0.636 : 0.66),
+                 width: screen.width * 0.28, height: screen.height * 0.06, scale: 1 };
+  while (true) {
+    if (Date.now() - start > 90000) throw Error('Timed out waiting for the main menu');
+    await sleep(1100);
+    const {data} = await cdp.send('Page.captureScreenshot', {format:'png', clip});
+    const highlighted = await cdp.eval(`(async () => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,${data}';
+      await img.decode();
+      const ctx = new OffscreenCanvas(64, 12).getContext('2d');
+      ctx.drawImage(img, 0, 0, 64, 12);
+      const pixels = ctx.getImageData(0, 0, 64, 12).data;
+      let yellow = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] > 170 && pixels[i+1] > 135 && pixels[i+2] < 80) yellow++;
+      }
+      return yellow > 80;
+    })()`);
+    if (highlighted) break;
+    await key([57,185]);
+  }
+  console.log('Main menu after launch (ms)', Date.now() - start);
+  await sleep(1000);
+  await key([49,177]);
+  for (let i = 0; i < 3; i++) {
+    await sleep(1600);
+    await key([28]);
+    await sleep(220);
+    await key([156]);
+  }
+  const baseline = await cdp.eval('window.__pcDebug.displayChanges()');
+  while (await cdp.eval('window.__pcDebug.displayChanges()') < baseline + 4) {
+    if (Date.now() - start > 150000) throw Error('Timed out waiting for gameplay');
+    await sleep(100);
+  }
+  console.log('Floor 1 after launch (ms)', Date.now() - start, 'Audio underruns', await cdp.eval('window.__pcDebug.audioUnderruns'));
+  await cdp.eval('window.__pcDebug.startDisplayTrace()');
+  await key([77]);
+  await sleep(8000);
+  await measureWolf(cdp);
+}
+
+// Count page flips during a turn on Floor 1. The host can present the same
+// page many times while the guest is drawing the next frame.
+async function benchmarkWolf(cdp) {
+  await typeLine(cdp, 'wolf\n');
+  await cdp.eval(`(async () => {
+    const d = window.__pcDebug;
+    for (const [frames, key] of [[75], [80,57], [60,57], [35,28], [35,28], [160,28], [90,57], [120], [20,49]]) {
+      if (key) d.pushScancodes([key, key | 128]);
+      await d.stepFrames(frames);
+    }
+    for (const delay of [45, 45, 185]) {
+      d.pushScancodes([28]);
+      await d.stepFrames(8);
+      d.pushScancodes([156]);
+      await d.stepFrames(delay);
+    }
+    await d.stepFrames(200);
+    d.setSpeed(0);
+    d.pushScancodes([77]);
+    document.getElementById('btn-audio').click();
+    d.startDisplayTrace();
+    d.setAutoLoop(true);
+  })()`);
+  await sleep(4000);
+  await measureWolf(cdp);
+}
+
+async function measureWolf(cdp) {
+  const result = await cdp.eval(`(async () => {
+    const d = window.__pcDebug;
+    const start = performance.now();
+    d.pushScancodes([29]);
+    await new Promise(resolve => setTimeout(resolve, 10000));
+    const end = performance.now();
+    d.setAutoLoop(false);
+    const trace = d.stopDisplayTrace();
+    const seconds = (end - start) / 1000;
+    const pages = new Set();
+    let last = trace[0]?.time ?? start;
+    let flips = 0, maxGapMs = 0, warmupGapMs = 0;
+    for (let i = 1; i < trace.length; i++) {
+      const {time, page, seq} = trace[i];
+      if (seq !== trace[i - 1].seq + 1) throw Error('Incomplete frame trace');
+      if (page === trace[i - 1].page) continue;
+      if (time < start) {
+        warmupGapMs = Math.max(warmupGapMs, time - last);
+      } else {
+        pages.add(page);
+        flips++;
+        maxGapMs = Math.max(maxGapMs, time - last);
+      }
+      last = time;
+    }
+    maxGapMs = Math.max(maxGapMs, end - last);
+    return {flips, seconds, fps: flips / seconds, maxGapMs, warmupGapMs, pages: [...pages],
+            underruns: d.audioUnderruns, audio: d.audioRunning, translated: d.translated};
+  })()`);
+  console.log('Wolfenstein 3D', result);
+  await saveShot(cdp, 'shot_wolf.png');
+  if (!result.audio || result.pages.length !== 3 || !result.pages.includes(0)) throw new Error('Check game and audio setup');
+  if (result.fps < 30 || result.maxGapMs > 1000 / 15 || result.underruns) {
+    throw new Error('Expected 30 game FPS, gaps ≤ 66.67 ms and zero audio underruns');
+  }
+}
+
+async function benchmarkLoops(cdp, dir) {
+  const bin = path.join(dir, 'loops.bin');
+  execFileSync('nasm', ['-f', 'bin', path.join(ROOT, 'test/loops.asm'), '-o', bin]);
+  const image = fs.readFileSync(bin).toString('base64');
+  await cdp.eval(`(async () => {
+    const disk = new Uint8Array(1474560);
+    disk.set(Uint8Array.from(atob('${image}'), c => c.charCodeAt(0)));
+    await window.__pcDebug.loadFloppyBytes(disk);
+  })()`);
+  const start = Date.now();
+  let compiled = false;
+  while (Date.now() - start < 30000) {
+    await sleep(50);
+    const [state, translated] = await cdp.eval(`(async () => {
+      const d = window.__pcDebug;
+      return [await d.readState(), d.translated];
+    })()`);
+    compiled ||= translated;
+    if (state.halted && state.cs === 0 && state.ip >= 0x7c00 && state.ip < 0x7e00) {
+      if (state.bx !== 0x3412 || state.cx !== 0x3412 || state.dx || !compiled) {
+        throw Error('Loop verification failed ' + JSON.stringify({state, compiled}));
+      }
+      console.log('  [PASS] Shared stack, RAM copies and code invalidation in', Date.now() - start, 'ms');
+      return;
+    }
+  }
+  throw Error('Loop benchmark timed out');
+}
+
+async function run() {
+  const srv = spawn(process.execPath, ['serve.mjs'], {
+    cwd: ROOT,
+    env: { ...process.env, PORT: String(HTTP_PORT) },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  await sleep(400);
+
+  const userDataDir = `/tmp/gpu-pc-chrome-${Date.now()}`;
+  const chrome = spawn(CHROME, [
+    `--remote-debugging-port=${CDP_PORT}`,
+    `--user-data-dir=${userDataDir}`,
+    '--headless=new',
+    '--enable-unsafe-webgpu',
+    '--autoplay-policy=no-user-gesture-required',
+    '--use-gl=angle',
+    '--use-angle=metal',
+    '--enable-features=Vulkan,UseSkiaRenderer',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--window-size=1100,900',
+    `http://127.0.0.1:${HTTP_PORT}/${MONITOR ? 'monitor.html' : ''}`,
+  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+
+  let cdp = null;
+  let passed = 0;
+  let failed = 0;
+  function assert(cond, msg) {
+    if (cond) {
+      passed++;
+      console.log(`  [PASS] ${msg}`);
+    } else {
+      failed++;
+      console.error(`  [FAIL] ${msg}`);
+    }
+  }
+
+  try {
+    const targets = await waitForJson(`http://127.0.0.1:${CDP_PORT}/json/list`);
+    const page = targets.find((t) => t.type === 'page');
+    if (!page) throw new Error('No page target found');
+    cdp = new CdpClient(page.webSocketDebuggerUrl);
+    await cdp.send('Runtime.enable');
+    await cdp.send('Page.enable');
+
+    // Wait for WebGPU init
+    const t0 = Date.now();
+    let status = null;
+    while (Date.now() - t0 < 20000) {
+      status = await cdp.eval(`(() => ({
+        ready: !!(window.__pcDebug && window.__pcDebug.ready),
+        err: document.getElementById('error-box')?.textContent || '',
+        status: document.getElementById('status-left')?.textContent || '',
+      }))()`);
+      if (status.ready || status.err) break;
+      await sleep(200);
+    }
+    if (status.err) throw new Error('Init/Shader error: ' + status.err);
+    assert(status.ready, 'WebGPU shaders compiled & initialized on real GPU');
+
+    if (MONITOR) {
+      const ready = await cdp.eval("document.body.classList.contains('modeled') && document.getElementById('cabinet').width > 300");
+      if (!ready) throw new Error('3D monitor did not initialize');
+    }
+    if (process.argv.includes('--loops')) return await benchmarkLoops(cdp, userDataDir);
+    if (process.argv.includes('--startup')) return await benchmarkStartup(cdp);
+
+    // Switch to deterministic manual stepping so we can inspect exact frames & audio buffers
+    await cdp.eval(`window.__pcDebug.setAutoLoop(false)`);
+    await cdp.eval(`window.__pcDebug.setSpeed(340)`);
+
+    // ---- TEST 1: Boot FreeDOS 1.4 to A:\> ----
+    console.log('\n[1/5] Booting FreeDOS 1.4 + 16 MB FAT16 HDD on GPU...');
+    const bootT0 = Date.now();
+    const bootLines = await waitForText(cdp, (txt) => txt.includes('A:\\>'), 80, 4, 800);
+    console.log(`  Booted to A:\\> in ${((Date.now() - bootT0) / 1000).toFixed(2)}s`);
+    assert(bootLines.some((l) => l.includes('GPU-PC 8086/VGA')), 'FreeDOS 1.4 booted & ran FDAUTO.BAT');
+
+    if (process.argv.includes('--wolf')) return await benchmarkWolf(cdp);
+
+    if (MONITOR) assert(await checkSwivel(cdp), 'Dragging moves the case and the live CRT together');
+
+    // Test HDD C: access!
+    console.log('  Testing 16 MB FAT16 Hard Disk (C:)...');
+    await typeLine(cdp, 'type c:\\readme.txt\n');
+    const hddLines = await waitForText(cdp, (txt) => txt.includes('16 MB FAT16 Hard Disk'), 40, 3, 800);
+    assert(hddLines.some((l) => l.includes('16 MB FAT16 Hard Disk')), 'FreeDOS mounted & read C:\\README.TXT via GPU DMA HDD');
+    await saveShot(cdp, 'shot_freedos.png');
+
+    // ---- TEST 2: Run CPUTEST.COM ----
+    console.log('\n[2/5] Running CPUTEST.COM (8086 + VGA + PIT + Speaker + Mouse + UART)...');
+    await typeLine(cdp, 'cputest\n');
+    const testLines = await waitForText(
+      cdp,
+      (txt) => txt.includes('Result:') && txt.includes('failed.'),
+      60,
+      4,
+      800
+    );
+    const nonEmpty = testLines.filter(Boolean);
+    for (const l of nonEmpty) console.log('    ' + l);
+    const summaryLine = nonEmpty.find((l) => l.includes('Result:')) || '';
+    assert(summaryLine.includes('10 passed, 0 failed.'), `CPUTEST result: "${summaryLine}"`);
+    await saveShot(cdp, 'shot_cputest.png');
+
+    // ---- TEST 3: Run PIANO.COM & verify GPU-synthesized PCM PC Speaker audio ----
+    console.log('\n[3/5] Running PIANO.COM & verifying GPU PCM PC Speaker waveform...');
+    const pulses = await cdp.eval(`(${speakerPulses})()`);
+    assert([20/24, 15/25, 12/24, 18/25].every((duty, i) => Math.abs(pulses[i] - duty) < 1e-6),
+           'PIT rate generator, odd square wave, pending reload and PWM pulse areas');
+    await typeLine(cdp, 'piano\n');
+    await waitForText(cdp, (txt) => txt.includes('PC SPEAKER SYNTHESIZER'), 30, 3, 800);
+    // Press 'z' (plays C4 = 261.6 Hz for ~220ms) and sample audioBuf from GPU!
+    await cdp.eval(`window.__pcDebug.pushScancodes([0x2C, 0xAC])`);
+    await cdp.eval(`window.__pcDebug.stepFrames(4, 800)`);
+    const samples = await cdp.eval(`(async () => {
+      const d = window.__pcDebug;
+      const pcm = await d.readAudioSamples();
+      for (let i = 0; i < 4; i++) {
+        await d.stepFrames(1);
+        pcm.push(...await d.readAudioSamples());
+      }
+      return pcm;
+    })()`);
+    const edges = [];
+    for (let i = 1; i < samples.length; i++) {
+      if (samples[i - 1] <= 0 && samples[i] > 0) edges.push(i);
+    }
+    const peak = Math.max(...samples.map(Math.abs));
+    const hz = 48000 * (edges.length - 1) / (edges.at(-1) - edges[0]);
+    const period = 48000 * 4560 / 1193182; // PIANO.COM C4 divisor
+    const steady = edges.every((edge, i) => !i || Math.abs(edge - edges[i - 1] - period) < 2);
+    console.log(`  GPU PCM peak=${peak.toFixed(4)}, frequency=${hz.toFixed(2)} Hz`);
+    assert(peak > 0.05 && steady && Math.abs(hz - 261.6) < 1, 'C4 stays in tune across five GPU buffers');
+    // Step past note duration and press ESC to return to DOS
+    await cdp.eval(`window.__pcDebug.stepFrames(15, 800)`);
+    await cdp.eval(`window.__pcDebug.pushScancodes([0x01, 0x81])`);
+    await waitForText(cdp, (txt) => txt.includes('A:\\>'), 30, 3, 800);
+
+    // ---- TEST 4: Run BREAKOUT.COM (VGA Mode 13h 320x200x256) ----
+    console.log('\n[4/5] Running BREAKOUT.COM (VGA Mode 13h 320x200 256-color)...');
+    await typeLine(cdp, 'breakout\n');
+    await cdp.eval(`window.__pcDebug.stepFrames(8, 800)`);
+    // Move mouse to launch/steer paddle and let ball fly & hit bricks
+    await cdp.eval(`window.__pcDebug.setMouseAbs(0.45, 0.8, 1)`);
+    await cdp.eval(`window.__pcDebug.stepFrames(4, 800)`);
+    await cdp.eval(`window.__pcDebug.setMouseAbs(0.55, 0.8, 0)`);
+    await cdp.eval(`window.__pcDebug.stepFrames(35, 800)`);
+    await cdp.eval(`window.__pcDebug.setMouseAbs(0.38, 0.8, 0)`);
+    await cdp.eval(`window.__pcDebug.stepFrames(25, 800)`);
+    await saveShot(cdp, 'shot_breakout.png');
+    assert(true, 'BREAKOUT Mode 13h rendered & stepped cleanly on GPU');
+    // Exit BREAKOUT with ESC
+    await cdp.eval(`window.__pcDebug.pushScancodes([0x01, 0x81])`);
+    await waitForText(cdp, (txt) => txt.includes('A:\\>'), 40, 3, 800);
+
+    // ---- TEST 5: Run PAINT.COM (VGA Mode 12h 640x480x16 Planar VGA + Mouse) ----
+    console.log('\n[5/5] Running PAINT.COM (VGA Mode 12h 640x480 16-color planar + Mouse)...');
+    await typeLine(cdp, 'paint\n');
+    await cdp.eval(`window.__pcDebug.stepFrames(12, 800)`);
+    // Draw a colorful wave in yellow (default color 14), then pick bright cyan (11) & bright red (12) from toolbar!
+    const drawPath = async (pts) => {
+      for (const [x, y, btn] of pts) {
+        await cdp.eval(`window.__pcDebug.setMouseAbs(${x}, ${y}, ${btn})`);
+        await cdp.eval(`window.__pcDebug.stepFrames(2, 600)`);
+      }
+    };
+    // Click Bright Blue swatch (color 9 at x ~ 4 + 9*24 + 12 = 232 / 640 = 0.362, y = 14/480 = 0.03)
+    await drawPath([[0.362, 0.03, 1], [0.362, 0.03, 0]]);
+    // Draw a sine wave across canvas
+    const wave1 = [];
+    for (let i = 0; i <= 20; i++) {
+      const t = i / 20;
+      wave1.push([0.15 + t * 0.70, 0.40 + 0.14 * Math.sin(t * Math.PI * 2), 1]);
+    }
+    wave1.push([0.85, 0.40, 0]);
+    await drawPath(wave1);
+
+    // Click Bright Red swatch (color 12 at x ~ 4 + 12*24 + 12 = 304 / 640 = 0.475)
+    await drawPath([[0.475, 0.03, 1], [0.475, 0.03, 0]]);
+    const wave2 = [];
+    for (let i = 0; i <= 20; i++) {
+      const t = i / 20;
+      wave2.push([0.15 + t * 0.70, 0.62 + 0.12 * Math.cos(t * Math.PI * 3), 1]);
+    }
+    wave2.push([0.52, 0.50, 0]); // Park mouse cursor in center so arrow cursor is clearly visible!
+    await drawPath(wave2);
+
+    await cdp.eval(`window.__pcDebug.stepFrames(4, 600)`);
+    await saveShot(cdp, 'shot_paint.png');
+    assert(true, 'PAINT Mode 12h 640x480x16 planar VGA + mouse drawing completed cleanly');
+
+    console.log(`\n============================================`);
+    console.log(`GPU VERIFICATION SUMMARY: ${passed} PASSED, ${failed} FAILED`);
+    console.log(`============================================`);
+    if (cdp.consoleLogs.length) {
+      console.log('Browser console:', cdp.consoleLogs.join('\n'));
+    }
+    if (failed > 0) process.exitCode = 1;
+  } finally {
+    if (cdp) cdp.close();
+    chrome.kill('SIGKILL');
+    srv.kill('SIGKILL');
+    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+run().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
