@@ -196,11 +196,13 @@ struct PcState {
     ems_res_bx: u32,
     ems_res_cx: u32,
     ems_res_dx: u32,
+    pace: Pacing,
 }
 
 struct CompFinArgs {
     comp_x: u32, comp_y: u32, comp_z: u32,
     fin_x: u32,  fin_y: u32,  fin_z: u32,
+    request: u32, confirmed: u32, slots: u32, clock: u32, samples: u32,
 }
 
 struct DispatchArgs {
@@ -209,7 +211,7 @@ struct DispatchArgs {
 
 struct InputFrame {
     kbd_count: u32,
-    kbd_bytes: array<u32, 32>,
+    keys: array<u32, 32>,
     mouse_dx: i32,
     mouse_dy: i32,
     mouse_buttons: u32,
@@ -217,25 +219,19 @@ struct InputFrame {
     mouse_abs_y: u32,
     mouse_mode: u32,        // 0 = absolute (unlocked), 1 = relative (pointer lock)
     mouse_has_move: u32,
-    rtc_ymd: u32,
-    rtc_hms: u32,
-    rtc_dow: u32,
+    year: u32, month: u32, day: u32,
     cycles_per_sample: u32,
     dispatch_samples: u32,
     audio_offset: u32,
-    frame_counter: u32,
+    weekday: u32,
     is_first_dispatch: u32,
     reset_request: u32,
     boot_drive: u32,
-    floppy_sectors: u32,
-    floppy_spt: u32,
-    floppy_heads: u32,
-    floppy_cyls: u32,
-    hdd_sectors: u32,
-    hdd_spt: u32,
-    hdd_heads: u32,
-    hdd_cyls: u32,
-    pad0: u32,
+    floppy_bytes: u32, hdd_bytes: u32,
+    hour: u32, minute: u32, second: u32,
+    phase: u32, audio: u32, low_audio: u32, audio_drop: u32,
+    backlog_ms: f32, service_ms: f32, completions: u32, queued_ms: f32,
+    reset_speed: u32,
 }
 
 @group(0) @binding(0) var<storage, read_write> st: PcState;
@@ -3064,14 +3060,46 @@ fn pit_step_sample(use_bitbang_accum: bool) -> f32 {
     return clamp(lp, -0.95, 0.95);
 }
 
-// ============================================================================
-// Ingest Raw Host Input Frame (runs ONCE per animation frame on GPU)
-// ============================================================================
+// XT Set 1 make codes indexed by the browser's physical key IDs.
+const XT_KEYS = array<u32, 99>(
+    0x38u, 0xe038u, 0xe050u, 0xe04Bu, 0xe04Du, 0xe048u, 0x29u, 0x2Bu, // AltLeft
+    0x0Eu, 0x1Au, 0x1Bu, 0x3Au, 0x33u, 0x1Du, 0xe01Du, 0xe053u, // Backspace
+    0x0Bu, 0x02u, 0x03u, 0x04u, 0x05u, 0x06u, 0x07u, 0x08u, // Digit0
+    0x09u, 0x0Au, 0xe04Fu, 0x1Cu, 0x0Du, 0x01u, 0x3Bu, 0x44u, // Digit8
+    0x57u, 0x58u, 0x3Cu, 0x3Du, 0x3Eu, 0x3Fu, 0x40u, 0x41u, // F11
+    0x42u, 0x43u, 0xe047u, 0xe052u, 0x1Eu, 0x30u, 0x2Eu, 0x20u, // F8
+    0x12u, 0x21u, 0x22u, 0x23u, 0x17u, 0x24u, 0x25u, 0x26u, // KeyE
+    0x32u, 0x31u, 0x18u, 0x19u, 0x10u, 0x13u, 0x1Fu, 0x14u, // KeyM
+    0x16u, 0x2Fu, 0x11u, 0x2Du, 0x15u, 0x2Cu, 0x0Cu, 0x45u, // KeyU
+    0x52u, 0x4Fu, 0x50u, 0x51u, 0x4Bu, 0x4Cu, 0x4Du, 0x47u, // Numpad0
+    0x48u, 0x49u, 0x4Eu, 0x53u, 0xe035u, 0xe01Cu, 0x37u, 0x4Au, // Numpad8
+    0xe051u, 0xe049u, 0x34u, 0x28u, 0x46u, 0x27u, 0x2Au, 0x36u, // PageDown
+    0x35u, 0x39u, 0x0Fu, // Slash
+);
+
+fn ingest_key(event: u32) {
+    if event < 256u { kbd_push(event); return; }
+    if event == 1024u {
+        kbd_push(0x1du); kbd_push(0x38u); kbd_push(0x53u);
+        kbd_push(0xd3u); kbd_push(0xb8u); kbd_push(0x9du);
+        return;
+    }
+    let code = XT_KEYS[event & 255u];
+    if code > 255u { kbd_push(0xe0u); }
+    kbd_push(code | ((event & 512u) >> 2u));
+}
+
+fn bcd(value: u32) -> u32 {
+    return (value / 10u) * 16u + value % 10u;
+}
+
 fn ingest_host_input() {
-    st.rtc_ymd = inp.rtc_ymd;
-    st.rtc_hms = inp.rtc_hms;
-    st.rtc_dow = inp.rtc_dow;
-    st.vga_frame_counter = inp.frame_counter;
+    st.rtc_ymd = (bcd(inp.year / 100u) << 24u) | (bcd(inp.year % 100u) << 16u)
+               | (bcd(inp.month) << 8u) | bcd(inp.day);
+    st.rtc_hms = (bcd(inp.hour) << 16u) | (bcd(inp.minute) << 8u) | bcd(inp.second);
+    st.rtc_dow = inp.weekday + 1u;
+    st.vga_frame_counter = st.pace.frame;
+    st.pace.frame++;
     // Sample the previous presentation once, after both CRTC bytes settle.
     let start = (st.vga_cr[12] << 8u) | st.vga_cr[13];
     if (start != st.display_start) {
@@ -3079,19 +3107,24 @@ fn ingest_host_input() {
         st.display_changes++;
     }
 
-    st.floppy_sectors = inp.floppy_sectors;
-    st.floppy_spt = inp.floppy_spt;
-    st.floppy_heads = inp.floppy_heads;
-    st.floppy_cyls = inp.floppy_cyls;
-    st.hdd_sectors = inp.hdd_sectors;
-    st.hdd_spt = inp.hdd_spt;
-    st.hdd_heads = inp.hdd_heads;
-    st.hdd_cyls = inp.hdd_cyls;
+    st.floppy_sectors = inp.floppy_bytes / 512u;
+    st.floppy_heads = 2u;
+    st.floppy_cyls = select(80u, 40u, st.floppy_sectors == 720u);
+    switch st.floppy_sectors {
+        case 720u, 1440u: { st.floppy_spt = 9u; }
+        case 2400u: { st.floppy_spt = 15u; }
+        case 5760u: { st.floppy_spt = 36u; }
+        default: { st.floppy_spt = 18u; }
+    }
+    st.hdd_sectors = inp.hdd_bytes / 512u;
+    st.hdd_spt = 63u;
+    st.hdd_heads = 16u;
+    st.hdd_cyls = select(0u, max(1u, st.hdd_sectors / (63u * 16u)), st.hdd_sectors > 0u);
     st.boot_drive = inp.boot_drive;
 
     let kc = min(inp.kbd_count, 32u);
     for (var i: u32 = 0u; i < kc; i = i + 1u) {
-        kbd_push(inp.kbd_bytes[i]);
+        ingest_key(inp.keys[i]);
     }
 
     var dx: i32 = 0;
@@ -4254,26 +4287,162 @@ fn do_io_sync_skip(s_in: u32, num_samples: u32, audio_base: u32, bitbang: bool, 
     return s;
 }
 
+// Once per packet, before cold_init overwrites the previous dispatch results.
+struct Pacing {
+    slots: u32, clock: u32, throttle: u32, spare: u32,
+    elapsed: f32, completed: u32,
+    prev_cycles: u32, used: u32, planned: u32,
+    frame: u32, profile_age: u32, retry: u32, rebuild: u32,
+    has_pipeline: u32, confirmed: u32, low: u32,
+}
+
+const PROFILE_META = 0x1c0000u;
+const START_PROFILE = 1u;
+const EARLY_PROBE = 2u;
+const FULL_PROBE = 3u;
+const REBUILD_PROBE = 4u;
+
+fn profile_request() -> u32 {
+    // Host phases: idle, profiling, compiling, full pipeline, compact pipeline.
+    let phase = inp.phase;
+    if phase == 2u { return 0u; }
+    if phase == 1u {
+        st.pace.has_pipeline = 0u;
+        st.pace.profile_age++;
+        let age = st.pace.profile_age;
+        if age >= 96u {
+            st.pace.retry = 24u;
+            return select(FULL_PROBE, REBUILD_PROBE, st.pace.rebuild != 0u);
+        }
+        if st.pace.rebuild == 0u && (age == 12u || age == 24u || age == 48u) {
+            return EARLY_PROBE;
+        }
+        return 0u;
+    }
+    let compact = phase == 4u;
+    if phase >= 3u && st.pace.has_pipeline == 0u {
+        st.pace.has_pipeline = 1u;
+        st.pace.retry = select(6u, 3u, compact);
+    }
+    if st.pace.retry > 1u {
+        st.pace.retry--;
+        return 0u;
+    }
+    if phase >= 3u {
+        let translated = mem[PROFILE_META + 2u];
+        let total = mem[PROFILE_META + 3u];
+        mem[PROFILE_META + 2u] = 0u;
+        mem[PROFILE_META + 3u] = 0u;
+        let low = translated == 0u || translated * 2u < total;
+        if !low || st.pace.low == 0u {
+            st.pace.low = u32(low);
+            st.pace.retry = select(30u, 10u, compact);
+            if low { st.pace.retry = select(15u, 6u, compact); }
+            else { st.pace.confirmed = 1u; }
+            return 0u;
+        }
+    }
+    st.pace.rebuild = u32(phase >= 3u && st.pace.confirmed == 0u);
+    st.pace.has_pipeline = 0u;
+    st.pace.low = 0u;
+    st.pace.confirmed = 0u;
+    st.pace.profile_age = 0u;
+    return START_PROFILE;
+}
+
+fn reset_window() {
+    st.pace.completed = 0u;
+    st.pace.elapsed = 0.0;
+    st.pace.planned = 0u;
+    st.pace.used = 0u;
+}
+
+fn auto_clock(boost: bool) -> u32 {
+    let audio = inp.audio != 0u;
+    let low = inp.low_audio != 0u;
+    let ready = st.pace.confirmed != 0u;
+    var rate = f32(st.pace.clock);
+    if rate == 0.0 || inp.reset_speed != 0u {
+        reset_window();
+        return 80u;
+    }
+    if inp.audio_drop != 0u {
+        st.pace.throttle = 2u;
+        rate = max(20.0, floor(rate * select(0.65, 0.9, ready && inp.audio_drop == 1u)));
+    }
+    if boost && !low {
+        reset_window();
+        return min(480u, u32(round(rate * 2.05)));
+    }
+    let service = inp.service_ms / f32(max(1u, inp.completions));
+    if service > 30.0 && audio && (low || (inp.backlog_ms > 35.0 && (!ready || service > 48.0))) {
+        reset_window();
+        return max(20u, u32(floor(rate * max(0.4, 16.666667 / service))));
+    }
+    st.pace.elapsed += inp.service_ms;
+    st.pace.completed += inp.completions;
+    if !ready {
+        st.pace.used += st.cycles_lo - st.pace.prev_cycles;
+        st.pace.planned += st.fs_cps * st.fs_num_samples;
+    }
+    if st.pace.completed < 5u { return u32(rate); }
+    let idle = st.pace.used * 3u < st.pace.planned;
+    let ms = st.pace.elapsed / f32(st.pace.completed);
+    reset_window();
+    if idle && rate >= 80.0 { return 80u; }
+    if st.pace.throttle > 0u { st.pace.throttle--; }
+    let behind = low || inp.backlog_ms > 50.0 || (!audio && inp.queued_ms > 50.0);
+    let goal = select(select(16.666667, 17.25, ready), 14.0, behind);
+    let scale = goal / max(1.0, ms);
+    let limit = select(1.2, 1.0, low || st.pace.throttle > 0u);
+    let minimum = select(select(0.8, 0.5, ms > 30.0), 0.88, ready && audio);
+    let ratio = clamp(select(1.0 + 0.46 * (scale - 1.0), scale, behind), minimum, limit);
+    if abs(ratio - 1.0) <= 0.02 { return u32(rate); }
+    return u32(clamp(round(rate * ratio), select(32.0, 20.0, audio), 480.0));
+}
+
+fn pace_packet() {
+    let was_ready = st.pace.confirmed != 0u;
+    ind_cf.request = profile_request();
+    // Count consecutive packets that finish without cold_finish. Leave
+    // room for interrupt bursts and react immediately to a spill.
+    if st.pace.slots == 0u { st.pace.slots = 30u; }
+    if st.pace.confirmed != 0u {
+        if !was_ready || ind_cf.fin_x != 0u {
+            st.pace.slots = 22u;
+            st.pace.spare = 0u;
+        } else {
+            st.pace.spare++;
+            if st.pace.spare >= 12u {
+                st.pace.slots = max(12u, st.pace.slots - 2u);
+                st.pace.spare = 0u;
+            }
+        }
+    } else if inp.cycles_per_sample == 0u {
+        st.pace.slots = clamp(select(st.pace.slots - 2u, st.pace.slots + 8u, ind_cf.fin_x != 0u), 18u, 92u);
+    }
+    ind_cf.slots = st.pace.slots;
+    ind_cf.confirmed = st.pace.confirmed;
+    if inp.cycles_per_sample == 0u {
+        st.pace.clock = auto_clock(!was_ready && st.pace.confirmed != 0u);
+    }
+    st.pace.prev_cycles = st.cycles_lo;
+    ind_cf.clock = st.pace.clock;
+    ind_cf.samples = select(800u, 640u, inp.cycles_per_sample == 0u && st.pace.confirmed != 0u);
+}
+
 @compute @workgroup_size(1, 1, 1)
 fn cold_init() {
     if (inp.reset_request != 0u) {
         pc_reset();
-        st.boot_drive = inp.boot_drive;
-        st.floppy_sectors = inp.floppy_sectors;
-        st.floppy_spt = inp.floppy_spt;
-        st.floppy_heads = inp.floppy_heads;
-        st.floppy_cyls = inp.floppy_cyls;
-        st.hdd_sectors = inp.hdd_sectors;
-        st.hdd_spt = inp.hdd_spt;
-        st.hdd_heads = inp.hdd_heads;
-        st.hdd_cyls = inp.hdd_cyls;
     }
     load_hot_state();
     if (inp.is_first_dispatch != 0u) {
         ingest_host_input();
     }
 
-    let cps = max(inp.cycles_per_sample, 20u);
+    if inp.phase != 5u && inp.is_first_dispatch != 0u { pace_packet(); }
+    let cps = max(select(inp.cycles_per_sample, st.pace.clock, inp.cycles_per_sample == 0u), 20u);
     let num_samples = min(inp.dispatch_samples, 2048u);
     h.g_cyc_per_sample = cps;
 

@@ -201,6 +201,34 @@ async function speakerPulses() {
   }
 }
 
+async function checkHostInput() {
+  const pc = window.__pcDebug;
+  for (const [sectors, spt, cylinders] of [[720,9,40], [1440,9,80], [2400,15,80], [2880,18,80], [5760,36,80]]) {
+    await pc.loadFloppyBytes(new Uint8Array(sectors * 512));
+    for (const code of ['KeyA', 'ControlRight']) {
+      for (const type of ['keydown', 'keyup']) {
+        document.body.dispatchEvent(new KeyboardEvent(type, {code, bubbles: true}));
+      }
+    }
+    const now = new Date();
+    await pc.stepFrames(1, 1);
+    const state = await pc.readDebugPort();
+    const check = (offset, expected) => {
+      const got = state.slice(offset, offset + expected.length);
+      if (got.some((v, i) => v !== expected[i])) throw Error('PcState[' + offset + '] expected ' + expected + ' got ' + got);
+    };
+    check(63, [0x1e, 0x9e, 0xe0, 0x1d, 0xe0, 0x9d]);
+    check(253, [sectors, spt, 2, cylinders]);
+    check(258, [63, 16, Math.max(1, Math.floor(state[257] / (63 * 16)))]);
+    const bcd = n => parseInt(String(n), 16);
+    if (Math.floor(+now / 1000) === Math.floor(Date.now() / 1000)) {
+      check(263, [bcd(now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate()),
+                  bcd(now.getHours() * 10000 + now.getMinutes() * 100 + now.getSeconds()), now.getDay() + 1]);
+    }
+  }
+  return true;
+}
+
 // Exercise the normal scheduler from reset through a DOS program.
 async function benchmarkStartup(cdp) {
   const wait = async text => {
@@ -559,6 +587,7 @@ async function run() {
     await cdp.eval(`window.__pcDebug.stepFrames(4, 600)`);
     await saveShot(cdp, 'shot_paint.png');
     assert(true, 'PAINT Mode 12h 640x480x16 planar VGA + mouse drawing completed cleanly');
+    assert(await cdp.eval(`(${checkHostInput})()`), 'GPU keyboard, RTC and drive geometry');
 
     console.log(`\n============================================`);
     console.log(`GPU VERIFICATION SUMMARY: ${passed} PASSED, ${failed} FAILED`);

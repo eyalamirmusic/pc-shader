@@ -632,7 +632,74 @@ fn generate() {
     emit("default:{bail=true;} } if !bail {continue;}");
     let useful = nops>=8u && hits*100u>=ram[META]*select(55u,70u,compact);
     out[3]=u32(compact);
-    out[0]=select(0u,nops,useful);
+    if !useful { return; }
+    // The last word advances only after the host successfully compiles the shader.
+    let last = arrayLength(&tables) - 1u;
+    let capacity = last / (4u + 5u * MAX_OPS);
+    out[2] = 1u + tables[last] % capacity;
+    out[0] = nops;
     out[1]=cursor;
 }
 
+
+// Expand disjoint token ranges into one UTF-8 buffer. Neighboring ranges
+// can share a word, so each lane sets only its own bytes in cleared storage.
+@group(0) @binding(5) var<storage, read> dictionary: array<u32>;
+@group(0) @binding(6) var<storage, read_write> text: array<atomic<u32>>;
+var<workgroup> offsets: array<u32, 128>;
+
+fn token_length(token: u32) -> u32 {
+    if token < 0x80000000u { return dictionary[token + 1u] - dictionary[token]; }
+    var value = token & 0x7fffffffu;
+    var digits = 1u;
+    while value >= 10u { value /= 10u; digits++; }
+    return digits;
+}
+
+fn write_char(pos: u32, ch: u32) {
+    atomicOr(&text[pos >> 2u], ch << ((pos & 3u) * 8u));
+}
+
+@compute @workgroup_size(128)
+fn expand(@builtin(local_invocation_index) lane: u32) {
+    let first = 4u + 5u * MAX_OPS;
+    let end = select(first, out[1], out[0] != 0u && out[1] <= arrayLength(&out));
+    let span = (end - first + 127u) / 128u;
+    let start = first + lane * span;
+    let stop = min(start + span, end);
+    var bytes = 0u;
+    for (var i = start; i < stop; i++) { bytes += token_length(out[i]); }
+    offsets[lane] = bytes;
+    workgroupBarrier();
+    if lane == 0u {
+        var pos = 4u;
+        for (var i = 0u; i < 128u; i++) {
+            let n = offsets[i];
+            offsets[i] = pos;
+            pos += n;
+        }
+        atomicStore(&text[0], pos - 4u);
+    }
+    workgroupBarrier();
+    var pos = offsets[lane];
+    if pos + bytes > arrayLength(&text) * 4u { return; }
+    for (var i = start; i < stop; i++) {
+        let token = out[i];
+        if token < 0x80000000u {
+            for (var j = dictionary[token]; j < dictionary[token + 1u]; j++) {
+                write_char(pos, dictionary[j]);
+                pos++;
+            }
+        } else {
+            var value = token & 0x7fffffffu;
+            pos += token_length(token);
+            var digit = pos;
+            loop {
+                digit--;
+                write_char(digit, 48u + value % 10u);
+                value /= 10u;
+                if value == 0u { break; }
+            }
+        }
+    }
+}

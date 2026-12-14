@@ -20,59 +20,22 @@ const JIT_SLOTS        = 30;               // Indirect dispatch slots per comput
 const AUDIO_BUF_FLOATS = 4096;
 const INPUT_U32_COUNT  = 64;
 
-// Standard US KeyboardEvent.code -> IBM PC XT Set 1 scancode byte sequence
-const SCANCODE_MAP = {
-  Escape: [0x01], Digit1: [0x02], Digit2: [0x03], Digit3: [0x04], Digit4: [0x05],
-  Digit5: [0x06], Digit6: [0x07], Digit7: [0x08], Digit8: [0x09], Digit9: [0x0A],
-  Digit0: [0x0B], Minus: [0x0C], Equal: [0x0D], Backspace: [0x0E], Tab: [0x0F],
-  KeyQ: [0x10], KeyW: [0x11], KeyE: [0x12], KeyR: [0x13], KeyT: [0x14],
-  KeyY: [0x15], KeyU: [0x16], KeyI: [0x17], KeyO: [0x18], KeyP: [0x19],
-  BracketLeft: [0x1A], BracketRight: [0x1B], Enter: [0x1C], ControlLeft: [0x1D],
-  KeyA: [0x1E], KeyS: [0x1F], KeyD: [0x20], KeyF: [0x21], KeyG: [0x22],
-  KeyH: [0x23], KeyJ: [0x24], KeyK: [0x25], KeyL: [0x26], Semicolon: [0x27],
-  Quote: [0x28], Backquote: [0x29], ShiftLeft: [0x2A], Backslash: [0x2B],
-  KeyZ: [0x2C], KeyX: [0x2D], KeyC: [0x2E], KeyV: [0x2F], KeyB: [0x30],
-  KeyN: [0x31], KeyM: [0x32], Comma: [0x33], Period: [0x34], Slash: [0x35],
-  ShiftRight: [0x36], NumpadMultiply: [0x37], AltLeft: [0x38], Space: [0x39],
-  CapsLock: [0x3A],
-  F1: [0x3B], F2: [0x3C], F3: [0x3D], F4: [0x3E], F5: [0x3F],
-  F6: [0x40], F7: [0x41], F8: [0x42], F9: [0x43], F10: [0x44],
-  NumLock: [0x45], ScrollLock: [0x46],
-  Numpad7: [0x47], Numpad8: [0x48], Numpad9: [0x49], NumpadSubtract: [0x4A],
-  Numpad4: [0x4B], Numpad5: [0x4C], Numpad6: [0x4D], NumpadAdd: [0x4E],
-  Numpad1: [0x4F], Numpad2: [0x50], Numpad3: [0x51], Numpad0: [0x52],
-  NumpadDecimal: [0x53],
-  F11: [0x57], F12: [0x58],
-  // E0 extended keys
-  NumpadEnter: [0xE0, 0x1C], ControlRight: [0xE0, 0x1D], NumpadDivide: [0xE0, 0x35],
-  AltRight: [0xE0, 0x38],
-  Home: [0xE0, 0x47], ArrowUp: [0xE0, 0x48], PageUp: [0xE0, 0x49],
-  ArrowLeft: [0xE0, 0x4B], ArrowRight: [0xE0, 0x4D],
-  End: [0xE0, 0x4F], ArrowDown: [0xE0, 0x50], PageDown: [0xE0, 0x51],
-  Insert: [0xE0, 0x52], Delete: [0xE0, 0x53],
-};
-
-function toBcd(n) {
-  return ((Math.floor(n / 10) % 10) << 4) | (n % 10);
-}
-
-function detectFloppyGeometry(byteLen) {
-  const sectors = Math.floor(byteLen / 512);
-  if (sectors === 720)  return { sectors, spt: 9,  heads: 2, cyls: 40 }; // 360 KB
-  if (sectors === 1440) return { sectors, spt: 9,  heads: 2, cyls: 80 }; // 720 KB
-  if (sectors === 2400) return { sectors, spt: 15, heads: 2, cyls: 80 }; // 1.2 MB
-  if (sectors === 5760) return { sectors, spt: 36, heads: 2, cyls: 80 }; // 2.88 MB
-  return { sectors: sectors || 2880, spt: 18, heads: 2, cyls: 80 };      // 1.44 MB default
-}
-
-function detectHddGeometry(byteLen) {
-  const sectors = Math.floor(byteLen / 512);
-  if (sectors === 0) return { sectors: 0, spt: 63, heads: 16, cyls: 0 };
-  const spt = 63;
-  const heads = 16;
-  const cyls = Math.max(1, Math.floor(sectors / (spt * heads)));
-  return { sectors, spt, heads, cyls };
-}
+// Physical key IDs index XT_KEYS in pc_cpu.wgsl. 0..255 are raw test bytes.
+const keyIds = new Map(`
+  AltLeft AltRight ArrowDown ArrowLeft ArrowRight ArrowUp Backquote Backslash
+  Backspace BracketLeft BracketRight CapsLock Comma ControlLeft ControlRight Delete
+  Digit0 Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7
+  Digit8 Digit9 End Enter Equal Escape F1 F10
+  F11 F12 F2 F3 F4 F5 F6 F7
+  F8 F9 Home Insert KeyA KeyB KeyC KeyD
+  KeyE KeyF KeyG KeyH KeyI KeyJ KeyK KeyL
+  KeyM KeyN KeyO KeyP KeyQ KeyR KeyS KeyT
+  KeyU KeyV KeyW KeyX KeyY KeyZ Minus NumLock
+  Numpad0 Numpad1 Numpad2 Numpad3 Numpad4 Numpad5 Numpad6 Numpad7
+  Numpad8 Numpad9 NumpadAdd NumpadDecimal NumpadDivide NumpadEnter NumpadMultiply NumpadSubtract
+  PageDown PageUp Period Quote ScrollLock Semicolon ShiftLeft ShiftRight
+  Slash Space Tab
+`.trim().split(/\s+/).map((code, i) => [code, 256 + i]));
 
 function showError(msg) {
   const box = document.getElementById('error-box');
@@ -134,7 +97,7 @@ async function main() {
 
   // Load WGSL shaders, BIOS ROM, and default disk images
   statusLeft.textContent = 'Compiling WGSL GPU shaders...';
-  const [compileWgsl, speaker, fast, hot, cpu, renderWgsl, biosBytes] = await Promise.all([
+  const [compileWgsl, speaker, fast, hot, cpu, renderWgsl, biosBytes, generator] = await Promise.all([
     fetchText('shaders/uop_compile.wgsl'),
     fetchText('shaders/speaker.wgsl'),
     fetchText('shaders/fast_exec.wgsl'),
@@ -142,6 +105,7 @@ async function main() {
     fetchText('shaders/pc_cpu.wgsl'),
     fetchText('shaders/vga_render.wgsl'),
     fetchBytes('bios/bios.bin'),
+    fetchText('shaders/translate.wgsl'),
   ]);
 
   const [fastWgsl, hotWgsl, cpuWgsl] = [fast, hot, cpu].map(src => src + '\n' + speaker);
@@ -250,9 +214,10 @@ async function main() {
     usage: GPUBufferUsage.STORAGE,
   });
   // Four separate indirect buffers so no dispatch ever binds its own indirect-args buffer as writable storage!
+  const reportBytes = 5 * 4;
   const indCompFinBuf = device.createBuffer({
     label: 'ind-comp-fin',
-    size: 32, // offset 0 = comp(x,y,z), offset 12 = fin(x,y,z)
+    size: 24 + reportBytes, // Two indirect dispatches followed by the pacing report
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_SRC,
   });
   const indFastBuf = device.createBuffer({
@@ -342,16 +307,10 @@ async function main() {
   const basePipeline = fastPipeline;
   const baseGroup = buildFastGroup(basePipeline);
   let fastBindGroup = baseGroup;
-  const translator = await createTranslator(device, memBuf, uopBuf, fastWgsl, buildFastGroup,
+  const translator = await createTranslator(device, memBuf, uopBuf, fastWgsl, generator, buildFastGroup,
     (pipeline = basePipeline, group = baseGroup) => {
       fastPipeline = pipeline;
       fastBindGroup = group;
-    }, () => {
-      if (speedMode === 0 && !lowAudio) {
-        cyclesPerSample = Math.min(480, Math.round(cyclesPerSample * 2.05));
-        completed = totalMs = usedCycles = plannedCycles = 0;
-        lastCycles = null;
-      }
     });
 
   const hotBindGroup = device.createBindGroup({
@@ -419,9 +378,7 @@ async function main() {
   // Upload 64 KB BIOS ROM into GPU memory at 0xF0000
   device.queue.writeBuffer(memBuf, 0xF0000, biosBytes);
 
-  // Disk metadata (pure file size -> CHS geometry passed to GPU Disk Controller)
-  let floppyGeom = { sectors: 0, spt: 18, heads: 2, cyls: 80 };
-  let hddGeom = { sectors: 0, spt: 63, heads: 16, cyls: 0 };
+  let floppyBytes = 0, hddBytes = 0;
   let bootDrive = 0x00;
 
   // Load default FreeDOS floppy & optional HDD image if present
@@ -430,7 +387,7 @@ async function main() {
     const aligned = new Uint8Array(Math.ceil(fdBytes.length / 4) * 4);
     aligned.set(fdBytes);
     device.queue.writeBuffer(diskBuf, 0, aligned);
-    floppyGeom = detectFloppyGeometry(fdBytes.length);
+    floppyBytes = fdBytes.length;
   } catch (e) {
     console.warn('No default disks/freedos.img found:', e.message);
     document.getElementById('floppy-name').textContent = '(empty)';
@@ -441,7 +398,7 @@ async function main() {
     const aligned = new Uint8Array(Math.min(HDD_BUF_SIZE, Math.ceil(hdBytes.length / 4) * 4));
     aligned.set(hdBytes.subarray(0, aligned.length));
     device.queue.writeBuffer(diskBuf, HDD_BYTE_OFFSET, aligned);
-    hddGeom = detectHddGeometry(aligned.length);
+    hddBytes = aligned.length;
   } catch {
     document.getElementById('hdd-name').textContent = '(none)';
   }
@@ -458,7 +415,6 @@ async function main() {
   let crtEffect = document.body.dataset.design === 'studio' ? 0 : 1;
   let speedMode = 0;
   let cyclesPerSample = AUTO_START;
-  let frameCounter = 0;
 
   // ---- AudioWorklet (plays GPU-synthesized 48 kHz PCM samples) ----
   let audioCtx = null;
@@ -497,10 +453,7 @@ async function main() {
         }
         if (data.type === 'underrun') audioUnderruns = data.count;
         lowAudio = data.type !== 'ready';
-        if (lowAudio && speedMode === 0) {
-          cyclesPerSample = Math.max(20, Math.floor(cyclesPerSample * (translator.installed && data.type === 'low' ? 0.9 : 0.65)));
-          throttle = 2;
-        }
+        if (lowAudio) audioDrop = data.type === 'low' ? 1 : 2;
       };
       audioNode.connect(audioCtx.destination);
       audioNode.port.postMessage({ type: 'gain', value: Number(rngVol.value) / 100 });
@@ -529,37 +482,31 @@ async function main() {
     }
   });
 
-  // ---- Keyboard Raw Scancode Capture ----
-  function pushScancode(code, isBreak) {
-    const seq = SCANCODE_MAP[code];
-    if (!seq) return;
-    if (seq.length === 2 && seq[0] === 0xE0) {
-      kbdQueue.push(0xE0, isBreak ? (seq[1] | 0x80) : seq[1]);
-    } else {
-      kbdQueue.push(isBreak ? (seq[0] | 0x80) : seq[0]);
-    }
+  // ---- Keyboard ----
+  function pushKey(code, released) {
+    kbdQueue.push(keyIds.get(code) | (released ? 512 : 0));
   }
 
   const heldKeys = new Set();
   window.addEventListener('keydown', (e) => {
     if (e.target !== document.body && e.target !== canvas) return;
     if (e.code === 'Tab' && document.pointerLockElement !== canvas) return;
-    if (SCANCODE_MAP[e.code]) {
+    if (keyIds.has(e.code)) {
       e.preventDefault();
       heldKeys.add(e.code);
-      pushScancode(e.code, false);
+      pushKey(e.code, false);
     }
   });
 
   window.addEventListener('keyup', (e) => {
     if (heldKeys.delete(e.code)) {
       e.preventDefault();
-      pushScancode(e.code, true);
+      pushKey(e.code, true);
     }
   });
 
   function releaseInput() {
-    for (const code of heldKeys) pushScancode(code, true);
+    for (const code of heldKeys) pushKey(code, true);
     heldKeys.clear();
     mouseButtons = mouseDx = mouseDy = mouseHasMove = 0;
   }
@@ -640,8 +587,7 @@ async function main() {
   });
 
   document.getElementById('btn-cad')?.addEventListener('click', () => {
-    // Ctrl + Alt + Del make & break scancodes
-    kbdQueue.push(0x1D, 0x38, 0x53, 0xD3, 0xB8, 0x9D);
+    kbdQueue.push(1024);
   });
 
   document.addEventListener('displaychange', () => {
@@ -662,14 +608,14 @@ async function main() {
       const buf = new Uint8Array(cap);
       buf.set(raw.subarray(0, cap));
       device.queue.writeBuffer(diskBuf, HDD_BYTE_OFFSET, buf);
-      hddGeom = detectHddGeometry(cap);
+      hddBytes = cap;
       document.getElementById('hdd-name').textContent = file.name;
     } else {
       const cap = Math.min(FLOPPY_BUF_SIZE, Math.ceil(raw.length / 4) * 4);
       const buf = new Uint8Array(cap);
       buf.set(raw.subarray(0, cap));
       device.queue.writeBuffer(diskBuf, 0, buf);
-      floppyGeom = detectFloppyGeometry(raw.length);
+      floppyBytes = Math.min(raw.length, cap);
       document.getElementById('floppy-name').textContent = file.name;
     }
   }
@@ -682,6 +628,7 @@ async function main() {
   });
 
   async function saveGpuDisk(gpuBuf, byteOffset, byteSize, filename) {
+    byteSize -= byteSize % 512;
     if (!byteSize) return;
     const staging = device.createBuffer({
       size: byteSize,
@@ -702,10 +649,10 @@ async function main() {
   }
 
   document.getElementById('btn-save-a').addEventListener('click', () => {
-    saveGpuDisk(diskBuf, 0, floppyGeom.sectors * 512, 'floppy_a.img');
+    saveGpuDisk(diskBuf, 0, floppyBytes, 'floppy_a.img');
   });
   document.getElementById('btn-save-c').addEventListener('click', () => {
-    saveGpuDisk(diskBuf, HDD_BYTE_OFFSET, hddGeom.sectors * 512, 'hdd_c.img');
+    saveGpuDisk(diskBuf, HDD_BYTE_OFFSET, hddBytes, 'hdd_c.img');
   });
 
   // Drag-and-drop disk images onto monitor
@@ -728,6 +675,9 @@ async function main() {
 
   // ---- InputFrame Packing & GPU Frame Execution ----
   const inputU32 = new Uint32Array(INPUT_U32_COUNT);
+  const inputF32 = new Float32Array(inputU32.buffer);
+  let audioDrop = 0, resetSpeed = 0;
+  let serviceMs = 0, completions = 0, queuedMs = 0;
   const inputI32 = new Int32Array(inputU32.buffer);
   const viewData = new ArrayBuffer(16);
   const viewF32 = new Float32Array(viewData);
@@ -752,30 +702,34 @@ async function main() {
     }
 
     const now = new Date();
-    const yr = now.getFullYear();
-    inputU32[40] = (toBcd(Math.floor(yr / 100)) << 24) | (toBcd(yr % 100) << 16) | (toBcd(now.getMonth() + 1) << 8) | toBcd(now.getDate());
-    inputU32[41] = (toBcd(now.getHours()) << 16) | (toBcd(now.getMinutes()) << 8) | toBcd(now.getSeconds());
-    inputU32[42] = now.getDay() + 1;
-    inputU32[43] = cyclesPerSample;
+    inputU32[40] = now.getFullYear();
+    inputU32[41] = now.getMonth() + 1;
+    inputU32[42] = now.getDate();
+    inputU32[43] = autoLoop ? speedMode : cyclesPerSample;
     inputU32[44] = dispatchSamples;
     inputU32[45] = audioOffset;
-    inputU32[46] = frameCounter;
+    inputU32[46] = now.getDay();
     inputU32[47] = isFirst ? 1 : 0;
     inputU32[48] = doReset ? 1 : 0;
     inputU32[49] = bootDrive;
-    inputU32[50] = floppyGeom.sectors;
-    inputU32[51] = floppyGeom.spt;
-    inputU32[52] = floppyGeom.heads;
-    inputU32[53] = floppyGeom.cyls;
-    inputU32[54] = hddGeom.sectors;
-    inputU32[55] = hddGeom.spt;
-    inputU32[56] = hddGeom.heads;
-    inputU32[57] = hddGeom.cyls;
+    inputU32[50] = floppyBytes;
+    inputU32[51] = hddBytes;
+    inputU32[52] = now.getHours();
+    inputU32[53] = now.getMinutes();
+    inputU32[54] = now.getSeconds();
+    inputU32[55] = autoLoop ? translator.phase : 5;
+    inputU32[56] = audioEnabled;
+    inputU32[57] = lowAudio;
+    inputU32[58] = audioDrop;
+    inputF32[59] = accumMs;
+    inputF32[60] = serviceMs;
+    inputU32[61] = completions;
+    inputF32[62] = queuedMs;
+    inputU32[63] = resetSpeed;
+    if (autoLoop) audioDrop = resetSpeed = serviceMs = completions = 0;
   }
 
-  // Give the fast path more slots when the last dispatch keeps spilling
-  // into the interpreter in the finish pass. Decay during simpler workloads.
-  let autoSlots = JIT_SLOTS;
+  let autoSlots = JIT_SLOTS, audioPacket = 800;
   function encodeJitComputePass(enc) {
     const pass = enc.beginComputePass();
     pass.setPipeline(coldInitPipeline);
@@ -783,7 +737,7 @@ async function main() {
     pass.dispatchWorkgroups(1, 1, 1);
 
     // Translated packets need fewer trips through the fallback shaders.
-    const slots = speedMode !== 0 ? JIT_SLOTS : translator.installed ? 22 : autoSlots;
+    const slots = speedMode !== 0 ? JIT_SLOTS : autoSlots;
     for (let s = 0; s < slots; s++) {
       pass.setPipeline(compilePipeline);
       pass.setBindGroup(0, compileBindGroup);
@@ -864,21 +818,21 @@ async function main() {
       display(enc);
 
       const capture = audioEnabled;
-      const measure = onDone && speedMode === 0 && !translator.installed;
+      const measure = !!onDone;
+      const version = translator.epoch;
       const stg = capture || measure ? allocAudioStaging() : null;
       const trace = displayTrace;
       let seq = -1;
       const offset = capture ? totalSamples * 4 : 0;
+      if (stg) stg.busy = true;
       if (stg && measure) {
         const stats = offset + (trace ? 8 : 0);
-        enc.copyBufferToBuffer(stateBuf, 64, stg.buf, stats, 4);
-        enc.copyBufferToBuffer(indCompFinBuf, 12, stg.buf, stats + 4, 4);
+        enc.copyBufferToBuffer(indCompFinBuf, 24, stg.buf, stats, reportBytes);
       }
       if (stg && capture) {
         enc.copyBufferToBuffer(audioBuf, 0, stg.buf, 0, totalSamples * 4);
         // Sample both CRTC start-address registers from the submitted frame.
         if (trace) enc.copyBufferToBuffer(stateBuf, 306 * 4, stg.buf, totalSamples * 4, 8);
-        stg.busy = true;
         seq = audioSubmitSeq++;
         audioSubmitted += totalSamples;
       }
@@ -888,19 +842,20 @@ async function main() {
       if (stg) {
         const capturedCount = totalSamples;
         const mySeq = seq;
-        const bytes = offset + (trace ? 8 : 0) + (measure ? 8 : 0);
+        const bytes = offset + (trace ? 8 : 0) + (measure ? reportBytes : 0);
         stg.buf.mapAsync(GPUMapMode.READ, 0, bytes).then(() => {
           const data = stg.buf.getMappedRange(0, bytes);
-          let cycles = null;
-          if (measure) {
-            const stats = new Uint32Array(data, bytes - 8, 2);
-            cycles = stats[0];
-            autoSlots = Math.max(18, Math.min(92, autoSlots + (stats[1] ? 8 : -2)));
+          if (measure && autoLoop && version === translator.epoch) {
+            const [request, ready, slots, clock, packet] = new Uint32Array(data, bytes - reportBytes, 5);
+            translator.update(request, ready);
+            autoSlots = slots;
+            audioPacket = packet;
+            if (!speedMode) cyclesPerSample = clock;
           }
           if (!capture) {
             stg.buf.unmap();
             stg.busy = false;
-            onDone(false, cycles);
+            onDone(false);
             return;
           }
           if (trace) {
@@ -912,7 +867,7 @@ async function main() {
           stg.busy = false;
           audioPending.set(mySeq, samples);
           flushPendingAudio();
-          if (onDone) onDone(true, cycles);
+          if (onDone) onDone(true);
         }).catch(() => {
           stg.busy = false;
           if (!capture) { onDone(false); return; }
@@ -923,7 +878,6 @@ async function main() {
         });
       }
 
-      frameCounter++;
       return !!stg;
     }
 
@@ -978,7 +932,6 @@ async function main() {
       });
     }
 
-    frameCounter++;
     return !!stg;
   }
 
@@ -1020,6 +973,7 @@ async function main() {
       mouseHasMove = 1;
     },
     setSpeed(cps) {
+      resetSpeed = 1;
       speedMode = cps;
       cyclesPerSample = (cps === 0) ? AUTO_START : cps;
     },
@@ -1027,7 +981,7 @@ async function main() {
       const aligned = new Uint8Array(Math.ceil(uint8Array.length / 4) * 4);
       aligned.set(uint8Array);
       device.queue.writeBuffer(diskBuf, 0, aligned);
-      floppyGeom = detectFloppyGeometry(uint8Array.length);
+      floppyBytes = uint8Array.length;
       resetPending = 1;
     },
     async readState() {
@@ -1123,61 +1077,14 @@ async function main() {
   let fpsFrames = 0;
   let fpsLastUpdate = performance.now();
   let lastCompletion = 0;
-  let throttle = 0;
-  let totalMs = 0;
-  let completed = 0;
-
-  let lastCycles;
-  let usedCycles = 0;
-  let plannedCycles = 0;
-  function onGpuFrameCompleted(submitted, samples, cycles, budget) {
+  function onGpuFrameCompleted(submitted, samples) {
     inFlight--;
     fpsFrames++;
-    // Estimate service time without charging a frame for waiting behind its
-    // predecessors. Adapt the guest cycle budget, keeping the PCM clock fixed.
     const now = performance.now();
-    const service = (now - Math.max(submitted, lastCompletion)) * (800 / samples);
-    totalMs += service;
+    serviceMs += (now - Math.max(submitted, lastCompletion)) * (800 / samples);
+    queuedMs = now - submitted;
+    completions++;
     lastCompletion = now;
-    // Respond to a load spike before five expensive packets drain the audio.
-    if (speedMode === 0 && service > 30 && audioEnabled && (lowAudio || (accumMs > 35 && (!translator.installed || service > 48)))) {
-      const safe = Math.max(20, Math.round(budget / samples * Math.max(0.4, FRAME_MS / service)));
-      cyclesPerSample = Math.min(cyclesPerSample, safe);
-      completed = totalMs = usedCycles = plannedCycles = 0;
-      lastCycles = cycles;
-      return;
-    }
-    if (cycles != null && lastCycles != null) {
-      usedCycles += (cycles - lastCycles) >>> 0;
-      plannedCycles += budget;
-    }
-    lastCycles = cycles;
-    if (++completed < 5) return;
-    const idle = usedCycles * 3 < plannedCycles;
-    usedCycles = plannedCycles = 0;
-    const ms = totalMs / completed;
-    totalMs = completed = 0;
-    if (speedMode !== 0) return;
-
-    if (idle && cyclesPerSample >= AUTO_START) {
-      cyclesPerSample = AUTO_START;
-      return;
-    }
-    const queuedMs = now - submitted;
-    if (throttle > 0) throttle--;
-    // Adjust to measured GPU service time. A single late display callback
-    // can queue two packets even when the GPU has ample headroom.
-    const behind = lowAudio || accumMs > 3 * FRAME_MS || (!audioEnabled && queuedMs > 3 * FRAME_MS);
-    const target = behind ? 14 : (translator.installed ? 17.25 : FRAME_MS);
-    const limit = lowAudio || throttle ? 1 : 1.2;
-    const scale = target / Math.max(1, ms);
-    // Ease back while the worklet still has reserve. Avoid applying a second
-    // large clock cut to the same late packet after a low-buffer report.
-    const floor = translator.installed && audioEnabled ? 0.88 : (ms > 30 ? 0.5 : 0.8);
-    const ratio = Math.max(floor, Math.min(limit, behind ? scale : 1 + 0.46 * (scale - 1)));
-    if (ratio < 0.98 || ratio > 1.02) {
-      cyclesPerSample = Math.max(audioEnabled ? 20 : 32, Math.min(480, Math.round(cyclesPerSample * ratio)));
-    }
   }
 
   // Refill on audio consumption and GPU completion between display callbacks.
@@ -1188,8 +1095,7 @@ async function main() {
       ? (audioPlayed + 11200 - audioSubmitted) / 48 + reserveMs
       : Math.min(FRAME_MS * 8, accumMs + dt);
     let submitted = 0;
-    // Shorter packets bound presentation jitter once the compiled blocks run.
-    const samples = translator.installed && playing && speedMode === 0 ? 640 : 800;
+    const samples = playing ? audioPacket : 800;
     const ms = samples / 48;
     while (accumMs >= ms * 0.85 && submitted < 2) {
       if (inFlight >= (playing ? 2 : MAX_IN_FLIGHT)) {
@@ -1198,12 +1104,10 @@ async function main() {
       }
       accumMs = Math.max(-FRAME_MS * 0.5, accumMs - ms);
       submitted++;
-      translator.update();
       inFlight++;
       const submitTime = performance.now();
-      const budget = samples * cyclesPerSample;
-      const done = (delivered, cycles) => {
-        onGpuFrameCompleted(submitTime, samples, cycles, budget);
+      const done = (delivered) => {
+        onGpuFrameCompleted(submitTime, samples);
         if (delivered && autoLoop && audioEnabled && audioCtx.state === 'running' && !document.hidden) pump(true, 0);
       };
       if (!stepGpuFrame(samples, done)) device.queue.onSubmittedWorkDone().then(() => done(false), () => done(false));
