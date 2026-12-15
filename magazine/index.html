@@ -3943,17 +3943,17 @@ const articles = [
   },
   {
     "title": "The code count",
-    "lead": "Of the 12,146 lines in the emulator core, nearly nine in ten are GPU shader code.",
+    "lead": "Of the 10,469 lines in the emulator core, nearly nine in ten are GPU shader code.",
     "p1": "Press a key. JavaScript tells the GPU which key you hit. A shader converts it to a PC scan code and signals a keyboard interrupt. The GPU then runs the x86 routine that answers it.",
     "p2": "The browser queues the work and plays the sound. The GPU keeps the PC’s registers, RAM and disk images between jobs.",
     "img": "code",
-    "caption": "Seven files of WGSL, WebGPU’s shader language, and three files of JavaScript.",
-    "aside": "The BIOS adds 2,962 lines of x86 assembly. The emulated 8086 runs this firmware on the GPU. That brings the total to 15,108 lines.",
+    "caption": "Six files of WGSL, WebGPU’s shader language, and three files of JavaScript.",
+    "aside": "The BIOS adds 2,962 lines of x86 assembly. The emulated 8086 runs this firmware on the GPU. That brings the total to 13,431 lines.",
     "head": "Where the lines went",
     "r1": "The biggest file, pc_cpu.wgsl, handles x86 instructions, interrupts and devices. It contains more than three times as many lines as the host JavaScript combined.",
     "label": "GPU SOURCE LINES BY JOB",
-    "listing": "GPU   10,902 lines of WGSL   89.8%\nCPU    1,244 lines of JS     10.2%\n12,146 lines in all",
-    "r2": "On the host CPU, main.js accounts for 1,029 of the 1,244 JavaScript lines. It collects input, loads disk images and queues work for the GPU.",
+    "listing": "GPU   9,257 lines of WGSL   88.4%\nCPU    1,212 lines of JS     11.6%\n10,469 lines in all",
+    "r2": "On the host CPU, main.js accounts for 997 of the 1,212 JavaScript lines. It collects input, loads disk images and queues work for the GPU.",
     "sub": "The other 215 lines",
     "side": "It takes 145 lines in translator.js to manage shader compilation and another 70 in the audio worklet to play the samples the GPU produces.",
     "src": "main.js  /  translator.js  /  audio-worklet.js",
@@ -3961,15 +3961,15 @@ const articles = [
     "breakdown": [
       [
         "PC and devices",
-        4497
-      ],
-      [
-        "Fast interpreters",
-        3486
+        4510
       ],
       [
         "Compilers",
-        2504
+        2499
+      ],
+      [
+        "Bundle interpreter",
+        1833
       ],
       [
         "VGA and speaker",
@@ -4021,9 +4021,9 @@ const articles = [
     "caption": "An indirect dispatch reads its workgroup count from GPU memory.",
     "aside": "All the shaders share the PC’s state. When fast_main stops, the next shader can pick up the same instruction pointer and registers.",
     "head": "Zero means skip",
-    "r1": "A cache miss needs 64 groups of decoders. A single operation can go to hot_main. For a rare instruction the GPU can send one thread to the general interpreter, cold_step.",
+    "r1": "A cache miss needs 64 groups of decoders. If a bundle can’t handle an instruction, fast_main asks for one group to run cold_step. When the packet ends, it requests zero groups.",
     "label": "WORKGROUPS REQUESTED BY fast_main",
-    "listing": "Job           Miss  Single  Rare\ncompile_page    64       0     0\nhot_main         0       1     0\ncold_step        0       0     1",
+    "listing": "Job           Miss  Rare  Done\ncompile_page    64     0     0\ncold_step        0     1     0\ncold_finish      1     1     0",
     "r2": "Each batch of work, or packet, has a budget of x86 cycles. If the slots run out first, cold_finish runs the remaining cycles on the GPU.",
     "sub": "A shorter queue",
     "side": "The GPU requests 22 slots for optimized code. Every 12 packets that fit, it cuts two, down to 12. One trip to cold_finish restores 22.",
@@ -4064,10 +4064,10 @@ const articles = [
     "src": "translate.wgsl  /  translator.js"
   },
   {
-    "title": "One 8086. Eleven shaders.",
+    "title": "One 8086. Ten shaders.",
     "lead": "One thread runs the game. What do the rest do?",
     "p1": "cold_init sets the cycle budget. On a miss, compile_page launches 4,096 threads, one per byte. In fast_main, 128 threads check translated blocks before one runs x86. The base version uses one thread.",
-    "p2": "hot_main runs individual operations and shares memory bank transfers across 32 threads. cold_step handles interrupts and device I/O. cold_finish spends any cycles left.",
+    "p2": "One thread in cold_step handles interrupts, device I/O and rare instructions. All 32 help switch memory banks. cold_finish spends any cycles left.",
     "head": "The optimization loop",
     "listing": "scan uses 20,480 threads to find hot code. One generate thread emits tokens. Then 128 expand threads turn those tokens into WGSL source. The browser asks WebGPU to compile a new fast_main.",
     "r1": "vs_main supplies three vertices. fs_main reads video memory once per output pixel.",
@@ -4284,9 +4284,9 @@ function leftPage(c,k){
  if(a.img==='code'){
   rect(c,x,y,w,249,ink);
   text(c,'CORE SOURCE LINES',x+18,y+41,'bold 28px Arial',cream,w-36);
-  const span=w-36, gpu=span*10902/12146;
+  const span=w-36, gpu=span*9257/10469;
   rect(c,x+18,y+61,gpu,47,gold);rect(c,x+18+gpu,y+61,span-gpu,47,'#f2623f');
-  for(const [i,name,n,pct,col] of [[0,'GPU','10,902','89.8%',gold],[1,'CPU','1,244','10.2%','#ff8e6b']]){
+  for(const [i,name,n,pct,col] of [[0,'GPU','9,257','88.4%',gold],[1,'CPU','1,212','11.6%','#ff8e6b']]){
    const base=y+165+i*55;
    text(c,name,x+17,base,'bold 34px Arial',col,81);
    text(c,n,x+232,base,'bold 35px '+type,cream,122,'right');
@@ -4492,7 +4492,7 @@ function centerfold(c){
   c.save();c.font='119px '+condensed;c.translate(x,174);c.scale(w/c.measureText(s).width,1);
   txt(s,0,0,c.font,color);c.restore();
  }
- title('ONE 8086.',53,791,ink);title('ELEVEN SHADERS.',949,793,red);
+ title('ONE 8086.',53,791,ink);title('TEN SHADERS.',949,793,red);
  txt('One thread runs the game. What do the rest do?',54,216,'italic bold 34px '+serif,blue,790);
  txt('A hot loop can change the shader that runs it.',950,216,'italic bold 34px '+serif,blue,793);
  // A red line follows the instruction stream between compute jobs.
@@ -4551,10 +4551,11 @@ function centerfold(c){
  }
  label('512 bytes each',spine,760,26,teal,208,'center');
  route(755,389);
- stage(711,'hot_main','32',['One thread runs individual operations.','All 32 share the work of copying','a 16 KiB memory bank.']);
+ stage(711,'cold_step','32',['One thread handles rare instructions,','interrupts and device I/O. All 32','help switch memory banks.']);
  arrow([spine,792,spine,854],red,9,17);
  route(850,spine+9);
- stage(853,'cold_step','1',['Handle rare instructions,','interrupts and device I/O.']);
+ label('16 KiB OF EXPANDED MEMORY',447,846,23,teal,395);
+ copy(['Each thread saves every 32nd word,','then loads its share of the new bank.'],447,878,396);
  // The host queues another slot. A zero group count skips a stage.
  c.strokeStyle=red;c.lineWidth=7;c.beginPath();c.moveTo(spine,855);c.lineTo(spine,883);
  c.bezierCurveTo(spine,928,65,928,65,857);c.lineTo(65,393);

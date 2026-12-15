@@ -241,10 +241,9 @@ struct InputFrame {
 @group(0) @binding(5) var<storage, read_write> audio_out: array<f32>;
 @group(0) @binding(6) var<storage, read> inp: InputFrame;
 @group(0) @binding(7) var<storage, read_write> ind_cf: CompFinArgs;
-@group(0) @binding(8) var<storage, read_write> ind_hot: DispatchArgs;
+@group(0) @binding(8) var<storage, read_write> ind_fast: DispatchArgs;
 const HDD_WORD_OFF: u32 = 786432u; // 3 MB / 4 bytes
 @group(0) @binding(9) var<storage, read_write> ind_cold: DispatchArgs;
-@group(0) @binding(10) var<storage, read_write> ind_tier2: DispatchArgs;
 
 // CPU Flag bit constants
 const F_CF: u32 = 0x0001u;
@@ -1527,21 +1526,26 @@ fn io_out8(port: u32, val_in: u32) {
     }
 }
 
+// Single-slot maps can pause cold_step at the OUT instruction. Other
+// callers need the frame immediately, including ordered multi-slot maps.
+var<private> defer_ems: bool;
+var<workgroup> remap: vec3u;
+
+fn copy_ems_frame(bank: vec3u, lane: u32, stride: u32) {
+    for (var i = lane; i < 4096u; i += stride) {
+        if bank.y < 128u { mem[0x40000u + bank.y * 4096u + i] = mem[bank.x + i]; }
+        if bank.z < 128u { mem[bank.x + i] = mem[0x40000u + bank.z * 4096u + i]; }
+    }
+}
+
 fn ems_map_slot(slot: u32, new_page: u32) {
     let old_page = st.ems_slot_page[slot];
     if (old_page == new_page) { return; }
-    let frame_w = (0xD0000u + slot * 0x4000u) >> 2u;
-    if (old_page < 128u) {
-        let dst_w = 0x40000u + old_page * 4096u;
-        for (var i: u32 = 0u; i < 4096u; i = i + 1u) {
-            mem[dst_w + i] = mem[frame_w + i];
-        }
-    }
-    if (new_page < 128u) {
-        let src_w = 0x40000u + new_page * 4096u;
-        for (var i: u32 = 0u; i < 4096u; i = i + 1u) {
-            mem[frame_w + i] = mem[src_w + i];
-        }
+    let bank = vec3u(0x34000u + slot * 4096u, old_page, new_page);
+    if defer_ems && (st.ems_arg_ax & 0xff00u) == 0x4400u {
+        remap = bank;
+    } else {
+        copy_ems_frame(bank, 0u, 1u);
     }
     st.ems_slot_page[slot] = new_page;
     st.page_valid[6] = st.page_valid[6] & 0x0000FFFFu;
@@ -4156,7 +4160,7 @@ fn main() {
 
 // ============================================================================
 // Stage 3: GPU Indirect-Dispatch Split-Pipeline Entry Points
-// (cold_init -> [compile_page -> hot_main -> cold_step] x N -> cold_finish)
+// (cold_init -> [compile_page -> fast_main -> cold_step] x N -> cold_finish)
 // ============================================================================
 
 fn is_cpu_hot_eligible() -> bool {
@@ -4191,6 +4195,7 @@ fn is_next_op_known_cold() -> bool {
     }
     if (op == 0xEEu || op == 0xEFu) {
         let port = h.p_regs[2];
+        if op == 0xEFu && port >= 0x530u && port <= 0x536u && (port & 1u) == 0u { return false; }
         return (port != 0x3C4u && port != 0x3C5u && port != 0x3CEu && port != 0x3CFu
              && port != 0x3D4u && port != 0x3D5u && port != 0x3B4u && port != 0x3B5u
              && port != 0x3C0u && port != 0x3C7u && port != 0x3C8u && port != 0x3C9u);
@@ -4213,7 +4218,7 @@ fn route_next_init(s: u32, num_samples: u32) {
     if (s >= num_samples) {
         st.fs_state = 0u;
         st.fs_block_rem_cyc = 0u;
-        ind_cf.comp_x = 0u; ind_hot.x = 0u; ind_tier2.x = 0u; ind_cold.x = 0u; ind_cf.fin_x = 0u;
+        ind_cf.comp_x = 0u; ind_fast.x = 0u; ind_cold.x = 0u; ind_cf.fin_x = 0u;
         return;
     }
     if (is_cpu_hot_eligible() && !is_next_op_known_cold()) {
@@ -4222,14 +4227,14 @@ fn route_next_init(s: u32, num_samples: u32) {
         if needs_decode_page(pc, pg) {
             st.comp_page = pg;
             st.fs_state = 3u;
-            ind_cf.comp_x = 64u; ind_hot.x = 0u; ind_tier2.x = 0u; ind_cold.x = 0u; ind_cf.fin_x = 1u;
+            ind_cf.comp_x = 64u; ind_fast.x = 0u; ind_cold.x = 0u; ind_cf.fin_x = 1u;
         } else {
             st.fs_state = 1u;
-            ind_cf.comp_x = 0u; ind_hot.x = 1u; ind_tier2.x = 0u; ind_cold.x = 0u; ind_cf.fin_x = 1u;
+            ind_cf.comp_x = 0u; ind_fast.x = 1u; ind_cold.x = 0u; ind_cf.fin_x = 1u;
         }
     } else {
         st.fs_state = 2u;
-        ind_cf.comp_x = 0u; ind_hot.x = 0u; ind_tier2.x = 0u; ind_cold.x = 1u; ind_cf.fin_x = 1u;
+        ind_cf.comp_x = 0u; ind_fast.x = 0u; ind_cold.x = 1u; ind_cf.fin_x = 1u;
     }
 }
 
@@ -4237,7 +4242,7 @@ fn route_next_step(s: u32, num_samples: u32) {
     if (s >= num_samples) {
         st.fs_state = 0u;
         st.fs_block_rem_cyc = 0u;
-        ind_cf.comp_x = 0u; ind_hot.x = 0u; ind_tier2.x = 0u; ind_cf.fin_x = 0u;
+        ind_cf.comp_x = 0u; ind_fast.x = 0u; ind_cf.fin_x = 0u;
         return;
     }
     if (is_cpu_hot_eligible() && !is_next_op_known_cold()) {
@@ -4246,14 +4251,14 @@ fn route_next_step(s: u32, num_samples: u32) {
         if needs_decode_page(pc, pg) {
             st.comp_page = pg;
             st.fs_state = 3u;
-            ind_cf.comp_x = 64u; ind_hot.x = 0u; ind_tier2.x = 0u; ind_cf.fin_x = 1u;
+            ind_cf.comp_x = 64u; ind_fast.x = 0u; ind_cf.fin_x = 1u;
         } else {
             st.fs_state = 1u;
-            ind_cf.comp_x = 0u; ind_hot.x = 1u; ind_tier2.x = 0u; ind_cf.fin_x = 1u;
+            ind_cf.comp_x = 0u; ind_fast.x = 1u; ind_cf.fin_x = 1u;
         }
     } else {
         st.fs_state = 2u;
-        ind_cf.comp_x = 0u; ind_hot.x = 0u; ind_tier2.x = 0u; ind_cf.fin_x = 1u;
+        ind_cf.comp_x = 0u; ind_fast.x = 0u; ind_cf.fin_x = 1u;
     }
 }
 
@@ -4466,27 +4471,38 @@ fn cold_init() {
 
     ind_cf.comp_y = 1u; ind_cf.comp_z = 1u;
     ind_cf.fin_y = 1u;  ind_cf.fin_z = 1u;
-    ind_hot.y = 1u;     ind_hot.z = 1u;
+    ind_fast.y = 1u;     ind_fast.z = 1u;
     ind_cold.y = 1u;    ind_cold.z = 1u;
-    ind_tier2.x = 0u;   ind_tier2.y = 1u; ind_tier2.z = 1u;
 
     save_hot_state();
     route_next_init(0u, num_samples);
 }
 
-@compute @workgroup_size(1, 1, 1)
-fn cold_step() {
+@compute @workgroup_size(32)
+fn cold_step(@builtin(local_invocation_index) lane: u32) {
+    let run = lane == 0u && st.fs_s < st.fs_num_samples && st.fs_state == 2u;
+    if run { run_cold_step(); }
+    let bank = workgroupUniformLoad(&remap);
+    if bank.x != 0u {
+        storageBarrier();
+        copy_ems_frame(bank, lane, 32u);
+        storageBarrier();
+    }
+    // Routing can fetch the next opcode from the newly mapped bank.
+    if run { route_next_step(st.fs_s, st.fs_num_samples); }
+}
+
+fn run_cold_step() {
     var s = st.fs_s;
     let num_samples = st.fs_num_samples;
-    if (s >= num_samples || st.fs_state != 2u) { return; }
-
+    defer_ems = true;
     load_hot_state();
     let audio_base = st.fs_audio_base;
     let cps = st.fs_cps;
     h.g_cyc_per_sample = cps;
 
     if (st.fs_block_rem_cyc > 0u) {
-        // Resuming mid-block after hot_main exited on a cold instruction
+        // Resuming mid-block after fast_main exited on a cold instruction
         let block = st.fs_block_samples;
         var blk_cyc = st.fs_block_cyc_done;
         let tgt_cyc = blk_cyc + st.fs_block_rem_cyc;
@@ -4553,6 +4569,7 @@ fn cold_step() {
                 finish_blk = true;
                 break;
             }
+            if remap.x != 0u { break; }
             if ((!port_io || cold_budget <= 24u) && is_cpu_hot_eligible() && !is_next_op_known_cold()) {
                 break;
             }
@@ -4609,6 +4626,7 @@ fn cold_step() {
                 continue;
             }
 
+            defer_ems = !bitbang;
             if (bitbang) {
                 h.g_sample_cyc = 0u;
                 h.g_spk_accum = 0.0;
@@ -4715,6 +4733,7 @@ fn cold_step() {
                     finish_blk = true;
                     break;
                 }
+                if remap.x != 0u { break; }
                 if (is_cpu_hot_eligible() && !is_next_op_known_cold()) {
                     break;
                 }
@@ -4733,7 +4752,7 @@ fn cold_step() {
                 s = do_io_sync_skip(s, num_samples, audio_base, false, crossed);
                 let still_q = (h.p_kbd_delay > 0u) || (h.p_kbd_tail != h.p_kbd_head)
                            || ((h.p_uart_lsr & 1u) == 0u && h.p_uart_rx_tail != h.p_uart_rx_head);
-                if (still_q && s < num_samples) { continue; }
+                if (remap.x == 0u && still_q && s < num_samples) { continue; }
             } else {
                 st.fs_block_samples = block;
                 st.fs_block_cyc_done = blk_cyc;
@@ -4745,7 +4764,6 @@ fn cold_step() {
 
     st.fs_s = s;
     save_hot_state();
-    route_next_step(s, num_samples);
 }
 
 @compute @workgroup_size(1, 1, 1)

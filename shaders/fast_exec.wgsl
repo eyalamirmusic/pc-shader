@@ -98,10 +98,9 @@ struct DispatchArgs {
 
 @group(0) @binding(0) var<storage, read_write> st: PcState;
 @group(0) @binding(1) var<storage, read_write> mem: array<u32, 0x1c1000>;
-@group(0) @binding(2) var<storage, read> uops: array<vec4<u32>, 0x280000>;
+@group(0) @binding(2) var<storage, read> uops: array<vec4<u32>, 0x200000>;
 @group(0) @binding(3) var<storage, read_write> audio_out: array<f32>;
 @group(0) @binding(4) var<storage, read_write> ind_cf: CompFinArgs;
-@group(0) @binding(5) var<storage, read_write> ind_hot: DispatchArgs;
 @group(0) @binding(6) var<storage, read_write> ind_cold: DispatchArgs;
 @group(0) @binding(7) var<storage, read_write> vga_vram: array<u32, 65536>;
 
@@ -674,7 +673,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                 // vary, and repeated stores reuse the last loaded byte.
                                 let vm = w_pit.vga_mode;
                                 if (((vm != 1u) & (vm != 2u)) | (s0 != 0xA000u) | ((s3 > 0x9000u) & ((s3 < 0xC000u) | (s3 > 0xF000u)))) {
-                                    exit_reason = 4u; break;
+                                    exit_reason = 2u; break;
                                 }
                                 let mm = w_pit.vga_mm32;
                                 let load_op = uy;
@@ -693,7 +692,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                     if ((ip >= 0xFFF8u) | (cursor >= 0x9FFF8u) | (blk_cyc + cyc >= tgt_cyc)) { break; }
                                     // Each descriptor stays on one page. A stream can span several.
                                     let page = cursor >> 12u;
-                                    let v = uops[0x180000u + cursor];
+                                    let v = uops[0x100000u + cursor];
                                     let groupLen = v.x & 255u;
                                     if ((v.x >> 16u) == load_op) & (patch_addr - cursor >= groupLen) & (uops[cursor].w == store_op)
                                         & (vm == 2u) & ((st.page_valid[page >> 5u] & (1u << (page & 31u))) != 0u)
@@ -754,7 +753,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                 }
                                 if (icnt == 0u) {
                                     if (st.page_valid[pg >> 5u] & (1u << (pg & 31u)))==0u {need_comp_pg=pg;exit_reason=3u;break;}
-                                    exit_reason = select(4u, 2u, overlap); break;
+                                    exit_reason = 2u; break;
                                 }
                                 let sh = (reg & 4u) * 2u;
                                 let mask = ~(255u << sh);
@@ -764,7 +763,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                 r3 = select(r3, (r3 & mask) | (value << sh), (reg & 3u) == 3u);
                             } else if (f4 == 2u) {
                                 let vm = w_pit.vga_mode;
-                                if s0 != 0xA000u || (vm != 1u && vm != 2u) { exit_reason = 4u; break; }
+                                if s0 != 0xA000u || (vm != 1u && vm != 2u) { exit_reason = 2u; break; }
                                 let off = (g9(f12, r0,r1,r2,r3,r4,r5,r6,r7) + uy) & 65535u;
                                 let byte = g10b(f8, true, r0,r1,r2,r3,r4,r5,r6,r7,r9);
                                 if vm == 1u { vga13_w8(off, byte); }
@@ -778,7 +777,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                 if (r1 == 0u) {
                                     ip = (ip + ilen) & 0xFFFFu;
                                 } else if ((flags & F_DF) != 0u) {
-                                    exit_reason = 4u; break;
+                                    exit_reason = 2u; break;
                                 } else {
                                     let is_w = (f8 & 1u) != 0u;
                                     let sz = select(1u, 2u, is_w);
@@ -787,7 +786,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                     let nb = batch * sz;
                                     let dp0 = ((s0 << 4u) + r7) & 0xFFFFFu;
                                     let vm = w_pit.vga_mode;
-                                    if (r7 + nb > 0x10000u) { exit_reason = 4u; break; }
+                                    if (r7 + nb > 0x10000u) { exit_reason = 2u; break; }
                                     if (f8 < 2u) {
                                         let sp0 = ((sv << 4u) + r6) & 0xFFFFFu;
                                         // VGA write mode 1 transfers the four source latches.
@@ -805,9 +804,9 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                             st.vga_latch = latch;
                                             w_pit.polls_3da = 0u;
                                         } else if ((r6 + nb > 0x10000u) | ((sp0 + nb > 0xA0000u) & ((sp0 < 0xC0000u) | (sp0 + nb > 0x100000u)))) {
-                                            exit_reason = 4u; break;
+                                            exit_reason = 2u; break;
                                         } else if ((dp0 + nb <= 0xA0000u) | ((dp0 >= 0xD0000u) & (dp0 + nb <= 0xE0000u))) {
-                                            if (is_code_range(dp0, nb)) { exit_reason = 4u; break; }
+                                            if (is_code_range(dp0, nb)) { exit_reason = 2u; break; }
                                             copy_ram(sp0, dp0, nb, sz);
                                         } else if ((dp0 >= 0xA0000u) & (dp0 + nb <= 0xB0000u) & ((vm == 1u) | (vm == 2u))) {
                                             let base_v = dp0 - 0xA0000u; let mm = w_pit.vga_mm32;
@@ -816,12 +815,12 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                                 if (vm == 1u) { vga13_w8(base_v + k, b); }
                                                 else { vga_vram[base_v + k] = (vga_vram[base_v + k] & ~mm) | ((b * 0x01010101u) & mm); }
                                             }
-                                        } else { exit_reason = 4u; break; }
+                                        } else { exit_reason = 2u; break; }
                                         r6 = (r6 + nb) & 0xFFFFu;
                                     } else {
                                         let al = r0 & 0xFFu; let ah = (r0 >> 8u) & 0xFFu;
                                         if ((dp0 + nb <= 0xA0000u) | ((dp0 >= 0xD0000u) & (dp0 + nb <= 0xE0000u))) {
-                                            if (is_code_range(dp0, nb)) { exit_reason = 4u; break; }
+                                            if (is_code_range(dp0, nb)) { exit_reason = 2u; break; }
                                             var k = 0u;
                                             if (dp0 & 3u) == 0u {
                                                 let pair = select(al * 0x01010101u, (r0 & 0xffffu) * 0x10001u, is_w);
@@ -867,7 +866,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                                     }
                                                 }
                                             }
-                                        } else { exit_reason = 4u; break; }
+                                        } else { exit_reason = 2u; break; }
                                     }
                                     r7 = (r7 + nb) & 0xFFFFu;
                                     r1 = (r1 - batch) & 0xFFFFu;
@@ -897,6 +896,13 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                     if (st.vga_ac_ff == 0u) { st.vga_ac_idx = al & 0x3Fu; st.vga_ac_ff = 1u; }
                                     else { st.vga_ac[st.vga_ac_idx & 0x1Fu] = al; st.vga_ac_ff = 0u; }
                                     ip = (ip + ilen) & 0xFFFFu;
+                                } else if is_ax && port >= 0x530u && port <= 0x536u && (port & 1u) == 0u {
+                                    // Stage EMS arguments here. Only the command port needs cold_step.
+                                    if port == 0x530u { st.ems_arg_ax = r0; }
+                                    else if port == 0x532u { st.ems_arg_bx = r0; }
+                                    else if port == 0x534u { st.ems_arg_cx = r0; }
+                                    else { st.ems_arg_dx = r0; }
+                                    ip = (ip + ilen) & 0xFFFFu;
                                 } else if ((port == 0x3C7u) & !is_ax) {
                                     st.vga_dac_r_idx = al; st.vga_dac_r_sub = 0u; st.vga_dac_state = 3u;
                                     ip = (ip + ilen) & 0xFFFFu;
@@ -916,14 +922,14 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                     st.vga_dac[idx] = c;
                                     ip = (ip + ilen) & 0xFFFFu;
                                 } else {
-                                    exit_reason = 4u; break;
+                                    exit_reason = 2u; break;
                                 }
                             } else if (f4 == 5u) {
                                 // IRET
                                 let sp_p = (ss_base + r4) & 0xFFFFFu;
-                                if ((r4 > 0xFFF9u) | ((sp_p & 1u) != 0u) | ((sp_p > 0x9FFFAu) & (sp_p < 0xC0000u)) | (sp_p > 0xFFFFAu)) { exit_reason = 4u; break; }
+                                if ((r4 > 0xFFF9u) | ((sp_p & 1u) != 0u) | ((sp_p > 0x9FFFAu) & (sp_p < 0xC0000u)) | (sp_p > 0xFFFFAu)) { exit_reason = 2u; break; }
                                 let nfl = (m_r16a(sp_p + 4u) & 0x0FD5u) | 0x0002u;
-                                if (((nfl & F_TF) != 0u) | (((nfl & F_IF) != 0u) & ((st.pic_irr & (~(st.pic_imr & 0xFFu) & 0xFFu)) != 0u))) { exit_reason = 4u; break; }
+                                if (((nfl & F_TF) != 0u) | (((nfl & F_IF) != 0u) & ((st.pic_irr & (~(st.pic_imr & 0xFFu) & 0xFFu)) != 0u))) { exit_reason = 2u; break; }
                                 ip = m_r16a(sp_p); let ncs = m_r16a(sp_p + 2u);
                                 r4 = (r4 + 6u) & 0xFFFFu;
                                 s1 = ncs; cs_base = ncs << 4u; flags = nfl;
@@ -934,7 +940,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                     if (isr != 0u) { st.pic_isr = isr & (isr - 1u); }
                                     ip = (ip + ilen) & 0xFFFFu;
                                 } else {
-                                    exit_reason = 4u; break;
+                                    exit_reason = 2u; break;
                                 }
                             } else if (f4 == 7u) {
                                 // Single-step MOVSB(0), MOVSW(1), STOSB(2), STOSW(3), LODSB(4), LODSW(5)
@@ -944,24 +950,24 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                 if (f8 >= 4u) {
                                     let sp0 = ((sv << 4u) + r6) & 0xFFFFFu;
                                     if ((is_w & (r6 == 0xFFFFu)) | ((sp0 + sz > 0xA0000u) & ((sp0 < 0xC0000u) | (sp0 + sz > 0x100000u)))) {
-                                        exit_reason = 4u; break;
+                                        exit_reason = 2u; break;
                                     }
                                     if (is_w) { r0 = m_r16(sp0); } else { r0 = (r0 & 0xFF00u) | m_r8(sp0); }
                                     r6 = (r6 + step_d) & 0xFFFFu;
                                 } else {
                                     let dp0 = ((s0 << 4u) + r7) & 0xFFFFFu;
                                     let vm = w_pit.vga_mode;
-                                    if (is_w & (r7 == 0xFFFFu)) { exit_reason = 4u; break; }
+                                    if (is_w & (r7 == 0xFFFFu)) { exit_reason = 2u; break; }
                                     var v: u32 = r0 & 0xFFFFu;
                                     if (f8 < 2u) {
                                         let sp0 = ((sv << 4u) + r6) & 0xFFFFFu;
                                         if ((is_w & (r6 == 0xFFFFu)) | ((sp0 + sz > 0xA0000u) & ((sp0 < 0xC0000u) | (sp0 + sz > 0x100000u)))) {
-                                            exit_reason = 4u; break;
+                                            exit_reason = 2u; break;
                                         }
                                         v = select(m_r8(sp0), m_r16(sp0), is_w);
                                     }
                                     if ((dp0 + sz <= 0xA0000u) | ((dp0 >= 0xD0000u) & (dp0 + sz <= 0xE0000u))) {
-                                        if (is_code_range(dp0, sz)) { exit_reason = 4u; break; }
+                                        if (is_code_range(dp0, sz)) { exit_reason = 2u; break; }
                                         if (is_w) { m_w16(dp0, v); } else { m_w8(dp0, v); }
                                     } else if ((dp0 >= 0xA0000u) & (dp0 + sz <= 0xB0000u) & ((vm == 1u) | (vm == 2u))) {
                                         let voff = dp0 - 0xA0000u;
@@ -980,7 +986,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                             let sh = (dp0 & 1u) * 8u;
                                             vga_vram[voff] = (vga_vram[voff] & ~(0xFFu << sh)) | ((v & 0xFFu) << sh);
                                         }
-                                    } else { exit_reason = 4u; break; }
+                                    } else { exit_reason = 2u; break; }
                                     if (f8 < 2u) { r6 = (r6 + step_d) & 0xFFFFu; }
                                     r7 = (r7 + step_d) & 0xFFFFu;
                                 }
@@ -989,7 +995,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                 // Inline INT imm8 (non-idle vectors: INT 33h, INT 1Ch, INT 34h..3Dh, INT 21h, etc.)
                                 let nsp = (r4 - 6u) & 0xFFFFu;
                                 let sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                if (r4 < 6u || sp_p + 6u > 0xA0000u || is_code_range(sp_p, 6u)) { exit_reason = 4u; break; }
+                                if (r4 < 6u || sp_p + 6u > 0xA0000u || is_code_range(sp_p, 6u)) { exit_reason = 2u; break; }
                                 m_w16(sp_p + 4u, (flags & 0x0FD5u) | 0x0002u);
                                 m_w16(sp_p + 2u, s1);
                                 m_w16(sp_p, (ip + ilen) & 0xFFFFu);
@@ -1046,7 +1052,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                     else { r0 = st.ems_res_dx & 0xFFFFu; }
                                     ip = (ip + ilen) & 0xFFFFu;
                                 } else {
-                                    exit_reason = 4u; break;
+                                    exit_reason = 2u; break;
                                 }
                             } else if (f4 == 11u) {
                                 // PUSHA saves the original SP. POPA skips its slot.
@@ -1081,11 +1087,11 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                     let max_nw = select(0x10000u - r7, r7 + 1u, df_neg);
                                     let n = min(r1, min(min(rem_c, 256u), max_nw));
                                     let dp0 = (es_base + r7) & 0xFFFFFu;
-                                    if (df_neg & (dp0 < (n - 1u))) { exit_reason = 4u; break; }
+                                    if (df_neg & (dp0 < (n - 1u))) { exit_reason = 2u; break; }
                                     let dp_lo = select(dp0, dp0 - (n - 1u), df_neg);
                                     let dp_hi = select(dp0 + (n - 1u), dp0, df_neg);
                                     if (((dp_lo < 0xA0000u) & (dp_hi >= 0xA0000u)) | ((dp_lo >= 0xA0000u) & (dp_lo < 0xC0000u)) | (dp_hi >= 0x100000u)) {
-                                        exit_reason = 4u; break;
+                                        exit_reason = 2u; break;
                                     }
                                     let al = r0 & 0xFFu;
                                     let stop_eq = (f8 == 0u);
@@ -1107,7 +1113,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                     icnt = done_n; cyc = done_n * 3u;
                                 }
                             } else {
-                                exit_reason = 4u;
+                                exit_reason = 2u;
                             }
                         }
                         case 1u, 2u, 3u: {
@@ -1116,7 +1122,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                             let ss = select(0x8000u, 0x80u, is8);
                             let wid = select(16u, 8u, is8);
                             let cnt = select(r1 & 0x1Fu, uy & 0x1Fu, (ux & 0x10000u) != 0u);
-                            if (cnt >= wid) { exit_reason = 4u; break; }
+                            if (cnt >= wid) { exit_reason = 2u; break; }
                             if (cnt != 0u) {
                                 let v = g10b(f4, is8, r0, r1, r2, r3, r4, r5, r6, r7, r9);
                                 let sfill = select(0u, ms << (wid - cnt), (rop == 3u) & ((v & ss) != 0u));
@@ -1146,13 +1152,13 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                             spin_ip = 0xFFFFFFFFu;
                             if (f4 == 0u) {
                                 let nsp = (r4 - 2u) & 0xFFFFu; let sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                if ((nsp == 0xFFFFu) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) >= 0xFFFu) | ((sp_p & 3u) == 3u)) { exit_reason = 4u; break; }
+                                if ((nsp == 0xFFFFu) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) >= 0xFFFu) | ((sp_p & 3u) == 3u)) { exit_reason = 2u; break; }
                                 let pv = select(select(g14(f8, r0,r1,r2,r3,r4,r5,r6,r7, s0,s1,s2,s3), uy & 0xFFFFu, f8 == 14u), (flags & 0x0FD5u) | 0x0002u, f8 == 15u);
                                 m_w16a(sp_p, pv); r4 = nsp;
                                 ip = (ip + ilen) & 0xFFFFu;
                             } else if (f4 == 1u) {
                                 let nsp = (r4 - 4u) & 0xFFFFu; let sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                if ((r4 < 4u) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) > 0xFFCu) | ((sp_p & 1u) != 0u)) { exit_reason = 4u; break; }
+                                if ((r4 < 4u) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) > 0xFFCu) | ((sp_p & 1u) != 0u)) { exit_reason = 2u; break; }
                                 let vA = g14(f8, r0,r1,r2,r3,r4,r5,r6,r7, s0,s1,s2,s3);
                                 let vB = g14(f12, r0,r1,r2,r3,r4,r5,r6,r7, s0,s1,s2,s3);
                                 if ((sp_p & 3u) == 0u) { mem[sp_p >> 2u] = (vB & 0xFFFFu) | ((vA & 0xFFFFu) << 16u); }
@@ -1161,7 +1167,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                 ip = (ip + ilen) & 0xFFFFu;
                             } else if (f4 == 3u) {
                                 let nsp = (r4 - 4u) & 0xFFFFu; let sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                if ((r4 < 4u) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) > 0xFFCu) | ((sp_p & 1u) != 0u)) { exit_reason = 4u; break; }
+                                if ((r4 < 4u) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) > 0xFFCu) | ((sp_p & 1u) != 0u)) { exit_reason = 2u; break; }
                                 let vA = g14(f8, r0,r1,r2,r3,r4,r5,r6,r7, s0,s1,s2,s3);
                                 let ret_ip = (ip + ilen) & 0xFFFFu;
                                 if ((sp_p & 3u) == 0u) { mem[sp_p >> 2u] = ret_ip | ((vA & 0xFFFFu) << 16u); }
@@ -1171,7 +1177,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                             } else if (f4 == 4u) {
                                 // 80186/286 ENTER imm16, 0
                                 let nsp = (r4 - 2u) & 0xFFFFu; let sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                if ((nsp == 0xFFFFu) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) >= 0xFFFu) | ((sp_p & 3u) == 3u)) { exit_reason = 4u; break; }
+                                if ((nsp == 0xFFFFu) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) >= 0xFFFu) | ((sp_p & 3u) == 3u)) { exit_reason = 2u; break; }
                                 m_w16a(sp_p, r5);
                                 r5 = nsp; r4 = (nsp - (uy & 0xFFFFu)) & 0xFFFFu;
                                 ip = (ip + ilen) & 0xFFFFu;
@@ -1179,7 +1185,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                 let has_p2 = (ux & 0x10000u) != 0u;
                                 let need = select(2u, 4u, has_p2);
                                 let nsp = (r4 - need) & 0xFFFFu; let sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                if ((r4 < need) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) > (0x1000u - need)) | ((sp_p & 1u) != 0u)) { exit_reason = 4u; break; }
+                                if ((r4 < need) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) > (0x1000u - need)) | ((sp_p & 1u) != 0u)) { exit_reason = 2u; break; }
                                 let bp_new = (r4 - 2u) & 0xFFFFu; let old_bp = r5;
                                 if (has_p2) {
                                     let vA = select(g9(f8, r0,r1,r2,r3,r4,r5,r6,r7), bp_new, f8 == 5u);
@@ -1195,7 +1201,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                             spin_ip = 0xFFFFFFFFu;
                             if (f4 == 0u) {
                                 let sp_p = (ss_base + r4) & 0xFFFFFu;
-                                if ((r4 == 0xFFFFu) | ((sp_p & 3u) == 3u) | ((sp_p >= 0x9FFFFu) & (sp_p < 0xC0000u)) | (sp_p >= 0xFFFFFu)) { exit_reason = 4u; break; }
+                                if ((r4 == 0xFFFFu) | ((sp_p & 3u) == 3u) | ((sp_p >= 0x9FFFFu) & (sp_p < 0xC0000u)) | (sp_p >= 0xFFFFFu)) { exit_reason = 2u; break; }
                                 let pv = m_r16a(sp_p); r4 = (r4 + 2u) & 0xFFFFu;
                                 r0 = select(r0, pv, f8 == 0u); r1 = select(r1, pv, f8 == 1u); r2 = select(r2, pv, f8 == 2u); r3 = select(r3, pv, f8 == 3u);
                                 r5 = select(r5, pv, f8 == 5u); r6 = select(r6, pv, f8 == 6u); r7 = select(r7, pv, f8 == 7u);
@@ -1204,15 +1210,15 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                             } else if (f4 == 3u) {
                                 // 80186/286 LEAVE
                                 let sp0 = r5; let sp_p = (ss_base + sp0) & 0xFFFFFu;
-                                if ((sp0 == 0xFFFFu) | ((sp_p & 3u) == 3u) | ((sp_p >= 0x9FFFFu) & (sp_p < 0xC0000u)) | (sp_p >= 0xFFFFFu)) { exit_reason = 4u; break; }
+                                if ((sp0 == 0xFFFFu) | ((sp_p & 3u) == 3u) | ((sp_p >= 0x9FFFFu) & (sp_p < 0xC0000u)) | (sp_p >= 0xFFFFFu)) { exit_reason = 2u; break; }
                                 r5 = m_r16a(sp_p); r4 = (sp0 + 2u) & 0xFFFFu;
                                 ip = (ip + ilen) & 0xFFFFu;
                             } else {
                                 let sp_p = (ss_base + r4) & 0xFFFFFu;
                                 if (f4 == 2u) {
-                                    if ((r4 > 0xFFFCu) | ((sp_p & 1u) != 0u) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) > 0xFFCu)) { exit_reason = 4u; break; }
+                                    if ((r4 > 0xFFFCu) | ((sp_p & 1u) != 0u) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) > 0xFFCu)) { exit_reason = 2u; break; }
                                 } else {
-                                    if ((r4 > 0xFFFCu) | ((sp_p & 1u) != 0u) | ((sp_p > 0x9FFFCu) & (sp_p < 0xC0000u)) | (sp_p > 0xFFFFCu)) { exit_reason = 4u; break; }
+                                    if ((r4 > 0xFFFCu) | ((sp_p & 1u) != 0u) | ((sp_p > 0x9FFFCu) & (sp_p < 0xC0000u)) | (sp_p > 0xFFFFCu)) { exit_reason = 2u; break; }
                                 }
                                 var vA: u32 = 0u; var vB: u32 = 0u;
                                 if ((sp_p & 3u) == 0u) { let w = mem[sp_p >> 2u]; vA = w & 0xFFFFu; vB = w >> 16u; }
@@ -1239,14 +1245,14 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                             spin_ip = 0xFFFFFFFFu;
                             if (f4 == 0u) {
                                 let nsp = (r4 - 2u) & 0xFFFFu; let sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                if ((nsp == 0xFFFFu) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) >= 0xFFFu) | ((sp_p & 3u) == 3u)) { exit_reason = 4u; break; }
+                                if ((nsp == 0xFFFFu) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) >= 0xFFFu) | ((sp_p & 3u) == 3u)) { exit_reason = 2u; break; }
                                 let ret_ip = (ip + ilen) & 0xFFFFu;
                                 m_w16a(sp_p, ret_ip); r4 = nsp;
                                 ip = (ret_ip + (uy & 0xFFFFu)) & 0xFFFFu;
                             } else {
                                 if (f4 == 1u) {
                                     let nsp = (r4 - 4u) & 0xFFFFu; let sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                    if ((r4 < 4u) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) > 0xFFCu) | ((sp_p & 1u) != 0u)) { exit_reason = 4u; break; }
+                                    if ((r4 < 4u) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) > 0xFFCu) | ((sp_p & 1u) != 0u)) { exit_reason = 2u; break; }
                                     let ret_ip = (ip + ilen) & 0xFFFFu;
                                     if ((sp_p & 3u) == 0u) { mem[sp_p >> 2u] = ret_ip | (s1 << 16u); }
                                     else { m_w16a(sp_p + 2u, s1); m_w16a(sp_p, ret_ip); }
@@ -1266,7 +1272,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                             let need = 2u + select(0u, 2u, is_far) + select(0u, 2u, pop_bp);
                             let sp_p = (ss_base + sp0) & 0xFFFFFu;
                             let al_bad = select((sp_p & 3u) == 3u, (sp_p & 1u) != 0u, need > 2u);
-                            if ((sp0 > (0x10000u - need)) | al_bad | ((sp_p > (0xA0000u - need)) & (sp_p < 0xC0000u)) | (sp_p > (0x100000u - need))) { exit_reason = 4u; break; }
+                            if ((sp0 > (0x10000u - need)) | al_bad | ((sp_p > (0xA0000u - need)) & (sp_p < 0xC0000u)) | (sp_p > (0x100000u - need))) { exit_reason = 2u; break; }
                             var cur_p = sp_p;
                             if (pop_bp) { r5 = m_r16a(cur_p); cur_p = cur_p + 2u; }
                             ip = m_r16a(cur_p);
@@ -1302,7 +1308,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                     else if (f8 == 4u) { flags = flags & ~F_IF; }
                                     else if (f8 == 6u) { flags ^= F_CF; }
                                     else {
-                                        if ((st.pic_irr & (~(st.pic_imr & 0xFFu) & 0xFFu)) != 0u) { exit_reason = 4u; break; }
+                                        if ((st.pic_irr & (~(st.pic_imr & 0xFFu) & 0xFFu)) != 0u) { exit_reason = 2u; break; }
                                         flags = flags | F_IF;
                                     }
                                 }
@@ -1331,12 +1337,12 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                 }
                                 case 8u: {
                                     // MOV [ea], sreg
-                                    if (ea == 0xFFFFu || !((p + 2u <= 0xA0000u) || (p >= 0xD0000u && p + 2u <= 0xE0000u)) || is_code_range(p, 2u)) { exit_reason = 4u; break; }
+                                    if (ea == 0xFFFFu || !((p + 2u <= 0xA0000u) || (p >= 0xD0000u && p + 2u <= 0xE0000u)) || is_code_range(p, 2u)) { exit_reason = 2u; break; }
                                     let v = select(select(s0, s1, (f8 & 1u) != 0u), select(s2, s3, (f8 & 1u) != 0u), (f8 & 2u) != 0u);
                                     m_w16(p, v);
                                     spin_ip = 0xFFFFFFFFu;
                                 }
-                                default: { exit_reason = 4u; }
+                                default: { exit_reason = 2u; }
                             }
                             if (exit_reason == 0u) { ip = (ip + ilen) & 0xFFFFu; }
                         }
@@ -1357,7 +1363,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                 let bad_e = select((nbx == 0xFFFFu) | ((ep & 3u) == 3u) | ((ep >= 0x9FFFFu) & (ep < 0xC0000u)) | (ep >= 0xFFFFFu), (ep >= 0xA0000u) & (ep < 0xC0000u),
                                     is8
                                 );
-                                if (bad_e) { exit_reason = 4u; break; }
+                                if (bad_e) { exit_reason = 2u; break; }
                                 let lv = (mem[ep >> 2u] >> ((ep & 3u) * 8u)) & select(0xFFFFu, 0xFFu, is8);
                                 r3 = nbx; s0 = nes;
                                 let rD = uy & 7u;
@@ -1371,11 +1377,11 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                 r4 = select(r4, lv, !is8 && rD == 4u); r5 = select(r5, lv, !is8 && rD == 5u);
                                 r6 = select(r6, lv, !is8 && rD == 6u); r7 = select(r7, lv, !is8 && rD == 7u);
                             } else if (f4 == 3u) {
-                                if ((ea == 0xFFFFu) | ((p >= 0x9FFFFu) & (p < 0xC0000u)) | (p >= 0xFFFFFu)) { exit_reason = 4u; break; }
+                                if ((ea == 0xFFFFu) | ((p >= 0x9FFFFu) & (p < 0xC0000u)) | (p >= 0xFFFFFu)) { exit_reason = 2u; break; }
                                 let lv = m_r16(p);
                                 s0 = select(s0, lv, f8 == 0u); s3 = select(s3, lv, f8 == 3u);
                             } else {
-                                if ((ea >= 0xFFFDu) | ((p >= 0x9FFFDu) & (p < 0xC0000u)) | (p >= 0xFFFFDu)) { exit_reason = 4u; break; }
+                                if ((ea >= 0xFFFDu) | ((p >= 0x9FFFDu) & (p < 0xC0000u)) | (p >= 0xFFFFDu)) { exit_reason = 2u; break; }
                                 let lo = m_r16(p); let hi = m_r16((p + 2u) & 0xFFFFFu);
                                 r0 = select(r0, lo, f8 == 0u); r1 = select(r1, lo, f8 == 1u); r2 = select(r2, lo, f8 == 2u); r3 = select(r3, lo, f8 == 3u);
                                 r4 = select(r4, lo, f8 == 4u); r5 = select(r5, lo, f8 == 5u); r6 = select(r6, lo, f8 == 6u); r7 = select(r7, lo, f8 == 7u);
@@ -1416,7 +1422,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                 let ss = select(0x8000u, 0x80u, is8);
                                 let cnt = select(r1 & 0x1Fu, (uy >> 16u) & 0x1Fu, (ux & 0x10000u) != 0u);
                                 if (cnt >= wid || (!is8 && ea == 0xFFFFu) || !((p + sz <= 0xA0000u) || (p >= 0xD0000u && p + sz <= 0xE0000u)) || is_code_range(p, sz)) {
-                                    exit_reason = 4u; break;
+                                    exit_reason = 2u; break;
                                 }
                                 if (cnt != 0u) {
                                     let v = select(m_r16(p), m_r8(p), is8);
@@ -1446,19 +1452,19 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                         case 12u: {
                             // f4==0: 32-bit load; f4==1: 32-bit store; f4==2: MOV f12,ES:[BX+2]+PUSH BX+MOV BX,ES:[BX]; f4==3: 32-bit load+CALL rel16
                             if (f4 == 1u) {
-                                if ((ea > 0xFFFCu) | (p > 0x9FFFCu)) { exit_reason = 4u; break; }
+                                if ((ea > 0xFFFCu) | (p > 0x9FFFCu)) { exit_reason = 2u; break; }
                                 let lo = g9(f8, r0,r1,r2,r3,r4,r5,r6,r7);
                                 let hi = g9(f12, r0,r1,r2,r3,r4,r5,r6,r7);
                                 if (is_code_range(p,4u)) {
-                                    if (m_r16(p)!=lo) | (m_r16(p+2u)!=hi) {exit_reason=4u;break;}
+                                    if (m_r16(p)!=lo) | (m_r16(p+2u)!=hi) {exit_reason=2u;break;}
                                 } else {m_w32(p,(lo & 0xffffu) | (hi << 16u));}
                                 spin_ip = 0xFFFFFFFFu;
                                 ip = (ip + ilen) & 0xFFFFu;
                             } else {
-                                if ((ea >= 0xFFFDu) | ((p & 1u) != 0u) | ((p > 0x9FFFCu) & (p < 0xC0000u)) | (p > 0xFFFFCu)) { exit_reason = 4u; break; }
+                                if ((ea >= 0xFFFDu) | ((p & 1u) != 0u) | ((p > 0x9FFFCu) & (p < 0xC0000u)) | (p > 0xFFFFCu)) { exit_reason = 2u; break; }
                                 if (f4 >= 2u) {
                                     let nsp = (r4 - 2u) & 0xFFFFu; let sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                    if ((nsp == 0xFFFFu) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) >= 0xFFFu) | ((sp_p & 3u) == 3u)) { exit_reason = 4u; break; }
+                                    if ((nsp == 0xFFFFu) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) >= 0xFFFu) | ((sp_p & 3u) == 3u)) { exit_reason = 2u; break; }
                                     var lo: u32 = 0u; var hi: u32 = 0u;
                                     if ((p & 3u) == 0u) { let w = mem[p >> 2u]; lo = w & 0xFFFFu; hi = w >> 16u; }
                                     else { lo = m_r16a(p); hi = m_r16a(p + 2u); }
@@ -1495,9 +1501,9 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                             let kind = f4 & 3u;
                             let is_mem = (f4 & 4u) != 0u;
                             if (kind == 3u) {
-                                if (!is_mem | (ea >= 0xFFFDu) | ((p >= 0x9FFFDu) & (p < 0xC0000u)) | (p >= 0xFFFFDu)) { exit_reason = 4u; break; }
+                                if (!is_mem | (ea >= 0xFFFDu) | ((p >= 0x9FFFDu) & (p < 0xC0000u)) | (p >= 0xFFFFDu)) { exit_reason = 2u; break; }
                                 let nsp = (r4 - 4u) & 0xFFFFu; let sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                if ((r4 < 4u) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) > 0xFFCu) | ((sp_p & 1u) != 0u)) { exit_reason = 4u; break; }
+                                if ((r4 < 4u) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) > 0xFFCu) | ((sp_p & 1u) != 0u)) { exit_reason = 2u; break; }
                                 let new_ip = m_r16(p);
                                 let new_cs = m_r16((p + 2u) & 0xFFFFFu);
                                 let ret_ip = (ip + ilen) & 0xFFFFu;
@@ -1507,18 +1513,18 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                             } else {
                                 var val = g9(f8, r0,r1,r2,r3,r4,r5,r6,r7);
                                 if (is_mem) {
-                                    if ((ea == 0xFFFFu) | ((p >= 0x9FFFFu) & (p < 0xC0000u)) | (p >= 0xFFFFFu)) { exit_reason = 4u; break; }
+                                    if ((ea == 0xFFFFu) | ((p >= 0x9FFFFu) & (p < 0xC0000u)) | (p >= 0xFFFFFu)) { exit_reason = 2u; break; }
                                     val = m_r16(p);
                                 }
                                 if (kind == 2u) {
                                     let nsp = (r4 - 2u) & 0xFFFFu; let sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                    if ((nsp == 0xFFFFu) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) >= 0xFFFu) | ((sp_p & 3u) == 3u)) { exit_reason = 4u; break; }
+                                    if ((nsp == 0xFFFFu) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) >= 0xFFFu) | ((sp_p & 3u) == 3u)) { exit_reason = 2u; break; }
                                     m_w16a(sp_p, val); r4 = nsp;
                                     ip = (ip + ilen) & 0xFFFFu;
                                 } else {
                                     if (kind == 0u) {
                                         let nsp = (r4 - 2u) & 0xFFFFu; let sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                        if ((nsp == 0xFFFFu) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) >= 0xFFFu) | ((sp_p & 3u) == 3u)) { exit_reason = 4u; break; }
+                                        if ((nsp == 0xFFFFu) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) >= 0xFFFu) | ((sp_p & 3u) == 3u)) { exit_reason = 2u; break; }
                                         m_w16a(sp_p, (ip + ilen) & 0xFFFFu); r4 = nsp;
                                     }
                                     ip = val;
@@ -1531,11 +1537,11 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                             spin_ip = 0xFFFFFFFFu;
                             if (f4 == 4u) {
                                 let sp_p = (ss_base + r4) & 0xFFFFFu;
-                                if ((r4 > 0xFFFAu) | ((sp_p & 1u) != 0u) | ((sp_p > 0x9FFFAu) & (sp_p < 0xC0000u)) | (sp_p > 0xFFFFAu)) { exit_reason = 4u; break; }
+                                if ((r4 > 0xFFFAu) | ((sp_p & 1u) != 0u) | ((sp_p > 0x9FFFAu) & (sp_p < 0xC0000u)) | (sp_p > 0xFFFFAu)) { exit_reason = 2u; break; }
                                 let nbx = m_r16a(sp_p);
                                 let ep = ((s0 << 4u) + nbx) & 0xFFFFFu;
                                 let epg = ep >> 12u;
-                                if ((nbx >= 0xFFFDu) | ((ep & 1u) != 0u) | ((ep & 0xFFFu) > 0xFFCu) | (epg >= 0xA0u) | (((st.page_valid[epg >> 5u] >> (epg & 31u)) & 1u) != 0u)) { exit_reason = 4u; break; }
+                                if ((nbx >= 0xFFFDu) | ((ep & 1u) != 0u) | ((ep & 0xFFFu) > 0xFFCu) | (epg >= 0xA0u) | (((st.page_valid[epg >> 5u] >> (epg & 31u)) & 1u) != 0u)) { exit_reason = 2u; break; }
                                 let lo = g9(f8, r0,r1,r2,r3,r4,r5,r6,r7);
                                 let hi = g9(f12, r0,r1,r2,r3,r4,r5,r6,r7);
                                 if ((ep & 3u) == 0u) { mem[ep >> 2u] = (lo & 0xFFFFu) | ((hi & 0xFFFFu) << 16u); }
@@ -1547,7 +1553,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                             } else {
                                 let nsp = (r4 - 2u) & 0xFFFFu; let sp_p = (ss_base + nsp) & 0xFFFFFu;
                                 if (f4 != 0u) {
-                                    if ((r4 < 2u) | (r4 == 0xFFFFu) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) > 0xFFCu) | ((sp_p & 1u) != 0u)) { exit_reason = 4u; break; }
+                                    if ((r4 < 2u) | (r4 == 0xFFFFu) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) > 0xFFCu) | ((sp_p & 1u) != 0u)) { exit_reason = 2u; break; }
                                     let v = m_r16a(sp_p + 2u);
                                     if ((sp_p & 3u) == 0u) { mem[sp_p >> 2u] = (v & 0xFFFFu) | ((s1 & 0xFFFFu) << 16u); }
                                     else { m_w16a(sp_p + 2u, s1); m_w16a(sp_p, v); }
@@ -1567,7 +1573,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                         s0 = select(s0, v, f8 == 0u); s3 = select(s3, v, f8 != 0u);
                                     }
                                 } else {
-                                    if ((nsp == 0xFFFFu) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) >= 0xFFFu) | ((sp_p & 3u) == 3u)) { exit_reason = 4u; break; }
+                                    if ((nsp == 0xFFFFu) | (stk_bad(sp_p, safe_stk_pg, safe_stk_min)) | ((sp_p & 0xFFFu) >= 0xFFFu) | ((sp_p & 3u) == 3u)) { exit_reason = 2u; break; }
                                     let vA = g14(f8, r0,r1,r2,r3,r4,r5,r6,r7, s0,s1,s2,s3);
                                     m_w16a(sp_p, vA);
                                     r0 = select(r0, vA, f12 == 0u); r1 = select(r1, vA, f12 == 1u); r2 = select(r2, vA, f12 == 2u); r3 = select(r3, vA, f12 == 3u);
@@ -1582,7 +1588,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                             let opk = f4 & 3u;
                             var v = g9(f8, r0,r1,r2,r3,r4,r5,r6,r7);
                             if ((f4 & 4u) != 0u) {
-                                if ((ea == 0xFFFFu) | ((p >= 0x9FFFFu) & (p < 0xC0000u)) | (p >= 0xFFFFFu)) { exit_reason = 4u; break; }
+                                if ((ea == 0xFFFFu) | ((p >= 0x9FFFFu) & (p < 0xC0000u)) | (p >= 0xFFFFFu)) { exit_reason = 2u; break; }
                                 v = m_r16(p);
                             }
                             if (opk == 0u) {
@@ -1597,27 +1603,27 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                 flags = (flags & ~(F_CF | F_OF)) | select(0u, F_CF | F_OF, prod < -32768 || prod > 32767);
                             } else if (opk == 2u) {
                                 let num = (r2 << 16u) | r0;
-                                if (v == 0u || (num / v) > 0xFFFFu) { exit_reason = 4u; break; }
+                                if (v == 0u || (num / v) > 0xFFFFu) { exit_reason = 2u; break; }
                                 r0 = num / v; r2 = num % v;
                             } else {
                                 let sden = i32((v & 0xFFFFu) ^ 0x8000u) - 32768;
                                 let snum = bitcast<i32>((r2 << 16u) | r0);
-                                if ((sden == 0) | ((snum == -2147483648) & (sden == -1))) { exit_reason = 4u; break; }
+                                if ((sden == 0) | ((snum == -2147483648) & (sden == -1))) { exit_reason = 2u; break; }
                                 let q = snum / sden;
-                                if ((q < -32768) | (q > 32767)) { exit_reason = 4u; break; }
+                                if ((q < -32768) | (q > 32767)) { exit_reason = 2u; break; }
                                 let rem = snum - q * sden;
                                 r0 = u32(q) & 0xFFFFu; r2 = u32(rem) & 0xFFFFu;
                             }
                             ip = (ip + ilen) & 0xFFFFu;
                         }
-                        default: { exit_reason = 4u; }
+                        default: { exit_reason = 2u; }
                     }
                     if (exit_reason != 0u) { break; }
                     spin_ip = 0xFFFFFFFFu;
                     blk_cyc = blk_cyc + cyc; tot_insts = tot_insts + icnt;
                     continue;
                 }
-                if (bad_sh) { exit_reason = 4u; break; }
+                if (bad_sh) { exit_reason = 2u; break; }
                 var pg_ok_now = pg_ok;
                 if (bad_st & !pg_ok_now) {
                     let spg_prev = spg - select(0u, 1u, spg > 0u);
@@ -1707,7 +1713,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                         tot_insts = tot_insts + ((uz >> 16u) & 15u);
                         continue;
                     }
-                    exit_reason = 4u; break;
+                    exit_reason = 2u; break;
                 }
                 if (bad_st) {
                     if (pg_ok_now & (is8 | (((p & 3u) != 3u) & (ea < 0xFFFFu) & (poff < 0xFFFu)))) {
@@ -1729,7 +1735,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                             sv2 = select(uy & 0xFFFFu, uw >> 16u, (uz & 0x40000000u) != 0u) & select(0xFFFFu, 0xFFu, is8);
                             vga_ok = true;
                         }
-                        if (!vga_ok) { exit_reason = 4u; break; }
+                        if (!vga_ok) { exit_reason = 2u; break; }
                         let d2_v = (uw >> 3u) & 15u;
                         if (d2_v < 8u) {
                             let aop2_v = uw & 7u;
@@ -1783,7 +1789,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                         }
                         // A live-decoded stream can tolerate a temporary byte edit.
                         // Guard overlapping cached instructions until restore or recompile.
-                        if (!known_b) { exit_reason = 4u; break; }
+                        if (!known_b) { exit_reason = 2u; break; }
                         let old_b = m_r8(p);
                         if (old_b != new_b) {
                             if ((patch_addr == p) & (new_b == st.smc_byte)) {
@@ -1791,12 +1797,12 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                             } else if ((patch_addr == 0xFFFFFFFFu) & (poff >= 15u) & (((st.page_valid[spg >> 5u] >> (spg & 31u)) & 1u) != 0u) & (uops[p].x == 0x80000010u)) {
                                 patch_addr = p;
                                 st.smc_byte = old_b;
-                            } else { exit_reason = 4u; break; }
+                            } else { exit_reason = 2u; break; }
                             st.smc_addr = patch_addr;
                             can_run = eligible && (patch_addr == 0xffffffffu || !patch_hits_block(patch_addr));
                         }
                     } else {
-                        exit_reason = 4u; break;
+                        exit_reason = 2u; break;
                     }
                 }
             }
@@ -1966,15 +1972,12 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
 
     if (s >= num_samples) {
         st.fs_state = 0u; st.fs_block_rem_cyc = 0u;
-        ind_cf.comp_x = 0u; ind_hot.x = 0u; ind_cold.x = 0u; ind_cf.fin_x = 0u;
+        ind_cf.comp_x = 0u; ind_cold.x = 0u; ind_cf.fin_x = 0u;
     } else if (exit_reason == 3u) {
         st.comp_page = need_comp_pg; st.fs_state = 3u;
-        ind_cf.comp_x = 64u; ind_hot.x = 0u; ind_cold.x = 0u; ind_cf.fin_x = 1u;
-    } else if (exit_reason == 4u) {
-        st.fs_state = 4u;
-        ind_cf.comp_x = 0u; ind_hot.x = 1u; ind_cold.x = 0u; ind_cf.fin_x = 1u;
+        ind_cf.comp_x = 64u; ind_cold.x = 0u; ind_cf.fin_x = 1u;
     } else {
         st.fs_state = 2u;
-        ind_cf.comp_x = 0u; ind_hot.x = 0u; ind_cold.x = 1u; ind_cf.fin_x = 1u;
+        ind_cf.comp_x = 0u; ind_cold.x = 1u; ind_cf.fin_x = 1u;
     }
 }

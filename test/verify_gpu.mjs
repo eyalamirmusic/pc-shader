@@ -301,31 +301,7 @@ async function autoWolf(cdp) {
   await cdp.eval("document.getElementById('btn-audio').click()");
   await key(textToScancodes('wolf\n'));
 
-  // Wait for the highlighted menu item before choosing New Game.
-  const screen = await cdp.eval("document.getElementById('screen').getBoundingClientRect().toJSON()");
-  const clip = { x: screen.x + screen.width * 0.31, y: screen.y + screen.height * (MONITOR ? 0.636 : 0.66),
-                 width: screen.width * 0.28, height: screen.height * 0.06, scale: 1 };
-  while (true) {
-    if (Date.now() - start > 90000) throw Error('Timed out waiting for the main menu');
-    await sleep(1100);
-    const {data} = await cdp.send('Page.captureScreenshot', {format:'png', clip});
-    const highlighted = await cdp.eval(`(async () => {
-      const img = new Image();
-      img.src = 'data:image/png;base64,${data}';
-      await img.decode();
-      const ctx = new OffscreenCanvas(64, 12).getContext('2d');
-      ctx.drawImage(img, 0, 0, 64, 12);
-      const pixels = ctx.getImageData(0, 0, 64, 12).data;
-      let yellow = 0;
-      for (let i = 0; i < pixels.length; i += 4) {
-        if (pixels[i] > 170 && pixels[i+1] > 135 && pixels[i+2] < 80) yellow++;
-      }
-      return yellow > 80;
-    })()`);
-    if (highlighted) break;
-    await key([57,185]);
-  }
-  console.log('Main menu after launch (ms)', Date.now() - start);
+  await waitForMenu(cdp, start, () => sleep(1100), key);
   await sleep(1000);
   await key([49,177]);
   for (let i = 0; i < 3; i++) {
@@ -346,16 +322,45 @@ async function autoWolf(cdp) {
   await measureWolf(cdp);
 }
 
+// Wait for the highlighted menu item before choosing New Game.
+async function waitForMenu(cdp, start, advance, key) {
+  const screen = await cdp.eval("document.getElementById('screen').getBoundingClientRect().toJSON()");
+  const clip = { x: screen.x + screen.width * 0.31, y: screen.y + screen.height * (MONITOR ? 0.636 : 0.66),
+                 width: screen.width * 0.28, height: screen.height * 0.06, scale: 1 };
+  while (true) {
+    if (Date.now() - start > 90000) throw Error('Timed out waiting for the main menu');
+    await advance();
+    const {data} = await cdp.send('Page.captureScreenshot', {format:'png', clip});
+    const highlighted = await cdp.eval(`(async () => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,${data}';
+      await img.decode();
+      const ctx = new OffscreenCanvas(64, 12).getContext('2d');
+      ctx.drawImage(img, 0, 0, 64, 12);
+      const pixels = ctx.getImageData(0, 0, 64, 12).data;
+      let yellow = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] > 170 && pixels[i+1] > 135 && pixels[i+2] < 80) yellow++;
+      }
+      return yellow > 80;
+    })()`);
+    if (highlighted) break;
+    await key([57,185]);
+  }
+  console.log('Main menu after launch (ms)', Date.now() - start);
+}
+
 // Count page flips during a turn on Floor 1. The host can present the same
 // page many times while the guest is drawing the next frame.
 async function benchmarkWolf(cdp) {
   await typeLine(cdp, 'wolf\n');
+  const key = codes => cdp.eval(`window.__pcDebug.pushScancodes(${JSON.stringify(codes)})`);
+  await waitForMenu(cdp, Date.now(), () => cdp.eval('window.__pcDebug.stepFrames(60)'), key);
   await cdp.eval(`(async () => {
     const d = window.__pcDebug;
-    for (const [frames, key] of [[75], [80,57], [60,57], [35,28], [35,28], [160,28], [90,57], [120], [20,49]]) {
-      if (key) d.pushScancodes([key, key | 128]);
-      await d.stepFrames(frames);
-    }
+    await d.stepFrames(60);
+    d.pushScancodes([49,177]);
+    await d.stepFrames(25);
     for (const delay of [45, 45, 185]) {
       d.pushScancodes([28]);
       await d.stepFrames(8);
@@ -413,6 +418,7 @@ async function measureWolf(cdp) {
 
 async function benchmarkLoops(cdp, dir, source) {
   const [label, expected] = {
+    ems: ['EMS page switches and unmapping', {bx: 0xaaaa, si: 16}],
     loops: ['Shared stack, RAM copies and code invalidation', {bx: 0x3412, cx: 0x3412, dx: 0}],
     pairs: ['Paired block invalidation', {bx: 0xfff9, si: 7, ax: 0x700, cx: 0, dx: 16 + 7 * 8}],
     tight: ['Tight loop across packets', {ax: 2, bp: 2, cx: 0, dx: 17, bx: 34, di: 2, si: 103}],
@@ -452,7 +458,7 @@ async function benchmarkLoops(cdp, dir, source) {
     compiled ||= translated;
     if (state.halted && state.cs === 0 && state.ip >= 0x7c00 && state.ip < 0x7e00) {
       const correct = Object.entries(expected).every(([reg, value]) => state[reg] === value);
-      if (!compiled || !correct) {
+      if ((source !== 'ems' && !compiled) || !correct) {
         throw Error('Loop verification failed ' + JSON.stringify({state, compiled}));
       }
       console.log('  [PASS]', label, 'in', Date.now() - start, 'ms');
@@ -527,7 +533,7 @@ async function run() {
       if (!ready) throw new Error('3D monitor did not initialize');
       assert(await cdp.eval("!document.querySelector('nav, .turn, #brightness, #rng-vol')"), 'Fixed monitor has no switch or knobs');
     }
-    const loop = ['tight', 'pairs', 'loops'].find(name => process.argv.includes('--' + name));
+    const loop = ['tight', 'pairs', 'loops', 'ems'].find(name => process.argv.includes('--' + name));
     if (loop) return await benchmarkLoops(cdp, userDataDir, loop);
     if (process.argv.includes('--startup')) return await benchmarkStartup(cdp);
 

@@ -13,7 +13,7 @@ const DISK_BUF_SIZE   = HDD_BYTE_OFFSET + HDD_BUF_SIZE; // 19 MB unified floppy 
 const MEM_BUF_SIZE    = 3 * 1024 * 1024;  // 1 MB PC address space + 2 MB LIM EMS (128 x 16 KB pages)
 const VGA_VRAM_SIZE   = 256 * 1024;       // 256 KB 4-plane VGA VRAM
 const STATE_BUF_SIZE   = 16384;            // PcState struct storage buffer
-const UOP_BUF_SIZE     = 40 * 1024 * 1024; // 16 MB bundles + 8 MB scalar uOps + 16 MB strided copies
+const UOP_BUF_SIZE     = 32 * 1024 * 1024; // 16 MiB bundles + 16 MiB strided copies
 const INDIRECT_BUF_SIZE = 48;              // 4 x vec3<u32> indirect dispatch args
 const AUTO_START = 80;
 const JIT_SLOTS        = 30;               // Indirect dispatch slots per compute pass
@@ -113,18 +113,17 @@ async function main() {
 
   // Load WGSL shaders, BIOS ROM, and default disk images
   statusLeft.textContent = 'Compiling WGSL GPU shaders...';
-  const [compileWgsl, speaker, fast, hot, cpu, renderWgsl, biosBytes, generator] = await Promise.all([
+  const [compileWgsl, speaker, fast, cpu, renderWgsl, biosBytes, generator] = await Promise.all([
     fetchText('shaders/uop_compile.wgsl'),
     fetchText('shaders/speaker.wgsl'),
     fetchText('shaders/fast_exec.wgsl'),
-    fetchText('shaders/hot_exec.wgsl'),
     fetchText('shaders/pc_cpu.wgsl'),
     fetchText('shaders/vga_render.wgsl'),
     fetchBytes('bios/bios.bin'),
     fetchText('shaders/translate.wgsl'),
   ]);
 
-  const [fastWgsl, hotWgsl, cpuWgsl] = [fast, hot, cpu].map(src => src + '\n' + speaker);
+  const [fastWgsl, cpuWgsl] = [fast, cpu].map(src => src + '\n' + speaker);
 
   if (biosBytes.length !== 65536) {
     showError(`Expected 65536-byte bios/bios.bin, got ${biosBytes.length} bytes.`);
@@ -133,7 +132,6 @@ async function main() {
 
   const compileModule = device.createShaderModule({ label: 'uop_compile.wgsl', code: compileWgsl });
   const fastModule = device.createShaderModule({ label: 'fast_exec.wgsl', code: fastWgsl });
-  const hotModule = device.createShaderModule({ label: 'hot_exec.wgsl', code: hotWgsl });
   const cpuModule = device.createShaderModule({ label: 'pc_cpu.wgsl', code: cpuWgsl });
   const renderModule = device.createShaderModule({ label: 'vga_render.wgsl', code: renderWgsl });
 
@@ -141,7 +139,6 @@ async function main() {
   for (const [name, mod] of [
     ['uop_compile.wgsl', compileModule],
     ['fast_exec.wgsl', fastModule],
-    ['hot_exec.wgsl', hotModule],
     ['pc_cpu.wgsl', cpuModule],
     ['vga_render.wgsl', renderModule],
   ]) {
@@ -163,11 +160,6 @@ async function main() {
     label: 'fast-exec-pipeline',
     layout: 'auto',
     compute: { module: fastModule, entryPoint: 'fast_main' },
-  });
-  const hotPipeline = device.createComputePipeline({
-    label: 'hot-exec-pipeline',
-    layout: 'auto',
-    compute: { module: hotModule, entryPoint: 'hot_main' },
   });
   const coldInitPipeline = device.createComputePipeline({
     label: 'cold-init-pipeline',
@@ -229,7 +221,7 @@ async function main() {
     size: UOP_BUF_SIZE,
     usage: GPUBufferUsage.STORAGE,
   });
-  // Four separate indirect buffers so no dispatch ever binds its own indirect-args buffer as writable storage!
+  // Separate indirect buffers so no dispatch ever binds its own indirect-args buffer as writable storage!
   const reportBytes = 5 * 4;
   const indCompFinBuf = device.createBuffer({
     label: 'ind-comp-fin',
@@ -238,11 +230,6 @@ async function main() {
   });
   const indFastBuf = device.createBuffer({
     label: 'ind-fast',
-    size: 16,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT,
-  });
-  const indHotBuf = device.createBuffer({
-    label: 'ind-hot',
     size: 16,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT,
   });
@@ -314,7 +301,6 @@ async function main() {
       { binding: 2, resource: { buffer: uopBuf } },
       { binding: 3, resource: { buffer: audioBuf } },
       { binding: 4, resource: { buffer: indCompFinBuf } },
-      { binding: 5, resource: { buffer: indHotBuf } },
       { binding: 6, resource: { buffer: indColdBuf } },
       { binding: 7, resource: { buffer: vgaVramBuf } },
     ],
@@ -329,20 +315,6 @@ async function main() {
       fastBindGroup = group;
     });
 
-  const hotBindGroup = device.createBindGroup({
-    layout: hotPipeline.getBindGroupLayout(0),
-    entries: [
-      { binding: 0, resource: { buffer: stateBuf } },
-      { binding: 1, resource: { buffer: memBuf } },
-      { binding: 2, resource: { buffer: vgaVramBuf } },
-      { binding: 3, resource: { buffer: uopBuf } },
-      { binding: 4, resource: { buffer: audioBuf } },
-      { binding: 5, resource: { buffer: indCompFinBuf } },
-      { binding: 6, resource: { buffer: indColdBuf } },
-      { binding: 7, resource: { buffer: indFastBuf } },
-    ],
-  });
-
   const coldInitBindGroup = device.createBindGroup({
     layout: coldInitPipeline.getBindGroupLayout(0),
     entries: [
@@ -353,7 +325,6 @@ async function main() {
       { binding: 7, resource: { buffer: indCompFinBuf } },
       { binding: 8, resource: { buffer: indFastBuf } },
       { binding: 9, resource: { buffer: indColdBuf } },
-      { binding: 10, resource: { buffer: indHotBuf } },
     ],
   });
 
@@ -367,7 +338,6 @@ async function main() {
       { binding: 5, resource: { buffer: audioBuf } },
       { binding: 7, resource: { buffer: indCompFinBuf } },
       { binding: 8, resource: { buffer: indFastBuf } },
-      { binding: 10, resource: { buffer: indHotBuf } },
     ],
   });
 
@@ -766,10 +736,6 @@ async function main() {
         pass.setBindGroup(0, baseGroup);
         pass.dispatchWorkgroupsIndirect(indFastBuf, 0);
       }
-
-      pass.setPipeline(hotPipeline);
-      pass.setBindGroup(0, hotBindGroup);
-      pass.dispatchWorkgroupsIndirect(indHotBuf, 0);
 
       pass.setPipeline(coldStepPipeline);
       pass.setBindGroup(0, coldStepBindGroup);

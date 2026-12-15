@@ -75,7 +75,7 @@ struct DispatchArgs {
 @group(0) @binding(0) var<storage, read> mem: array<u32>;
 @group(0) @binding(1) var<storage, read_write> uops: array<vec4<u32>>;
 @group(0) @binding(2) var<storage, read_write> st: PcStateHeader;
-@group(0) @binding(3) var<storage, read_write> ind_hot: DispatchArgs;
+@group(0) @binding(3) var<storage, read_write> ind_fast: DispatchArgs;
 @group(0) @binding(4) var<storage, read_write> ind_cold: DispatchArgs;
 
 fn rd8(p: u32) -> u32 {
@@ -999,7 +999,7 @@ fn compile_one(phys: u32, off: u32, pg: u32) -> vec2<u32> {
 //   -> Stage 3 (ST) -> Stage 4 (JMP / Jcc)
 // Rare ops (bit 31 of ux == 1): SHL/SHR/SAR, PUSH(1x/2x/prolog), POP(1x/2x),
 //   CALL, RET/RETF/epilog, CBW/CWD/XCHG/SREG, LOOP/JCXZ, LES/LDS, SHL+RCL,
-//   32-bit far-ptr load, CALL/JMP/PUSH rm16, or COLD (rop=0 -> hot_exec).
+//   32-bit far-ptr load, CALL/JMP/PUSH rm16, or COLD (rop=0 -> cold_step).
 // ============================================================================
 var<workgroup> w_u1: array<vec2<u32>, 64>;
 
@@ -1049,7 +1049,7 @@ fn map_sreg_idx(ridx: u32) -> u32 {
 }
 
 // Try to encode a single Pass-1 uOp as a Rare VLIW word (ux[31] == 1).
-// Returns COLD (0x80000000, 0, 0, 0) if unsupported (falls back to hot_exec).
+// Returns COLD (0x80000000, 0, 0, 0) if unsupported (falls back to cold_step).
 fn encode_rare(cu: vec2<u32>, clen: u32, phys: u32, off: u32) -> vec4<u32> {
     let ux = cu.x;
     let uy = cu.y;
@@ -1441,11 +1441,11 @@ fn compile_page(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_in
         if (st.smc_addr >> 12u == pg) { st.smc_addr = 0xFFFFFFFFu; }
         st.page_valid[pg >> 5u] = st.page_valid[pg >> 5u] | (1u << (pg & 31u));
         st.fs_state = 1u;
-        ind_hot.x = 1u;
+        ind_fast.x = 1u;
         ind_cold.x = 0u;
     }
 
-    // Pass 1: Compile 64-bit uOp and pack pairs race-free into upper 8 MB for hot_exec
+    // Pass 1: Share decoded operations within the workgroup for bundle formation.
     var u1 = vec2<u32>(0u);
     // Leave space for a 15-byte bundle, a forward short branch (+127),
     // eight instructions of flag lookahead and 112-byte strided copies.
@@ -1457,14 +1457,9 @@ fn compile_page(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_in
     w_u1[lid] = u1;
     workgroupBarrier();
     if (!valid_pg) { return; }
-    if (off < 4096u && (lid & 1u) == 0u) {
-        let lo = w_u1[lid];
-        let hi = w_u1[lid + 1u];
-        uops[0x100000u + (phys >> 1u)] = vec4<u32>(lo.x, lo.y, hi.x, hi.y);
-    }
     if (off >= 4096u) { return; }
 
-    uops[0x180000u+phys]=vec4u();
+    uops[0x100000u+phys]=vec4u();
     // Pass 2: Compile 128-bit Horizontal VLIW Super-Instruction into uops[phys] for Tier-1 fast_exec!
     let cold_word = vec4<u32>(0x80000000u, 0u, 0u, 0u);
     let len0 = (u1.x >> 26u) & 15u;
@@ -1496,7 +1491,7 @@ fn compile_page(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_in
             (src == 6u || src == 7u || (bx_ok && src == 3u)) &&
             (dst == 6u || dst == 7u || (bx_ok && dst == 3u))) {
             let store = 0x8826u | (rd8(phys + len0 + 2u) << 16u);
-            uops[0x180000u+phys]=strided(phys,rd16(phys),store);
+            uops[0x100000u+phys]=strided(phys,rd16(phys),store);
             uops[phys] = vec4<u32>(0x80000010u, rd16(phys), src | (dst << 4u), store);
             return;
         }
