@@ -517,6 +517,7 @@ async function run() {
     `--remote-debugging-port=${CDP_PORT}`,
     `--user-data-dir=${userDataDir}`,
     '--headless=new',
+    '--mute-audio',
     '--enable-unsafe-webgpu',
     '--autoplay-policy=no-user-gesture-required',
     '--use-gl=angle',

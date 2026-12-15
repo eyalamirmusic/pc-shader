@@ -236,6 +236,12 @@ fn planar_seven(src:u32, d:u32, stride:u32, base:u32, packed:u32, mask:u32) -> u
     return p6.z;
 }
 
+fn vga_latch_copy(src: u32, dst: u32, mask: u32) -> u32 {
+    let latch = vga_vram[src];
+    vga_vram[dst] = (vga_vram[dst] & ~mask) | (latch & mask);
+    return latch;
+}
+
 fn vga13_w8(off: u32, v: u32) {
     let voff = off & 0xFFFCu; let sh = (off & 3u) * 8u;
     vga_vram[voff] = (vga_vram[voff] & ~(0xFFu << sh)) | ((v & 0xFFu) << sh);
@@ -625,6 +631,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
             let aop0 = ux & 15u;
             let video = (p - 0xA0000u) < 0x20000u;
             let split = !is8 & (((p & 3u) == 3u) | (ea == 0xFFFFu));
+            var video_value = 0u;
             let bad_ld = ((ux & 0x20000u) != 0u) & (video | split);
             let bad_st = ((ux & 0x40000u) != 0u) & (split | !pg_ok);
             let bad_sh = ((ux & 0x1000Eu) == 10u) & ((r1 & 0x1Fu) >= select(16u, 8u, is8));
@@ -797,9 +804,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                             let mm = w_pit.vga_mm32;
                                             var latch = 0u;
                                             for (var k = 0u; k < nb; k++) {
-                                                latch = vga_vram[sp0 - 0xA0000u + k];
-                                                let dst = dp0 - 0xA0000u + k;
-                                                vga_vram[dst] = (vga_vram[dst] & ~mm) | (latch & mm);
+                                                latch = vga_latch_copy(sp0 - 0xA0000u + k, dp0 - 0xA0000u + k, mm);
                                             }
                                             st.vga_latch = latch;
                                             w_pit.polls_3da = 0u;
@@ -896,6 +901,9 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                     if (st.vga_ac_ff == 0u) { st.vga_ac_idx = al & 0x3Fu; st.vga_ac_ff = 1u; }
                                     else { st.vga_ac[st.vga_ac_idx & 0x1Fu] = al; st.vga_ac_ff = 0u; }
                                     ip = (ip + ilen) & 0xFFFFu;
+                                } else if !is_ax && port == 0x20u && al == 0x20u {
+                                    st.pic_isr &= st.pic_isr - 1u;
+                                    ip = (ip + ilen) & 0xFFFFu;
                                 } else if is_ax && port >= 0x530u && port <= 0x536u && (port & 1u) == 0u {
                                     // Stage EMS arguments here. Only the command port needs cold_step.
                                     if port == 0x530u { st.ems_arg_ax = r0; }
@@ -936,8 +944,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                             } else if (f4 == 6u) {
                                 // OUT 0x20, AL (PIC EOI)
                                 if ((f8 == 1u) & ((uy & 0xFFu) == 0x20u) & ((r0 & 0xFFu) == 0x20u)) {
-                                    let isr = st.pic_isr;
-                                    if (isr != 0u) { st.pic_isr = isr & (isr - 1u); }
+                                    st.pic_isr &= st.pic_isr - 1u;
                                     ip = (ip + ilen) & 0xFFFFu;
                                 } else {
                                     exit_reason = 2u; break;
@@ -947,20 +954,24 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                 let is_w = (f8 & 1u) != 0u;
                                 let sz = select(1u, 2u, is_w);
                                 let step_d = select(sz, (0x10000u - sz) & 0xFFFFu, (flags & F_DF) != 0u);
-                                if (f8 >= 4u) {
-                                    let sp0 = ((sv << 4u) + r6) & 0xFFFFFu;
+                                let sp0 = ((sv << 4u) + r6) & 0xFFFFFu;
+                                let dp0 = ((s0 << 4u) + r7) & 0xFFFFFu;
+                                let vm = w_pit.vga_mode;
+                                if (f8 == 0u) & (vm == 3u) & ((sp0 >> 16u) == 0xAu) & ((dp0 >> 16u) == 0xAu) {
+                                    st.vga_latch = vga_latch_copy(sp0 - 0xA0000u, dp0 - 0xA0000u, w_pit.vga_mm32);
+                                    w_pit.polls_3da = 0u;
+                                    r6 = (r6 + step_d) & 0xFFFFu;
+                                    r7 = (r7 + step_d) & 0xFFFFu;
+                                } else if (f8 >= 4u) {
                                     if ((is_w & (r6 == 0xFFFFu)) | ((sp0 + sz > 0xA0000u) & ((sp0 < 0xC0000u) | (sp0 + sz > 0x100000u)))) {
                                         exit_reason = 2u; break;
                                     }
                                     if (is_w) { r0 = m_r16(sp0); } else { r0 = (r0 & 0xFF00u) | m_r8(sp0); }
                                     r6 = (r6 + step_d) & 0xFFFFu;
                                 } else {
-                                    let dp0 = ((s0 << 4u) + r7) & 0xFFFFFu;
-                                    let vm = w_pit.vga_mode;
                                     if (is_w & (r7 == 0xFFFFu)) { exit_reason = 2u; break; }
                                     var v: u32 = r0 & 0xFFFFu;
                                     if (f8 < 2u) {
-                                        let sp0 = ((sv << 4u) + r6) & 0xFFFFFu;
                                         if ((is_w & (r6 == 0xFFFFu)) | ((sp0 + sz > 0xA0000u) & ((sp0 < 0xC0000u) | (sp0 + sz > 0x100000u)))) {
                                             exit_reason = 2u; break;
                                         }
@@ -1689,33 +1700,24 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                         continue;
                     }
                 }
-                if (bad_ld) {
-                    let li = (uz >> 4u) & 15u;
-                    if (is8 & ((ux & 0xC0000u) == 0u) & ((uz & 0x80000000u) == 0u) & (((ux >> 4u) & 15u) == 8u) & (((ux >> 24u) & 3u) == 0u)
-                        & (((uw >> 3u) & 15u) == 8u) & (li < 8u) & (p >= 0xA0000u) & (p < 0xB0000u) & ((w_pit.vga_mode == 1u)
-                        | (((w_pit.vga_mode == 2u) | (w_pit.vga_mode == 3u)) & ((st.vga_gc[5] & 0x08u) == 0u)))) {
-                        let voff = p - 0xA0000u;
-                        var lv: u32;
-                        if (w_pit.vga_mode == 1u) {
-                            lv = (vga_vram[voff & 0xFFFCu] >> ((voff & 3u) * 8u)) & 0xFFu;
-                        } else {
-                            let latched = vga_vram[voff & 0xFFFFu];
-                            st.vga_latch = latched;
-                            lv = (latched >> ((st.vga_gc[4] & 3u) * 8u)) & 0xFFu;
-                        }
-                        let lm8 = select(0xFF00u, 0x00FFu, (li & 4u) != 0u);
-                        let lv8 = select(lv, lv << 8u, (li & 4u) != 0u);
-                        let lbi = li & 3u;
-                        r0 = select(r0, (r0 & lm8) | lv8, lbi == 0u);
-                        r1 = select(r1, (r1 & lm8) | lv8, lbi == 1u);
-                        r2 = select(r2, (r2 & lm8) | lv8, lbi == 2u);
-                        r3 = select(r3, (r3 & lm8) | lv8, lbi == 3u);
-                        ip = (ip + ((uz >> 12u) & 15u)) & 0xFFFFu;
-                        blk_cyc = blk_cyc + ((uz >> 20u) & 63u);
-                        tot_insts = tot_insts + ((uz >> 16u) & 15u);
-                        continue;
+                if bad_ld {
+                    if !video || (ux & 0x40000u) != 0u || p >= 0xB0000u || (!is8 && (ea == 0xFFFFu || p == 0xAFFFFu)) {
+                        exit_reason = 2u; break;
                     }
-                    exit_reason = 2u; break;
+                    let voff = p - 0xA0000u;
+                    if w_pit.vga_mode == 1u && is8 {
+                        video_value = (vga_vram[voff & 0xFFFCu] >> ((voff & 3u) * 8u)) & 0xFFu;
+                    } else if (w_pit.vga_mode == 2u || w_pit.vga_mode == 3u) && (st.vga_gc[5] & 8u) == 0u {
+                        let shift = (st.vga_gc[4] & 3u) * 8u;
+                        var latch = vga_vram[voff];
+                        video_value = (latch >> shift) & 255u;
+                        if !is8 {
+                            latch = vga_vram[voff + 1u];
+                            video_value |= ((latch >> shift) & 255u) << 8u;
+                        }
+                        // A word read leaves the second byte in the plane latches.
+                        st.vga_latch = latch;
+                    } else { exit_reason = 2u; break; }
                 }
                 if (bad_st) {
                     if (pg_ok_now & (is8 | (((p & 3u) != 3u) & (ea < 0xFFFFu) & (poff < 0xFFFu)))) {
@@ -1821,7 +1823,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
 
             // Load and ALU writeback share one word-register index.
             if ((ux & 0x20000u) != 0u) {
-                let lv = m_r16a(p) & mask;
+                let lv = select(m_r16a(p) & mask, video_value, video);
                 let li = (uz >> 4u) & 15u;
                 let shift = (li & 4u) * 2u;
                 let index = select(li, li & 3u, is8 & (li < 8u));

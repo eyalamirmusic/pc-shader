@@ -4421,14 +4421,14 @@ fn pace_packet() {
     // Count consecutive packets that finish without cold_finish. Leave
     // room for interrupt bursts and react immediately to a spill.
     if st.pace.slots == 0u { st.pace.slots = 30u; }
-    if st.pace.confirmed != 0u {
-        if !was_ready || ind_cf.fin_x != 0u {
-            st.pace.slots = 22u;
+    if st.pace.confirmed != 0u || st.pace.rebuild != 0u {
+        if ind_cf.fin_x != 0u {
+            st.pace.slots = clamp(st.pace.slots + 10u, 22u, 92u);
             st.pace.spare = 0u;
         } else {
             st.pace.spare++;
             if st.pace.spare >= 12u {
-                st.pace.slots = max(12u, st.pace.slots - 2u);
+                st.pace.slots = max(select(18u, 12u, st.pace.confirmed != 0u), st.pace.slots - 2u);
                 st.pace.spare = 0u;
             }
         }
