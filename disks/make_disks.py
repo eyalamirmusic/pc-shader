@@ -22,7 +22,7 @@ FREEDOS_SRC_CANDIDATES = [
     os.path.join(SCRIPT_DIR, "freedos.img"),
 ]
 
-KEEN1_DIR = os.path.join(SCRIPT_DIR, "keen1")
+KEEN4_DIR = os.path.join(SCRIPT_DIR, "keen4")
 WOLF3D_DIR = os.path.join(SCRIPT_DIR, "wolf3d")
 
 FDCONFIG_SYS = (
@@ -37,8 +37,8 @@ FDCONFIG_SYS = (
 KEEN_BAT = (
     "@echo off\r\n"
     "C:\r\n"
-    "cd \\KEEN1\r\n"
-    "KEEN1.EXE\r\n"
+    "cd \\KEEN4\r\n"
+    "KEEN4E.EXE\r\n"
     "A:\r\n"
 ).encode("ascii")
 
@@ -55,7 +55,7 @@ FDAUTO_BAT = (
     "SET DOSDRV=A:\r\n"
     "SET DOSDIR=A:\\FREEDOS\r\n"
     "SET LANG=EN\r\n"
-    "SET PATH=A:\\;A:\\FREEDOS\\BIN;C:\\KEEN1;C:\\WOLF3D\r\n"
+    "SET PATH=A:\\;A:\\FREEDOS\\BIN;C:\\KEEN4;C:\\WOLF3D\r\n"
     "SET DIRCMD=/OGN /Y\r\n"
     "PROMPT $P$G\r\n"
     "GPUMOUSE\r\n"
@@ -65,12 +65,12 @@ FDAUTO_BAT = (
     "echo ===================================================================\r\n"
     "echo  Ready to play (type name + Enter):\r\n"
     "echo    WOLF      - Wolfenstein 3D v1.4 (Shareware VGA 3D FPS)\r\n"
-    "echo    KEEN      - Commander Keen 1: Marooned on Mars (Shareware EGA)\r\n"
+    "echo    KEEN      - Commander Keen 4: Secret of the Oracle (Shareware EGA)\r\n"
     "echo    BREAKOUT  - VGA 320x200x256 (Mode 13h) game + mouse/kbd + SFX\r\n"
     "echo    PAINT     - VGA 640x480x16  (Mode 12h) mouse paint program\r\n"
     "echo    PIANO     - Interactive PC Speaker piano (keys A-K, Z-M)\r\n"
     "echo    CPUTEST   - 8086/VGA/PIT/PIC/Speaker/Mouse self-test suite\r\n"
-    "echo  Drive C: is a 16 MB FAT16 HDD (C:\\WOLF3D, C:\\KEEN1). Drop .IMG!\r\n"
+    "echo  Drive C: is a 16 MB FAT16 HDD (C:\\WOLF3D, C:\\KEEN4). Drop .IMG!\r\n"
     "echo ===================================================================\r\n"
     "echo.\r\n"
 ).encode("ascii")
@@ -81,8 +81,8 @@ HDD_README = (
     "Pre-installed software:\r\n"
     "  C:\\WOLF3D\\WOLF3D.EXE -- Wolfenstein 3D v1.4 (Shareware)\r\n"
     "                          Type WOLF from A:\\> or run C:\\WOLF3D\\WOLF3D.EXE.\r\n"
-    "  C:\\KEEN1\\KEEN1.EXE   -- Commander Keen 1: Marooned on Mars (Shareware v1.31)\r\n"
-    "                          Type KEEN from A:\\> or run C:\\KEEN1\\KEEN1.EXE.\r\n"
+    "  C:\\KEEN4\\KEEN4E.EXE  -- Commander Keen 4: Secret of the Oracle (Shareware)\r\n"
+    "                          Type KEEN from A:\\> or run C:\\KEEN4\\KEEN4E.EXE.\r\n"
     "You can also copy files here from A:, install DOS applications or\r\n"
     "Windows 1.x / 2.x / 3.0 (Real Mode), and click 'Save C:' in the\r\n"
     "toolbar to download the modified hard disk image from GPU memory.\r\n"
@@ -358,8 +358,8 @@ def build_hdd_image():
     readme_clus = alloc_fat16_chain(HDD_README)
     root_entries.append(make_dir_entry(encode_83("README.TXT"), 0x20, readme_clus, len(HDD_README)))
 
-    # Populate C:\KEEN1\ and C:\WOLF3D\ subdirectories
-    for dos_dir_name, host_dir in [("KEEN1", KEEN1_DIR), ("WOLF3D", WOLF3D_DIR)]:
+    # Populate C:\KEEN4\ and C:\WOLF3D\ subdirectories
+    for dos_dir_name, host_dir in [("KEEN4", KEEN4_DIR), ("WOLF3D", WOLF3D_DIR)]:
         if not os.path.isdir(host_dir):
             continue
         dir_files = sorted(

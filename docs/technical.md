@@ -82,7 +82,7 @@ In Monitor, Full centers the tube and hides the room.
 
 ## Disk images
 
-The boot floppy uses the 1.44 MB image from [FreeDOS 1.4 Floppy Edition](https://www.freedos.org/download/), with custom startup files, drivers and demos. FreeDOS provides package sources through its downloads page. The hard disk contains the shareware releases of [Wolfenstein 3D](../disks/wolf3d/READ1ST.TXT) and [Commander Keen 1](../disks/keen1/KEEN1.DOC). Their original notices are in the respective directories.
+The boot floppy uses the 1.44 MB image from [FreeDOS 1.4 Floppy Edition](https://www.freedos.org/download/), with custom startup files, drivers and demos. FreeDOS provides package sources through its downloads page. The hard disk contains the shareware releases of [Wolfenstein 3D](../disks/wolf3d/READ1ST.TXT) and [Commander Keen 4: Secret of the Oracle](../disks/keen4/VENDOR.DOC). Their original notices are in the respective directories.
 
 ## Rebuilding & Automated Real-GPU Verification
 

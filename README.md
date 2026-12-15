@@ -21,6 +21,6 @@ Open [the CRT](http://127.0.0.1:8085/monitor.html) or [Studio](http://127.0.0.1:
 - Press **Degauss** to hear the coil buzz and watch the picture wobble.
 - Drop a disk image onto the screen to boot your own software.
 
-The disk includes the shareware editions of Wolfenstein 3D and Commander Keen 1.
+The disk includes the shareware editions of Wolfenstein 3D and Commander Keen 4: Secret of the Oracle.
 
 [Architecture, disk images and GPU tests](docs/technical.md)
