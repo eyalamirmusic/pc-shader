@@ -4,7 +4,7 @@ body {margin:0;min-height:100vh;min-height:100svh;display:grid;grid-template-row
 button,select,input {font:inherit;color:inherit;cursor:pointer}
 button,a {color:inherit;text-decoration:none}
 button {background:none;border:0;padding:0}
-button:not([hidden]),.row,.tools,.brand,.adjust,.power,nav,nav a,.hint,footer {display:flex;align-items:center}
+button:not([hidden]),.row,.tools,.brand,.adjust,.power,.hint,footer {display:flex;align-items:center}
 button {justify-content:center;gap:7px}
 :focus-visible,.disk label:has(:focus-visible) {outline:3px solid #3794ff;outline-offset:3px}
 .icon {width:19px;height:19px;flex:none}
@@ -50,23 +50,31 @@ select {appearance:none;font:600 13px/1.2 ui-monospace,monospace;padding:7px 29p
 footer {justify-content:center;gap:30px;padding:10px 14px 18px;font-size:13px}
 .hint {gap:8px}
 .hint a {font-weight:600;text-decoration:underline;text-underline-offset:3px}
-nav {padding:3px;border-radius:24px;gap:2px}
-nav a {height:30px;padding:0 13px;gap:6px;border-radius:22px;font-size:12px;font-weight:550}
-nav .icon,.hint .icon {width:16px;height:16px}
-nav a:hover {background:#8882}
+.hint .icon {width:16px;height:16px}
 
 /* Monitor */
-#cabinet,.turn {display:none}
+#cabinet {display:none}
 html:has([data-design=monitor]) {overflow:hidden}
 [data-design=monitor] {
   overflow:clip;height:100svh;grid-template-rows:1fr;color:#e9e0ca;
   background:#100c0b url("room.webp") center / 100% 100% no-repeat
 }
+/* Stretch only the blinds and desktop above and below the books. */
+@media (6/5 <= aspect-ratio < 5/2) {
+  [data-design=monitor]::after {
+    --width:clamp(34vw,176vw - 173svh,178svh);
+    content:"";position:absolute;inset:0 0 0 auto;width:var(--width);z-index:-2;
+    border-style:solid;
+    border-width:calc(64svh - var(--width)*.181) 0 calc(36svh - var(--width)*.107);
+    border-image:url("room.webp") 300 0 159 fill;
+    mask-image:linear-gradient(to right,transparent 33%,black 53%)
+  }
+}
 [data-design=monitor]::before {
   content:"";position:absolute;inset:0;z-index:-1;
   background:radial-gradient(ellipse at 50% 45%,transparent 40%,#05030e40 100%),linear-gradient(transparent 88%,#090506ac)
 }
-[data-design=monitor] main {position:relative;width:min(90vw,88svh);margin:0 0 3svh}
+[data-design=monitor] main {position:relative;width:min(94vw,94svh);margin:0 0 2.4svh}
 .modeled[data-design=monitor] main::before,.modeled[data-design=monitor] main::after {
   content:"";position:absolute;pointer-events:none;inset:76% -23% -4%;z-index:-1;
   background:radial-gradient(ellipse at 55% 50%,#050205f2 22%,#0904059c 42%,transparent 70%)
@@ -74,24 +82,19 @@ html:has([data-design=monitor]) {overflow:hidden}
 .modeled[data-design=monitor] main::after {
   inset:94% 17% .4%;background:radial-gradient(ellipse,#070302 32%,transparent 71%)
 }
-[data-design=monitor] #machine {display:block;height:102cqw;cursor:grab;touch-action:none}
-[data-design=monitor] #machine.turning,[data-design=monitor] #machine.turning * {cursor:grabbing}
-[data-design=monitor] :is(.brand,.model,.power,.caption,.tools span,.adjust .icon,.tools .icon),.modeled[data-design=monitor] .art {display:none}
-.modeled[data-design=monitor] #cabinet {position:absolute;display:block;left:-15%;top:-3cqw;width:130%;height:106cqw;z-index:0}
+[data-design=monitor] #machine {display:block;height:102cqw}
+[data-design=monitor] :is(.brand,.model,.power,.tools span,.adjust .icon,.tools .icon) {display:none}
+.modeled[data-design=monitor] #cabinet {position:absolute;display:block;left:-4%;top:4cqw;width:108%;height:98cqw;z-index:0}
 [data-design=monitor] :is(.tools,.adjust) {display:contents}
-[data-design=monitor] :is(.dial,.well,.tools button,#btn-audio) {
+[data-design=monitor] :is(.well,.tools button,#btn-audio,#github) {
   position:absolute;top:var(--y);left:var(--x);width:var(--w);height:var(--h)
 }
 [data-design=monitor]:not(.modeled) .well {inset:12% 8% auto;border-radius:6%;overflow:hidden}
-[data-design=monitor]:not(.modeled) :is(.dial,.tools,.adjust) {display:none}
-[data-design=monitor] :is(.dial,.tools button,#btn-audio) {z-index:2}
-[data-design=monitor] :is(.dial,.tools button,#btn-audio):hover {background:radial-gradient(closest-side,#ffdd9d24,transparent)}
-[data-design=monitor] .dial input {width:100%;height:100%;opacity:0;cursor:ns-resize;touch-action:none}
-[data-design=monitor] .dial:has(:focus-visible) {outline:2px solid #84c7ff}
+[data-design=monitor]:not(.modeled) :is(.tools,.adjust,.hint,#github) {display:none}
+[data-design=monitor] :is(.tools button,#btn-audio) {z-index:2}
 [data-design=monitor] .well:not(:fullscreen) {z-index:1;background:transparent}
 [data-design=monitor] .glass,[data-design=monitor] #screen {height:100%;image-rendering:auto}
 [data-design=monitor] .well:fullscreen .glass {height:auto;aspect-ratio:4/3}
-[data-design=monitor] #screen {filter:none!important}
 .modeled[data-design=monitor] .well:not(:fullscreen) #screen {opacity:0}
 [data-design=monitor] #drives {
   display:none;position:absolute;color:#403b33;cursor:auto;bottom:16cqw;right:3.5cqw;z-index:5;
@@ -99,23 +102,15 @@ html:has([data-design=monitor]) {overflow:hidden}
   max-height:85%;overflow:auto
 }
 [data-design=monitor] #drives.open {display:block}
-[data-design=monitor] nav {background:#150f0c80;border:1px solid #fff3}
-[data-design=monitor] nav [aria-current=true] {color:#332c26;background:#f2eddc;text-shadow:none}
-[data-design=monitor] footer {
-  position:absolute;inset:auto 0 0;justify-content:space-between;padding:0 2vw 1.8vh;font-size:12px;
-  color:#ebded0d9;text-shadow:0 1px 3px #000;pointer-events:none;z-index:3
-}
-[data-design=monitor] :is(nav,.hint a) {pointer-events:auto}
-@media (min-width:1081px) {
-  .modeled[data-design=monitor] .turn {display:block}
-}
+[data-design=monitor] .hint,#github span {position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+
 @media (max-aspect-ratio: 1/1) {
   [data-design=monitor] {background-size:auto 100%;background-position:14% center}
-  [data-design=monitor] main {margin:12vh 0 0}
-  [data-design=monitor] :is(.dial,.tools button,#btn-audio) {height:9cqw;margin-top:-1.2cqw}
+  [data-design=monitor] main {margin:clamp(-2.4svh,80svh - 82vw,12svh) 0 0}
+  [data-design=monitor] :is(.tools button,#btn-audio) {height:9cqw;margin-top:-1.2cqw}
 }
-@media (min-aspect-ratio: 21/10) {
-  [data-design=monitor] {background-size:cover;background-position:center 78%}
+@media (min-aspect-ratio: 5/2) {
+  [data-design=monitor] {background-size:cover;background-position:center 64%}
 }
 
 /* Studio */
@@ -168,8 +163,6 @@ html:has([data-design=monitor]) {overflow:hidden}
 [data-design=studio] .tools button:hover {filter:brightness(.94)}
 [data-design=studio] #full:hover {background:#40413e}
 [data-design=studio] footer {color:#555951}
-[data-design=studio] nav {background:#d6d9d1;border:1px solid #131a1610}
-[data-design=studio] nav [aria-current=true] {background:#fff;color:#20201f;box-shadow:0 2px 4px #0001}
 @media (max-width:1010px),(max-height:680px) {
   [data-design=studio] .brand {margin-top:4px}
   [data-design=studio] #drives {padding-top:14px;margin:16px 0}

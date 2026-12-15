@@ -12,7 +12,7 @@ const MAX_OPS = 704u;
 @compute @workgroup_size(64)
 fn scan(@builtin(global_invocation_id) id: vec3u) {
     var mask = 0u;
-    let threshold = max(16u, ram[META] / select(8000u, 2200u, ram[META+1u]==1u));
+    let threshold = max(16u, ram[META] / select(5000u, 2200u, ram[META+1u]==1u));
     for (var i=0u; i<32u; i++) {
         let pc = 32u*id.x+i;
         if (ram[HEAT+pc] & 0xffffffu) >= threshold { mask |= 1u << i; }
@@ -140,7 +140,9 @@ fn address(u:vec4u, size:u32, load:bool) {
     // Compact code checks data accesses independently of the stack segment.
     let useDS=segment==3u && !checked_ds && ((compact && size!=0u) || (load && (u.x&0x30000000u)==0x20000000u));
     if useDS {
-        emit("if(s3>0x9000u"); side_exit();
+        emit("if(s3>0x9000u");
+        if load { emit("&&(s3<0xc000u||s3>0xf000u)"); }
+        side_exit();
     } else if size!=0u && segment==3u && !checked_ds {
         emit("if(s3!=s2"); side_exit();
         checked_ds=true;
@@ -221,6 +223,24 @@ fn can_join(p:u32,skip:u32) -> bool {
     }
     return off==skip;
 }
+
+// Full blocks guard DS == SS. Read each aligned RAM word once at entry,
+// stopping at any possible store. The segment guard still gates its use.
+var<private> preload:array<u32,48>;
+var<private> loads:u32;
+var<private> canRead:bool;
+fn prefetched(u:vec4u) -> bool {
+    if !canRead || (u.x&0x3c000000u)!=0x0c000000u || (u.z&3u)!=0u || (u.y&1u)!=0u { return false; }
+    let word=(u.y&65535u)>>2u;
+    var id=0u;
+    while id<loads && preload[id]!=word { id++; }
+    if id==loads { preload[id]=word; loads++; }
+    emit("ahead");num(id);
+    if (u.x>>31u)==0u {
+        if (u.y&2u)==0u {emit("&65535u");} else {emit(">>16u");}
+    }
+    return true;
+}
 fn standard(u:vec4u, next:u32, pc:u32) -> bool {
     let x=u.x; let y=u.y; let z=u.z; let w=u.w;
     let op=x&15u; let d=(x>>4u)&15u;
@@ -231,12 +251,15 @@ fn standard(u:vec4u, next:u32, pc:u32) -> bool {
     if op>=10u && !imm {
         emit("if((r1&31u)>="); num(size*8u); emit("u"); side_exit();
     }
+    // Absolute word operands can cross a packed RAM word at a known offset.
+    let split=size==2u && (y&3u)==3u && (x&0x30000000u)==0u && (z&3u)==0u;
     // A redundant MOV byte CS:[disp],imm can still have a paired ALU operation.
     let code_store=x==0x44058898u && (z&0xc0000ff3u)==0x40000980u;
     if code_store {
         emit("if(cs_base>0x90000u||m_r8(cs_base+");num(y&65535u);emit("u)!=");num((w>>16u)&255u);emit("u");side_exit();
     } else if (x&0x60000u)!=0u {
-        if (((x>>26u)&3u)<2u && ((x&0x40000u)!=0u || ((x>>26u)&3u)==1u)) || (size==2u && (y&3u)==3u && (x&0x30000000u)==0u && (z&3u)==0u) { return false; }
+        if ((x>>26u)&3u)<2u && ((x&0x40000u)!=0u || ((x>>26u)&3u)==1u) { return false; }
+        if split && ((y&65535u)==65535u || (compact && (x&0x40000u)!=0u)) { return false; }
         address(u,size,(x&0x40000u)==0u);
         if compact && (x&0x40000u)!=0u {
             emit("if(stk_bad(p,safe_stk_pg,safe_stk_min)&&is_code_range(p,");num(size);emit("u)");side_exit();
@@ -246,7 +269,7 @@ fn standard(u:vec4u, next:u32, pc:u32) -> bool {
         let i=(z>>4u)&15u;
         if i==8u || i>9u { return false; }
         dest(i);
-        if width8 { emit("m_r8(p)"); } else if !stack_arg(u,0u) { emit("m_r16a(p)"); }
+        if width8 { emit("m_r8(p)"); } else if split { emit("m_r16(p)"); } else if !prefetched(u) && !stack_arg(u,0u) { emit("m_r16a(p)"); }
         finish(i);
     }
     if op==2u || op==3u {use_carry();}
@@ -281,7 +304,7 @@ fn standard(u:vec4u, next:u32, pc:u32) -> bool {
     }
     if (x&0x40000u)!=0u && !code_store {
         depth=0u;
-        if width8 { emit("m_w8(p,"); } else { emit("m_w16a(p,"); }
+        if width8 { emit("m_w8(p,"); } else if split { emit("m_w16(p,"); } else { emit("m_w16a(p,"); }
         value((z>>8u)&15u); emit(");");
     }
     if (x&0x80000u)!=0u {
@@ -342,10 +365,11 @@ fn rare(u:vec4u, next:u32) -> bool {
                 } else { emit("let n=1u;"); }
                 emit("let src=(s3<<4u)+r6;let dst=(s0<<4u)+r7;let nb=n*");num(sz);emit("u;");
                 emit("if((flags&F_DF)!=0u||r6+nb>65536u||r7+nb>65536u||src+nb>0xa0000u||dst+nb>0xa0000u||is_code_range(dst,nb)");side_exit();
-                if f==3u { emit("for(var i=0u;i<nb;i+=");num(sz);emit("u){"); }
-                else {emit("let i=0u;");}
-                if sz==1u {emit("m_w8(dst+i,m_r8(src+i));");} else {emit("m_w16(dst+i,m_r16(src+i));");}
-                if f==3u { emit("}blk_cyc+=n*3u-4u;tot_insts+=n-1u;r1=0u;"); advance(next);ended=true; }
+                if f==3u {
+                    emit("copy_ram(src,dst,nb,");num(sz);emit("u);blk_cyc+=n*3u-4u;tot_insts+=n-1u;r1=0u;");
+                    advance(next);ended=true;
+                } else if sz==1u { emit("m_w8(dst,m_r8(src));"); }
+                else { emit("m_w16(dst,m_r16(src));"); }
                 emit("r6=(r6+nb)&65535u;r7=(r7+nb)&65535u;");
                 depth=0u;
                 return true;
@@ -432,13 +456,23 @@ fn rare(u:vec4u, next:u32) -> bool {
                 emit("saved");num(id);emit("=m_r16a(p);r4=(r4-2u)&65535u;m_w16a(ss_base+r4,saved");num(id);emit(");");
                 return true;
             }
-            if (y&1u)!=0u || (y&65535u)>65532u { return false; }
+            // MOV ES/DS, [ea]. A new DS must pass its own segment check.
+            if op==10u && f==3u {
+                if (y&65535u)==65535u { return false; }
+                address(u,2u,true);
+                reg(g+10u); emit("=m_r16(p);");
+                if g==3u { checked_ds=false; }
+                return true;
+            }
+            let direct=(x&0x30000000u)==0u && (u.z&3u)==0u;
+            if (y&65535u)>65532u || ((y&1u)!=0u && !(direct && op==13u && f==7u)) { return false; }
             address(u,4u,false);
-            let full=(x&0x30000000u)==0u && (u.z&3u)==0u && (y&3u)==0u;
+            let full=direct && (y&3u)==0u;
             if full && op==12u && f==1u {
                 emit("mem[p>>2u]=");reg(g);emit("|(");reg(h);emit("<<16u);");
             } else if full && op==12u && f==0u && g!=4u && h!=4u {
-                emit("let pair=mem[p>>2u];");reg(g);emit("=pair&65535u;");reg(h);emit("=pair>>16u;");
+                emit("let pair="); if !prefetched(u) {emit("mem[p>>2u]");} emit(";");
+                reg(g);emit("=pair&65535u;");reg(h);emit("=pair>>16u;");
             } else if op==12u && f==1u {
                 emit("m_w16a(p,");reg(g);emit(");m_w16a(p+2u,");reg(h);emit(");");
             } else if op==12u && f==0u && g!=4u && h!=4u {
@@ -448,7 +482,7 @@ fn rare(u:vec4u, next:u32) -> bool {
                 reg(g);emit("=m_r16a(p);");reg(select(10u,13u,f==1u));emit("=m_r16a(p+2u);");
                 advance(next); ended=true;
             } else if op==13u && f==7u {
-                emit("let ti=m_r16a(p);let tc=m_r16a(p+2u);");
+                emit("let ti=m_r16(p);let tc=m_r16(p+2u);");
                 emit("r4=(r4-2u)&65535u;m_w16a(ss_base+r4,s1);r4=(r4-2u)&65535u;m_w16a(ss_base+r4,(ip+");num(next);emit("u)&65535u);");
                 emit("ip=ti;s1=tc;cs_base=tc<<4u;"); ended=true;
             } else { return false; }
@@ -468,26 +502,91 @@ fn rare(u:vec4u, next:u32) -> bool {
     return true;
 }
 
+// The upper half of out holds block bodies until we know all entry points.
+// Each span records the token range, entry PC and predicted successor PC.
+var<workgroup> spans:array<vec4u,MAX_OPS>;
+
+fn last_target() -> u32 {
+    let pc=out[4u+5u*(nops-1u)]&0xfffffu;
+    return ram[HEAT+0xa0000u+(pc&0x1ffffu)];
+}
+
+fn emit_body(id:u32) {
+    let span=spans[id];
+    spans[id].z=0u;
+    let end=out[span.x];
+    // A back edge to this entry can reuse its validation. Catch block
+    // exits locally and reload direct operands on every iteration.
+    let repeat=compact && span.z==span.w;
+    if repeat {emit("{loop{switch 0u{default:");}
+    emit("{");
+    for(var i=end;i<span.y;i++){
+        emit("let ahead");num(i-end);emit("=mem[(ss_base>>2u)+");num(out[i]);emit("u];");
+    }
+    for(var i=span.x+1u;i<end;i++){put(out[i]);}
+    if repeat {
+        emit("}if bail|(cs_base+ip!=");num(span.z);
+        emit("u)|(ip>=0xfe00u)|((r4&1u)!=0u)|(blk_cyc+129u>tgt_cyc){break;}}break;}");
+    }
+}
+
+fn dispatch() {
+    // Reuse the scan masks as an entry index. A collision can only miss a pair.
+    for(var i=0u;i<blocks;i++){masks[spans[i].z&16383u]=i;}
+    cursor=4u+5u*MAX_OPS;
+    emit("var bail=false;let label=tag>>20u;switch(label){");
+    for(var i=0u;i<blocks;i++){
+        let pc=spans[i].z;
+        if pc==0u {continue;}
+        let dst=spans[i].w;
+        let j=masks[dst&16383u];
+        emit("case ");num(i);
+        if !compact && i!=j && j<blocks && dst!=0u && spans[j].z==dst &&
+           min(ram[HEAT+dst]&0xffffffu,ram[HEAT+pc]&0xffffffu)>=ram[META]/6000u {
+            // Both blocks retain their own entry. The inner switch catches
+            // exits from the first block before checking the second one.
+            emit("u,");num(j);emit("u:{if label==");num(i);emit("u{switch 0u {default:");
+            emit_body(i);
+            emit("}if bail|(cs_base+ip!=");num(dst);emit("u)|(ip>=0xfe00u)|((r4&1u)!=0u)|(blk_cyc+128u>tgt_cyc)|((atomicLoad(&mismatch[");
+            num(j>>5u);emit("])&(1u<<");num(j&31u);emit("u))!=0u){break;}}");
+            emit_body(j);
+            emit("}");
+        } else {emit("u:");emit_body(i);}
+    }
+    emit("default:{bail=true;}}if !bail {continue;}");
+}
+
 fn block(pc:u32) -> bool {
     bpDepth=0u; evenBP=false; slotId=0u; depth=0u; joinAt=0u; flagStart=0u;
     checked_ds=false; length=0u; cycles=0u; count=0u; ended=false;
     // Every bundle carries the dispatch ID of its block.
     let entry=blocks;
     let start=cursor;
-    emit("case ");num(entry);emit("u:{");
+    canRead=!compact; loads=0u;
+    put(0u); // End of body, followed by the list of RAM words.
     follow=0u;
     var joined=false;
     var inCall=false;
     var base=pc;
     var cycleLimit=128u;
+    var returnPc=0u;
+    var exitPc=0u;
     for (var k=0u;k<48u;k++) {
         let p=base+length;
         if p>=0xa0000u || nops>=MAX_OPS || (!inCall && !hot(p)) { break; }
         let freq=ram[HEAT+p];
-        // Keep alternate loop entries reachable even after an infrequent branch.
-        let entries=select(min(255u,1u+(freq&0xffffffu)/10u),1u,compact);
+        // A drop in visits suggests the previous branch usually exits.
+        if k>0u && !inCall && exitPc==0u && (freq&0xffffffu)*2u<(ram[HEAT+pc]&0xffffffu) {
+            exitPc=last_target();
+        }
+        // Occasional packet resumes can enter anywhere in a loop.
+        // Split only at frequent targets or a saturated entry counter.
+        let entries=min(255u,1u+(freq&0xffffffu)/10u);
         if !inCall && !joined && joinAt==0u && k>0u && (freq>>24u)>=entries { break; }
         let u=code[p];
+        // A packet can resume mid-block. The compact interpreter stops at
+        // rare instructions and guarded stores, so give them entry points.
+        if compact && k>0u && joinAt==0u && (u.x&0x80040000u)!=0u { break; }
         let len=(u.z>>12u)&15u;
         let cost=(u.z>>20u)&63u;
         if length+len>512u || cycles+cost>cycleLimit || len==0u || cost==0u { break; }
@@ -517,6 +616,11 @@ fn block(pc:u32) -> bool {
             if pair!=0x1cu && (pair!=0x0cu || loadsBP) {evenBP=false;}
         }
         emit("}");
+        // Stop at ordinary stores, pushes, calls and paired stores.
+        if (u.x>>31u)!=0u {
+            let op=u.x&15u;
+            if op==4u || op==6u || op==13u || (u.x&255u)==0x1cu {canRead=false;}
+        } else if (u.x&0x40000u)!=0u {canRead=false;}
         let i=4u+5u*nops;
         out[i]=p|(entry<<20u);out[i+1u]=u.x;out[i+2u]=u.y;out[i+3u]=u.z;out[i+4u]=u.w;
         nops++;
@@ -539,6 +643,7 @@ fn block(pc:u32) -> bool {
                 cycleLimit=cycles+128u;
                 emit("if((cs_base+ip!=");num(targetPc);emit("u)|(ip>=0xfe00u)|(blk_cyc+");num(cycleLimit);emit("u>tgt_cyc)){");account();emit("break;}");
                 flagStart=0u;
+                returnPc=p+len;
                 inCall=true;
                 base=targetPc;
                 ended=false;
@@ -566,6 +671,12 @@ fn block(pc:u32) -> bool {
     if !ended { advance(length); }
     account();
     emit("break;}");
+    if exitPc==0u {exitPc=last_target();}
+    if exitPc==0u {exitPc=base+length;}
+    if inCall && ended {exitPc=returnPc;}
+    out[start]=cursor;
+    for(var i=0u;i<loads;i++){put(preload[i]);}
+    spans[entry]=vec4u(start,cursor,pc,exitPc);
     blocks++;
     return true;
 }
@@ -616,9 +727,8 @@ fn generate() {
     if ram[META]<16384u {return;}
     if ram[META+1u]!=3u {out[2]=find_pipeline();}
     if out[2]!=0u || ram[META]<select(100000u,32000u,compact) {return;}
-    cursor=4u+5u*MAX_OPS;
+    cursor=arrayLength(&out)/2u;
     // Addresses below 0600h and in the adapter/ROM space stay interpreted.
-    emit("var bail=false;switch (tag>>20u){");
     for (var i=48u;i<20480u && nops<MAX_OPS;i++) {
         var mask=masks[i];
         while mask!=0u && nops<MAX_OPS {
@@ -629,10 +739,11 @@ fn generate() {
             mask=masks[i]&(~0u<<(pc&31u));
         }
     }
-    emit("default:{bail=true;} } if !bail {continue;}");
     let useful = nops>=8u && hits*100u>=ram[META]*select(55u,70u,compact);
     out[3]=u32(compact);
-    if !useful { return; }
+    if !useful || cursor>arrayLength(&out) {return;}
+    dispatch();
+    if cursor>arrayLength(&out)/2u {return;}
     // The last word advances only after the host successfully compiles the shader.
     let last = arrayLength(&tables) - 1u;
     let capacity = last / (4u + 5u * MAX_OPS);

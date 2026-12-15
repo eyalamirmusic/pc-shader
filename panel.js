@@ -1,4 +1,3 @@
-// Both proposals share a live display and controls. Changing the case never remounts the canvas.
 const $ = id => document.getElementById(id);
 const icons = {
   sound: '<path d="M11 4 5 9H2v6h3l6 5Z"/><path class="waves" d="M15 8q4 4 0 8m3-11q7 7 0 14"/><path class="mute" d="m16 10 5 5m0-5-5 5"/>',
@@ -9,8 +8,6 @@ const icons = {
   save: '<path d="M12 3v12m-5-5 5 5 5-5M3 16v5h18v-5"/>',
   close: '<path d="m5 5 14 14M5 19 19 5"/>',
   mouse: '<rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/>',
-  monitor: '<rect x="2" y="3" width="20" height="14" rx="3"/><path d="M8 21h8m-4-4v4"/>',
-  studio: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M15 4v16"/>',
 };
 const icon = name => `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg>`;
 
@@ -32,7 +29,10 @@ function dial(id, name, value) {
   </label>`;
 }
 
+const monitor = document.body.dataset.design === 'monitor';
 const preview = location.protocol === 'file:';
+const capture = monitor ? 'click to capture mouse' : 'Click the screen to capture the mouse';
+const hint = `<div class="hint">${icon('mouse')}<span id="mouse-hint">${preview ? 'Preview only' : capture}</span></div>`;
 document.body.insertAdjacentHTML('afterbegin', `
   <main>
     <section id="machine" aria-label="GPU-PC">
@@ -45,8 +45,8 @@ document.body.insertAdjacentHTML('afterbegin', `
       <div class="power"><i></i><span>${preview ? 'Preview' : 'Power'}</span></div>
       <div class="well" id="drop-zone">
         <div class="glass">
-          <canvas id="screen" width="1280" height="960" tabindex="0" aria-label="PC display"></canvas>
-          ${displayArt}
+          <canvas id="screen" width="1280" height="960" tabindex="0" aria-label="PC display" aria-describedby="mouse-hint"></canvas>
+          ${monitor ? '' : displayArt}
           <div id="drop-overlay">Drop a disk image to mount and restart</div>
           <div id="error-box" role="alert"></div>
         </div>
@@ -61,29 +61,24 @@ document.body.insertAdjacentHTML('afterbegin', `
       </section>
       <div class="adjust">
         <button id="btn-audio" aria-pressed="false" aria-label="Speaker" title="Enable speaker">${icon('sound')}<span id="speaker-text">Speaker: Off</span></button>
-        ${dial('rng-vol', 'Volume', 45)}
+        ${monitor ? '' : `${dial('rng-vol', 'Volume', 45)}
         <span class="sun">${icon('sun')}</span>
-        ${dial('brightness', 'Brightness', 60)}
+        ${dial('brightness', 'Brightness', 60)}`}
       </div>
       <div class="tools">
         <button id="open" aria-label="Drives" title="Drives" aria-expanded="false" aria-controls="drives">${icon('disk')}<span>Drives</span></button>
         <button id="btn-reset" aria-label="Reset the PC" title="Reset the PC">${icon('reset')}<span>Reset</span></button>
         <button id="full" aria-label="Full screen" title="Full screen">${icon('full')}<span>Full screen</span></button>
+        ${monitor ? '<button id="btn-degauss" aria-label="Degauss" title="Degauss"></button>' : ''}
       </div>
+      ${monitor ? `${hint}
+        <a id="github" href="https://github.com/schani/pc-shader" target="_blank" rel="noopener noreferrer" aria-label="schani/pc-shader on GitHub"><span>schani/pc-shader</span></a>` : ''}
       <div id="status-left" role="status">Starting WebGPU…</div>
     </section>
   </main>
-  <footer>
-    <div class="turn">Drag the case to turn · Double-click to center</div>
-    <div class="hint">${icon('mouse')}<span id="mouse-hint">${preview ? 'Preview only' : 'Click the screen to capture the mouse'}</span></div>
-    <nav aria-label="Display design">
-      <a href="monitor.html">${icon('monitor')}Monitor</a>
-      <a href="studio.html">${icon('studio')}Studio</a>
-    </nav>
-  </footer>
+  ${monitor ? '' : `<footer>${hint}</footer>`}
 `);
 
-const monitor = () => document.body.dataset.design === 'monitor';
 function toggleDrives(open) {
   $('drives').classList.toggle('open', open);
   $('open').setAttribute('aria-expanded', String(open));
@@ -97,24 +92,6 @@ document.addEventListener('pointerdown', event => {
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && $('drives').classList.contains('open')) $('close').click();
 });
-
-const links = document.querySelectorAll('nav a');
-function selectDesign(name) {
-  toggleDrives(false);
-  document.body.dataset.design = name;
-  const live = document.querySelector('.hint a');
-  if (live) live.href = 'http://127.0.0.1:8085/' + name + '.html';
-  for (const link of links) link.setAttribute('aria-current', String(link.getAttribute('href') === name + '.html'));
-  document.title = 'GPU-PC · ' + (monitor() ? 'Monitor' : 'Studio');
-  document.dispatchEvent(new Event('displaychange'));
-}
-selectDesign(document.body.dataset.design);
-for (const link of links) link.onclick = event => {
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  event.preventDefault();
-  if (!preview) history.replaceState(null, '', link.href);
-  selectDesign(link.getAttribute('href').split('.')[0]);
-};
 
 $('full').onclick = async () => {
   try { await $('drop-zone').requestFullscreen(); }
@@ -131,42 +108,12 @@ for (const input of document.querySelectorAll('.dial input')) {
       $('screen').style.filter = document.querySelector('.art').style.filter = filter;
     }
   };
-  const set = v => {
-    input.value = v;
-    input.dispatchEvent(new Event('input', {bubbles: true}));
-  };
-  let drag;
-  input.onpointerdown = event => {
-    if (!monitor() || event.button !== 0) return;
-    event.preventDefault();
-    input.focus({preventScroll:true});
-    input.setPointerCapture(event.pointerId);
-    drag = {x:event.clientX, y:event.clientY, value:+input.value};
-  };
-  input.onpointermove = event => {
-    if (drag) set(drag.value + event.clientX - drag.x + drag.y - event.clientY);
-  };
-  input.onlostpointercapture = () => { drag = null; };
-  input.ondblclick = () => set(input.defaultValue);
-  input.onwheel = event => {
-    if (!monitor()) return;
-    event.preventDefault();
-    set(+input.value - 3 * Math.sign(event.deltaY));
-  };
   input.addEventListener('input', update);
   update();
 }
 
 // The live PC supplies the same WebGPU device that draws the VGA raster.
-$('screen').prepareMonitor = (device,format) => {
-  let model;
-  const update = () => {
-    if (monitor() && !model) model = createMonitor(device,format);
-  };
-  document.addEventListener('displaychange',update);
-  update();
-  return () => monitor() ? model : null;
-};
+if (monitor) $('screen').prepareMonitor = createMonitor;
 
 async function previewMonitor() {
   const adapter = await navigator.gpu?.requestAdapter();
@@ -183,12 +130,13 @@ async function previewMonitor() {
 }
 
 if (preview) {
-  previewMonitor().catch(console.warn);
+  if (monitor) previewMonitor().catch(console.warn);
   document.body.classList.add('preview');
   const start = document.createElement('a');
   start.textContent = 'Open live PC ↗';
   start.href = 'http://127.0.0.1:8085/' + document.body.dataset.design + '.html';
-  $('mouse-hint').after(start);
+  if (monitor) $('mouse-hint').textContent = 'click to open live PC';
+  else $('mouse-hint').after(start);
   for (const control of document.querySelectorAll('#btn-reset, #btn-audio, #drives input, #drives .disk button, #sel-boot')) control.disabled = true;
   $('screen').onclick = () => start.click();
 } else {

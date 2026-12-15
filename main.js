@@ -93,7 +93,23 @@ async function main() {
   const swapFormat = navigator.gpu.getPreferredCanvasFormat();
   ctx.configure({ device, format: swapFormat, alphaMode: canvas.prepareMonitor ? 'premultiplied' : 'opaque' });
 
-  const monitor = canvas.prepareMonitor?.(device, swapFormat);
+  let audioCtx = null, monitorSound = null, audioMuted = false;
+  function audioOutput() {
+    return audioCtx ??= new AudioContext({ sampleRate: 48000 });
+  }
+  async function playMonitorSound(clip) {
+    if (audioMuted) return;
+    const output = audioOutput();
+    if (output.state === 'suspended') output.resume();
+    const buffer = await clip;
+    if (!buffer || audioMuted) return;
+    monitorSound?.stop();
+    monitorSound = output.createBufferSource();
+    monitorSound.buffer = buffer;
+    monitorSound.connect(output.destination);
+    monitorSound.start();
+  }
+  const tube = canvas.prepareMonitor?.(device, swapFormat, playMonitorSound, fetchBytes('degauss.bin'));
 
   // Load WGSL shaders, BIOS ROM, and default disk images
   statusLeft.textContent = 'Compiling WGSL GPU shaders...';
@@ -417,10 +433,9 @@ async function main() {
   let cyclesPerSample = AUTO_START;
 
   // ---- AudioWorklet (plays GPU-synthesized 48 kHz PCM samples) ----
-  let audioCtx = null;
+  let speakerSetup = null;
   let audioNode = null;
   let audioEnabled = false;
-  let audioMuted = false;
   let audioUnderruns = 0;
   let lowAudio = false;
   let audioSubmitted = 0;
@@ -437,9 +452,11 @@ async function main() {
   }
 
   async function ensureAudio() {
-    if (!audioCtx) {
-      audioCtx = new AudioContext({ sampleRate: 48000 });
-      await audioCtx.audioWorklet.addModule('audio-worklet.js');
+    const output = audioOutput();
+    if (output.state === 'suspended') await output.resume();
+    if (!speakerSetup) {
+      speakerSetup = output.audioWorklet.addModule('audio-worklet.js');
+      await speakerSetup;
       audioNode = new AudioWorkletNode(audioCtx, 'gpu-speaker-processor', {
         numberOfInputs: 0,
         numberOfOutputs: 1,
@@ -456,27 +473,26 @@ async function main() {
         if (lowAudio) audioDrop = data.type === 'low' ? 1 : 2;
       };
       audioNode.connect(audioCtx.destination);
-      audioNode.port.postMessage({ type: 'gain', value: Number(rngVol.value) / 100 });
+      if (rngVol) audioNode.port.postMessage({ type: 'gain', value: Number(rngVol.value) / 100 });
       audioEnabled = true;
       audioMuted = false;
       updateSpeaker();
-    } else if (audioCtx.state === 'suspended') {
-      await audioCtx.resume();
     }
   }
 
   btnAudio.addEventListener('click', async () => {
-    if (!audioCtx) {
+    if (!speakerSetup) {
       await ensureAudio();
       return;
     }
     if (!audioNode) return;
     audioMuted = !audioMuted;
+    if (audioMuted) monitorSound?.stop();
     audioNode.port.postMessage({ type: 'mute', value: audioMuted });
     updateSpeaker();
   });
 
-  rngVol.addEventListener('input', () => {
+  rngVol?.addEventListener('input', () => {
     if (audioNode) {
       audioNode.port.postMessage({ type: 'gain', value: Number(rngVol.value) / 100 });
     }
@@ -515,6 +531,7 @@ async function main() {
 
   // ---- Mouse Raw Movement & Buttons ----
   const hint = document.getElementById('mouse-hint');
+  const captureHint = hint.textContent;
   let absolute = !canvas.requestPointerLock;
   function useAbsolute() {
     absolute = true;
@@ -526,7 +543,7 @@ async function main() {
     const locked = document.pointerLockElement === canvas;
     if (!locked) releaseInput();
     absolute = false;
-    hint.textContent = locked ? 'Press Esc to release the mouse' : 'Click the screen to capture the mouse';
+    hint.textContent = locked ? 'Press Esc to release the mouse' : captureHint;
   });
   canvas.addEventListener('mousedown', (e) => {
     canvas.focus({preventScroll: true});
@@ -558,7 +575,6 @@ async function main() {
     if (rect.width <= 0 || rect.height <= 0) return;
     let x = (e.clientX - rect.left) / rect.width;
     let y = (e.clientY - rect.top) / rect.height;
-    const tube = monitor?.();
     if (tube) [x, y] = tube.unproject(x, y);
     const nx = Math.max(0, Math.min(1, x));
     const ny = Math.max(0, Math.min(1, y));
@@ -590,9 +606,6 @@ async function main() {
     kbdQueue.push(1024);
   });
 
-  document.addEventListener('displaychange', () => {
-    crtEffect = document.body.dataset.design === 'studio' ? 0 : 1;
-  });
   const btnCrt = document.getElementById('btn-crt');
   btnCrt?.addEventListener('click', () => {
     crtEffect = crtEffect ? 0 : 1;
@@ -772,7 +785,6 @@ async function main() {
   // Audio can request several packets between browser refreshes.
   let presented = false;
   function display(enc) {
-    const tube = monitor?.();
     if (tube && autoLoop && presented) return;
     presented = true;
     const pass = enc.beginRenderPass({
@@ -802,7 +814,7 @@ async function main() {
 
     viewF32[0] = canvas.width;
     viewF32[1] = canvas.height;
-    viewU32[2] = monitor?.() ? 2 : crtEffect;
+    viewU32[2] = tube ? 2 : crtEffect;
     viewU32[3] = 0;
 
     if (chunks === 1) {

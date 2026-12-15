@@ -130,7 +130,7 @@ async function saveShot(cdp, name) {
 }
 
 // Track the power LED and DOS text independently in the composited browser frame.
-async function checkSwivel(cdp) {
+async function checkFixedMonitor(cdp) {
   const {x,y,width,height} = await cdp.eval("document.getElementById('machine').getBoundingClientRect().toJSON()");
   async function landmarks() {
     await cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
@@ -161,7 +161,51 @@ async function checkSwivel(cdp) {
   await move('mouseMoved',.19);
   const after = await landmarks();
   await move('mouseReleased',.19);
-  return before.led-after.led>8 && after.text-before.text>12;
+  return Math.abs(before.led-after.led)<1 && Math.abs(before.text-after.text)<1;
+}
+
+// Let the last decoded frame reach the glass before comparing exact pixels.
+async function checkDegauss(cdp, assert) {
+  await cdp.eval(`new Promise(resolve => {
+    document.getElementById('reflection').pause();
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+  })`);
+  await cdp.eval("window.__pcDebug.stepFrames(1)");
+  const rect = id => cdp.eval(`document.getElementById('${id}').getBoundingClientRect().toJSON()`);
+  const {x,y,width,height} = await rect('screen');
+  const clip = {x:x+width*.2,y:y+height*.2,width:width*.6,height:height*.6,scale:1};
+  const shot = async () => (await cdp.send('Page.captureScreenshot',{format:'png',clip})).data;
+  const button = await rect('btn-degauss');
+  const before = await shot();
+  await cdp.eval(`(() => {
+    const proto = AudioBufferSourceNode.prototype, start = proto.start;
+    proto.start = function(...args) {
+      proto.start = start;
+      window.degaussClip = this.buffer;
+      return start.apply(this, args);
+    };
+  })()`);
+  for (const type of ['mousePressed','mouseReleased']) {
+    await cdp.send('Input.dispatchMouseEvent', {
+      type, x:button.x+button.width/2, y:button.y+button.height/2, button:'left', clickCount:1
+    });
+  }
+  await sleep(100);
+  const during = await shot();
+  const sound = await cdp.eval(`(() => {
+    const clip = window.degaussClip;
+    delete window.degaussClip;
+    if (!clip) return false;
+    const pcm = clip.getChannelData(0);
+    const peak = (a,b) => pcm.subarray(a*clip.sampleRate,b*clip.sampleRate)
+      .reduce((max,x) => Math.max(max,Math.abs(x)),0);
+    return peak(0,.1) > peak(.1,.5) && peak(.1,.5) > .05 &&
+           peak(1.5,2.9) === 0 && peak(2.9,3) > .05;
+  })()`);
+  assert(sound, 'Degauss plays a coil burst and a delayed relay click');
+  await sleep(1550);
+  assert(during !== before && await shot() === before, 'Degauss distorts the raster and settles back to the original image');
+  await cdp.eval("document.getElementById('reflection').play()");
 }
 
 // Check pulse area even when multiple reloads fit within one PCM sample.
@@ -367,9 +411,14 @@ async function measureWolf(cdp) {
   }
 }
 
-async function benchmarkLoops(cdp, dir) {
+async function benchmarkLoops(cdp, dir, source) {
+  const [label, expected] = {
+    loops: ['Shared stack, RAM copies and code invalidation', {bx: 0x3412, cx: 0x3412, dx: 0}],
+    pairs: ['Paired block invalidation', {bx: 0xfff9, si: 7, ax: 0x700, cx: 0, dx: 16 + 7 * 8}],
+    tight: ['Tight loop across packets', {ax: 2, bp: 2, cx: 0, dx: 17, bx: 34, di: 2, si: 103}],
+  }[source];
   const bin = path.join(dir, 'loops.bin');
-  execFileSync('nasm', ['-f', 'bin', path.join(ROOT, 'test/loops.asm'), '-o', bin]);
+  execFileSync('nasm', ['-f', 'bin', path.join(ROOT, 'test', source + '.asm'), '-o', bin]);
   const image = fs.readFileSync(bin).toString('base64');
   await cdp.eval(`(async () => {
     const disk = new Uint8Array(1474560);
@@ -384,12 +433,29 @@ async function benchmarkLoops(cdp, dir) {
       const d = window.__pcDebug;
       return [await d.readState(), d.translated];
     })()`);
+    if (source === 'tight' && translated && !compiled) {
+      const mips = await cdp.eval(`(async () => {
+        const d = window.__pcDebug;
+        d.setAutoLoop(false);
+        d.setSpeed(400);
+        const before = await d.readState();
+        const start = performance.now();
+        await d.stepFrames(100, 640);
+        const elapsed = performance.now() - start;
+        const after = await d.readState();
+        d.setAutoLoop(true);
+        if (after.halted || after.insts === before.insts) throw Error('Incomplete tight loop timing');
+        return (after.insts - before.insts) / elapsed / 1000;
+      })()`);
+      console.log('Tight loop', mips.toFixed(2), 'MIPS');
+    }
     compiled ||= translated;
     if (state.halted && state.cs === 0 && state.ip >= 0x7c00 && state.ip < 0x7e00) {
-      if (state.bx !== 0x3412 || state.cx !== 0x3412 || state.dx || !compiled) {
+      const correct = Object.entries(expected).every(([reg, value]) => state[reg] === value);
+      if (!compiled || !correct) {
         throw Error('Loop verification failed ' + JSON.stringify({state, compiled}));
       }
-      console.log('  [PASS] Shared stack, RAM copies and code invalidation in', Date.now() - start, 'ms');
+      console.log('  [PASS]', label, 'in', Date.now() - start, 'ms');
       return;
     }
   }
@@ -459,8 +525,10 @@ async function run() {
     if (MONITOR) {
       const ready = await cdp.eval("document.body.classList.contains('modeled') && document.getElementById('cabinet').width > 300");
       if (!ready) throw new Error('3D monitor did not initialize');
+      assert(await cdp.eval("!document.querySelector('nav, .turn, #brightness, #rng-vol')"), 'Fixed monitor has no switch or knobs');
     }
-    if (process.argv.includes('--loops')) return await benchmarkLoops(cdp, userDataDir);
+    const loop = ['tight', 'pairs', 'loops'].find(name => process.argv.includes('--' + name));
+    if (loop) return await benchmarkLoops(cdp, userDataDir, loop);
     if (process.argv.includes('--startup')) return await benchmarkStartup(cdp);
 
     // Switch to deterministic manual stepping so we can inspect exact frames & audio buffers
@@ -476,7 +544,14 @@ async function run() {
 
     if (process.argv.includes('--wolf')) return await benchmarkWolf(cdp);
 
-    if (MONITOR) assert(await checkSwivel(cdp), 'Dragging moves the case and the live CRT together');
+    if (MONITOR) {
+      assert(await cdp.eval(`(() => {
+        const video = document.getElementById('reflection');
+        return video.muted && video.loop && video.currentTime > 0 && !video.paused && video.duration === 15;
+      })()`), 'The silent 15-second CRT reflection plays on a loop');
+      assert(await checkFixedMonitor(cdp), 'Dragging leaves the case and live CRT fixed');
+      await checkDegauss(cdp, assert);
+    }
 
     // Test HDD C: access!
     console.log('  Testing 16 MB FAT16 Hard Disk (C:)...');

@@ -4293,7 +4293,7 @@ struct Pacing {
     elapsed: f32, completed: u32,
     prev_cycles: u32, used: u32, planned: u32,
     frame: u32, profile_age: u32, retry: u32, rebuild: u32,
-    has_pipeline: u32, confirmed: u32, low: u32,
+    has_pipeline: u32, confirmed: u32, low: u32, profile_display: u32,
 }
 
 const PROFILE_META = 0x1c0000u;
@@ -4310,7 +4310,10 @@ fn profile_request() -> u32 {
         st.pace.has_pipeline = 0u;
         st.pace.profile_age++;
         let age = st.pace.profile_age;
-        if age >= 96u {
+        // Page flips distinguish a repeating workload from a loading loop.
+        let flips = st.display_changes - st.pace.profile_display;
+        let window = select(25u, select(48u, 18u, flips >= 2u), st.pace.rebuild != 0u);
+        if age >= 96u || (age >= window && mem[PROFILE_META] >= 120000u) {
             st.pace.retry = 24u;
             return select(FULL_PROBE, REBUILD_PROBE, st.pace.rebuild != 0u);
         }
@@ -4347,6 +4350,7 @@ fn profile_request() -> u32 {
     st.pace.low = 0u;
     st.pace.confirmed = 0u;
     st.pace.profile_age = 0u;
+    st.pace.profile_display = st.display_changes;
     return START_PROFILE;
 }
 
@@ -4361,6 +4365,7 @@ fn auto_clock(boost: bool) -> u32 {
     let audio = inp.audio != 0u;
     let low = inp.low_audio != 0u;
     let ready = st.pace.confirmed != 0u;
+    let ceiling = select(480u, 800u, ready);
     var rate = f32(st.pace.clock);
     if rate == 0.0 || inp.reset_speed != 0u {
         reset_window();
@@ -4372,10 +4377,13 @@ fn auto_clock(boost: bool) -> u32 {
     }
     if boost && !low {
         reset_window();
-        return min(480u, u32(round(rate * 2.05)));
+        return min(ceiling, u32(round(rate * 2.05)));
     }
     let service = inp.service_ms / f32(max(1u, inp.completions));
-    if service > 30.0 && audio && (low || (inp.backlog_ms > 35.0 && (!ready || service > 48.0))) {
+    // Paired completions can make one packet look expensive. Average them
+    // during compilation and playback while the queue has time to recover.
+    let urgent = inp.audio_drop == 2u || inp.backlog_ms > 115.0 || (!ready && service > 48.0);
+    if service > 30.0 && audio && (urgent || (!ready && (low || (inp.phase != 2u && inp.backlog_ms > 35.0)))) {
         reset_window();
         return max(20u, u32(floor(rate * max(0.4, 16.666667 / service))));
     }
@@ -4392,13 +4400,13 @@ fn auto_clock(boost: bool) -> u32 {
     if idle && rate >= 80.0 { return 80u; }
     if st.pace.throttle > 0u { st.pace.throttle--; }
     let behind = low || inp.backlog_ms > 50.0 || (!audio && inp.queued_ms > 50.0);
-    let goal = select(select(16.666667, 17.25, ready), 14.0, behind);
+    let goal = select(select(16.666667, 17.25, ready), select(14.0, 15.0, ready && !low), behind);
     let scale = goal / max(1.0, ms);
     let limit = select(1.2, 1.0, low || st.pace.throttle > 0u);
     let minimum = select(select(0.8, 0.5, ms > 30.0), 0.88, ready && audio);
     let ratio = clamp(select(1.0 + 0.46 * (scale - 1.0), scale, behind), minimum, limit);
     if abs(ratio - 1.0) <= 0.02 { return u32(rate); }
-    return u32(clamp(round(rate * ratio), select(32.0, 20.0, audio), 480.0));
+    return u32(clamp(round(rate * ratio), select(32.0, 20.0, audio), f32(ceiling)));
 }
 
 fn pace_packet() {

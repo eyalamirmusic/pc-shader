@@ -196,21 +196,45 @@ fn m_w32(p: u32, v: u32) {
     mem[i + 1u] = (mem[i + 1u] & mask) | (v >> (32u - shift));
 }
 
-fn planar_copy(src:u32, dst:u32, base:u32, offset:u32, mask:u32) -> u32 {
+// Both addresses advance together. Aligned copies can move a packed word
+// at a time, including forward overlap at distances of four bytes or more.
+fn copy_ram(src: u32, dst: u32, bytes: u32, size: u32) {
+    var i = 0u;
+    if ((src | dst) & 3u) == 0u {
+        for (; i + 4u <= bytes; i += 4u) {
+            mem[(dst + i) >> 2u] = mem[(src + i) >> 2u];
+        }
+    }
+    for (; i < bytes; i += size) {
+        if size == 2u { m_w16(dst + i, m_r16(src + i)); }
+        else { m_w8(dst + i, m_r8(src + i)); }
+    }
+}
+
+fn planar_pixel(src:u32, dst:u32, base:u32, offset:u32, mask:u32) -> vec3u {
     let byte = m_r8(src + ((base + sxt8_16(offset & 255u)) & 65535u));
     let p = dst & 65535u;
-    vga_vram[p] = (vga_vram[p] & ~mask) | ((byte * 0x01010101u) & mask);
-    return byte;
+    return vec3u(p, (vga_vram[p] & ~mask) | ((byte * 0x01010101u) & mask), byte);
 }
 
 fn planar_seven(src:u32, d:u32, stride:u32, base:u32, packed:u32, mask:u32) -> u32 {
-    planar_copy(src, d, base, packed, mask);
-    planar_copy(src, d + stride, base, packed + ((packed >> 8u) & 15u), mask);
-    planar_copy(src, d + stride * 2u, base, packed + ((packed >> 12u) & 15u), mask);
-    planar_copy(src, d + stride * 3u, base, packed + ((packed >> 16u) & 15u), mask);
-    planar_copy(src, d + stride * 4u, base, packed + ((packed >> 20u) & 15u), mask);
-    planar_copy(src, d + stride * 5u, base, packed + ((packed >> 24u) & 15u), mask);
-    return planar_copy(src, d + stride * 6u, base, packed + ((packed >> 28u) & 15u), mask);
+    // Issue independent reads together. Even when destinations repeat,
+    // each write replaces the same planes and the last byte wins.
+    let p0 = planar_pixel(src, d, base, packed, mask);
+    let p1 = planar_pixel(src, d + stride, base, packed + ((packed >> 8u) & 15u), mask);
+    let p2 = planar_pixel(src, d + stride * 2u, base, packed + ((packed >> 12u) & 15u), mask);
+    let p3 = planar_pixel(src, d + stride * 3u, base, packed + ((packed >> 16u) & 15u), mask);
+    let p4 = planar_pixel(src, d + stride * 4u, base, packed + ((packed >> 20u) & 15u), mask);
+    let p5 = planar_pixel(src, d + stride * 5u, base, packed + ((packed >> 24u) & 15u), mask);
+    let p6 = planar_pixel(src, d + stride * 6u, base, packed + ((packed >> 28u) & 15u), mask);
+    vga_vram[p0.x] = p0.y;
+    vga_vram[p1.x] = p1.y;
+    vga_vram[p2.x] = p2.y;
+    vga_vram[p3.x] = p3.y;
+    vga_vram[p4.x] = p4.y;
+    vga_vram[p5.x] = p5.y;
+    vga_vram[p6.x] = p6.y;
+    return p6.z;
 }
 
 fn vga13_w8(off: u32, v: u32) {
@@ -370,8 +394,9 @@ fn patch_hits_block(addr:u32) -> bool {
     let page=addr>>12u;
     return (atomicLoad(&block_pages[(page>>5u)&7u])&(1u<<(page&31u)))!=0u;
 }
-fn validate(lane:u32) {
-    for (var k=lane;k<mem[TRACE_TABLE];k+=32u) {
+const VALIDATION_LANES = 128u;
+fn validate(lane:u32, n:u32) {
+    for (var k=lane;k<n;k+=VALIDATION_LANES) {
         let i=TRACE_TABLE+4u+5u*k;
         let pc=mem[i]&0xfffffu;
         let u=uops[pc];
@@ -438,18 +463,21 @@ fn claim_segment(seg:u32, pc:u32) -> bool {
     return true;
 }
 
-@compute @workgroup_size(select(1u, 32u, TRANSLATED))
+@compute @workgroup_size(select(1u, VALIDATION_LANES, TRANSLATED))
 fn fast_main(@builtin(local_invocation_index) lane: u32) {
     var valid=false;
     if TRANSLATED {
-        if !COMPACT && lane==0u && st.fs_s<st.fs_num_samples && st.fs_state==1u {
+        let running = (st.fs_s < st.fs_num_samples) & (st.fs_state == 1u);
+        if !COMPACT && lane==0u && running {
             valid=claim_segment(st.sregs[2],((st.sregs[1]<<4u)+st.ip)&0xfffffu);
         }
         storageBarrier();
-        validate(lane);
+        // Later dispatches can arrive after the packet has finished.
+        let n = select(0u, mem[TRACE_TABLE], running);
+        validate(lane,n);
         workgroupBarrier();
         // Publish only complete blocks after all lanes have voted.
-        for (var k=lane; k<mem[TRACE_TABLE]; k+=32u) {
+        for (var k=lane; k<n; k+=VALIDATION_LANES) {
             let i=TRACE_TABLE+4u+5u*k;
             let tag=mem[i];
             let id=tag>>20u;
@@ -536,8 +564,9 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
         var spin_cnt: u32 = 0u;
 
         let mode = mem[META+1u];
-        let profiling = mode == 1u;
+        let profiling = !TRANSLATED && mode == 1u;
         var expected = 0xffffffffu;
+        var previous = 0u;
         var samples = 0u;
         var translated = 0u;
         while ((blk_cyc < tgt_cyc) & (ip < 0xFFF8u) & (spin_cnt < 8u)) {
@@ -547,8 +576,9 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                     if (blk_cyc + 128u + u32(COMPACT) > tgt_cyc) | (ip >= 0xfe00u) | ((r4&1u)!=0u) { break; }
                     let key = cs_base + ip;
                     let slot=block_slot(key);
-                    var tag=atomicLoad(&heads[slot]);
-                    if (tag&0xfffffu)!=key { tag=atomicLoad(&extra[key&1023u]); }
+                    // Fetch both candidates without waiting for the primary tag.
+                    let hit = atomicLoad(&heads[slot]);
+                    let tag = select(atomicLoad(&extra[key&1023u]), hit, (hit&0xfffffu)==key);
                     if (tag==0u) | ((tag&0xfffffu)!=key) {break;}
                     // TRANSLATED_BLOCKS
                     break;
@@ -564,6 +594,9 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
             let ux = u.x; let uy = u.y; let uz = u.z; let uw = u.w;
 
             if profiling && pc >= 0x600u && pc < 0xa0000u {
+                // Use the unprofiled VGA range for branch target hints.
+                if expected!=pc && previous!=0u { mem[HEAT+0xa0000u+(previous&0x1ffffu)]=pc; }
+                previous=pc;
                 // Low 24 bits count visits. High byte counts nonsequential entries.
                 let prev=mem[HEAT+pc];
                 mem[HEAT+pc]=prev+1u+select(0u,0x1000000u,expected!=pc && prev<0xff000000u);
@@ -660,31 +693,32 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                     if ((ip >= 0xFFF8u) | (cursor >= 0x9FFF8u) | (blk_cyc + cyc >= tgt_cyc)) { break; }
                                     // Each descriptor stays on one page. A stream can span several.
                                     let page = cursor >> 12u;
-                                    if (vm == 2u) & ((st.page_valid[page >> 5u] & (1u << (page & 31u))) != 0u) & (ip + 112u < 0xfff8u)
-                                        & (blk_cyc + cyc + 98u <= tgt_cyc) {
-                                        let v = uops[0x180000u + cursor];
-                                        let len = v.x & 255u;
-                                        if ((v.x >> 16u) == load_op) & (patch_addr - cursor >= len) & (uops[cursor].w == store_op) {
-                                            let d = dst_base + (v.y & 65535u);
-                                            let stride = v.y >> 16u;
-                                            let src = s3 << 4u;
-                                            let n = (v.x >> 12u) & 15u;
-                                            if n == 14u {
-                                                planar_seven(src, d, stride, src_base, v.z, mm);
-                                                value = planar_seven(src, d + stride * 7u, stride, src_base, v.w, mm);
-                                            } else {
-                                                for (var j = 0u; j < n; j++) {
-                                                    let packed = select(v.z, v.w, j >= 7u);
-                                                    let i = j % 7u;
-                                                    let delta = select((packed >> (4u + 4u * i)) & 15u, 0u, i == 0u);
-                                                    value = planar_copy(src, d + stride * j, src_base, packed + delta, mm);
-                                                }
+                                    let v = uops[0x180000u + cursor];
+                                    let groupLen = v.x & 255u;
+                                    if ((v.x >> 16u) == load_op) & (patch_addr - cursor >= groupLen) & (uops[cursor].w == store_op)
+                                        & (vm == 2u) & ((st.page_valid[page >> 5u] & (1u << (page & 31u))) != 0u)
+                                        & (ip + 112u < 0xfff8u) & (blk_cyc + cyc + 98u <= tgt_cyc) {
+                                        let d = dst_base + (v.y & 65535u);
+                                        let stride = v.y >> 16u;
+                                        let src = s3 << 4u;
+                                        let n = (v.x >> 12u) & 15u;
+                                        if n == 14u {
+                                            planar_seven(src, d, stride, src_base, v.z, mm);
+                                            value = planar_seven(src, d + stride * 7u, stride, src_base, v.w, mm);
+                                        } else {
+                                            for (var j = 0u; j < n; j++) {
+                                                let packed = select(v.z, v.w, j >= 7u);
+                                                let i = j % 7u;
+                                                let delta = select((packed >> (4u + 4u * i)) & 15u, 0u, i == 0u);
+                                                let pixel = planar_pixel(src, d + stride * j, src_base, packed + delta, mm);
+                                                vga_vram[pixel.x] = pixel.y;
+                                                value = pixel.z;
                                             }
-                                            ip += len; cursor += len;
-                                            let loads = (v.x >> 8u) & 15u;
-                                            icnt += n + loads; cyc += 4u * n + 3u * loads;
-                                            continue;
                                         }
+                                        ip += groupLen; cursor += groupLen;
+                                        let loads = (v.x >> 8u) & 15u;
+                                        icnt += n + loads; cyc += 4u * n + 3u * loads;
+                                        continue;
                                     }
                                     let w = cursor >> 2u;
                                     let sh = (cursor & 3u) * 8u;
@@ -774,9 +808,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                             exit_reason = 4u; break;
                                         } else if ((dp0 + nb <= 0xA0000u) | ((dp0 >= 0xD0000u) & (dp0 + nb <= 0xE0000u))) {
                                             if (is_code_range(dp0, nb)) { exit_reason = 4u; break; }
-                                            for (var k: u32 = 0u; k < nb; k = k + sz) {
-                                                if (is_w) { m_w16(dp0 + k, m_r16(sp0 + k)); } else { m_w8(dp0 + k, m_r8(sp0 + k)); }
-                                            }
+                                            copy_ram(sp0, dp0, nb, sz);
                                         } else if ((dp0 >= 0xA0000u) & (dp0 + nb <= 0xB0000u) & ((vm == 1u) | (vm == 2u))) {
                                             let base_v = dp0 - 0xA0000u; let mm = w_pit.vga_mm32;
                                             for (var k: u32 = 0u; k < nb; k = k + 1u) {

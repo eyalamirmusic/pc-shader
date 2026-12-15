@@ -17,7 +17,8 @@ node serve.mjs
 Open [the CRT](http://127.0.0.1:8085/monitor.html) or [Studio](http://127.0.0.1:8085/studio.html). At the FreeDOS prompt, type `WOLF`, `KEEN`, `BREAKOUT`, `PAINT` or `PIANO` and press Enter.
 
 - Click the glass for sound and mouse capture. Press Esc to release the mouse.
-- Drag the case to turn it. Double-click to center it.
+- Press **Full** on the bezel to fill the window with the CRT.
+- Press **Degauss** to hear the coil buzz and watch the picture wobble.
 - Drop a disk image onto the screen to boot your own software.
 
 The disk includes the shareware editions of Wolfenstein 3D and Commander Keen 1.

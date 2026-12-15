@@ -14,6 +14,7 @@ const MIME = {
   '.wgsl': 'text/plain; charset=utf-8',
   '.bin':  'application/octet-stream',
   '.img':  'application/octet-stream',
+  '.mp4':  'video/mp4',
   '.json': 'application/json; charset=utf-8',
 };
 

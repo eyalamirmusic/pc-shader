@@ -1,10 +1,12 @@
 // The case and tube share a camera and a presentation surface.
 const monitorShader = /* wgsl */ `
 struct Camera {
-  angles: vec4f,  // cos/sin of swivel and tilt
+  angles: vec4f,  // cos/sin of yaw and pitch
   bounds: vec4f,  // left, top, width, height
-  controls: vec4f, // volume, brightness, pressed key, beam gain
-  resolution: vec4f,
+  pressed: f32,
+  muted: f32,
+  pulse: f32,
+  motion: f32,
 }
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var source: texture_2d<f32>;
@@ -39,9 +41,23 @@ struct Surface {
 @vertex fn cabinet(@location(0) pos: vec3f, @location(1) normal: vec3f,
                    @location(2) ao: f32, @location(3) material: f32) -> Surface {
   var p = pos;
-  if (material == camera.controls.z) { p.z -= 6.0; }
+  if (material == camera.pressed) { p.z -= 6.0; }
   let world = rotate(p);
   return Surface(project(world), pos, world, rotate(normalize(normal)), ao, u32(material));
+}
+
+// Stable in case coordinates, even on the moving key caps.
+fn fleck(p: vec2f) -> f32 {
+  let a = fract(p.xyx * vec3f(.1031,.103,.0973));
+  let b = a + dot(a, a.yzx+33.33);
+  return fract((b.x+b.y)*b.z);
+}
+
+fn mottling(p: vec2f) -> f32 {
+  let cell = floor(p);
+  let t = smoothstep(vec2f(0),vec2f(1),fract(p));
+  return mix(mix(fleck(cell),fleck(cell+vec2f(1,0)),t.x),
+             mix(fleck(cell+vec2f(0,1)),fleck(cell+1.),t.x),t.y);
 }
 
 @fragment fn plastic(s: Surface) -> @location(0) vec4f {
@@ -55,31 +71,40 @@ struct Surface {
   let warm = vec3f(1,.57,.25) * min(1.12, 405000.0/dot(light,light));
   let blue = vec3f(.21,.42,.8);
   let kind = s.material;
-  let muted = kind == 5u && camera.resolution.z != 0.;
+  let muted = kind == 5u && camera.muted != 0.;
   let print = p.xy + vec2f(0,select(0.,80.,muted));
-  let mat = textureSampleLevel(source,linear,print/1024.0+.5,0);
+  let uv = print/1024.0+.5;
+  let step = min(fwidth(p.xy),vec2f(2.4))/4096.;
+  let cross = step*vec2f(1,-1);
+  let mat = .25*(textureSampleLevel(source,linear,uv-step,0) + textureSampleLevel(source,linear,uv+step,0) +
+                 textureSampleLevel(source,linear,uv-cross,0) + textureSampleLevel(source,linear,uv+cross,0));
   var paint = vec3f(.94,.885,.764);
   if (kind == 1u) { paint = vec3f(.047,.042,.034); }
   if (kind == 2u || kind == 3u) { paint = vec3f(.245,.245,.225); }
   if (kind == 8u) { paint = vec3f(1.3,.39,.11); }
   if (kind == 4u) {
-    return vec4f(vec3f(.42,1,.16) * (.9 - (p.y+403.0)*.081),1);
-  }
-  if (kind >= 9u) {
-    let brightness = kind == 10u;
-    let angle = (select(camera.controls.x, camera.controls.y, brightness)-.5)*4.71239;
-    let radial = vec2f(sin(angle), -cos(angle));
-    let delta = p.xy - vec2f(select(-74.0,44.0,brightness),372);
-    if (dot(delta,radial)>6. && abs(dot(delta,vec2f(radial.y,-radial.x)))<2.1 && p.z>18.) {
-      paint *= .12;
-    }
-  } else if (kind == 3u || (p.z>=0.0 && kind != 1u && kind != 2u)) {
-    paint = paint*(1.0-mat.a) + mat.rgb;
+    return vec4f(vec3f(.42,1,.16) * (.9 - (p.y+409.0)*.081),1);
   }
 
-  let seed = fract(s.pos.xyx * vec3f(.1031,.103,.0973));
-  let rnd = seed + dot(seed, seed.yzx+33.33);
-  let graininess = fract((rnd.x+rnd.y)*rnd.z)-.5;
+  let xy = p.xy - n.xy*min(p.z,0.)*.64;
+  let freckles = mottling(xy*.72);
+  let dust = mottling(xy*.18);
+  let stains = .55*mottling(xy*.026)+.28*dust+.17*freckles;
+  let graininess = fleck(floor(xy*2.))-.5;
+  let scratch = mottling(vec2f(xy.x*.07,xy.y*1.43+xy.x*.39));
+  let scuff = smoothstep(.77,.94,.61*scratch+.39*dust+.08*graininess);
+  if (kind == 3u || (p.z>=0.0 && kind != 1u && kind != 2u)) {
+    let chip = smoothstep(.69,.9,.66*freckles+.34*dust+.2*graininess);
+    let ink = (1.-.86*chip)*(1.-.78*scuff);
+    paint += (mat.rgb-paint*mat.a)*ink;
+  }
+
+  // Dust settles in the seam and tube reveal. Old ABS yellows unevenly.
+  let jointDust = exp(-abs(p.y-326.)*.16) + smoothstep(0.,18.,-p.z);
+  let spots = smoothstep(.79,.94,freckles*.73+dust*.27+graininess*.12);
+  let grime = .105*smoothstep(.4,.82,stains) + .17*spots + .15*jointDust*stains;
+  paint *= 1. - vec3f(.71,.95,1.26)*grime;
+  paint += vec3f(.12,.11,.096)*scuff;
   let shade = (.45 - p.y*.00023 - p.x*.000073) * (.45+.55*max(0.,n.z));
   let sky = vec3f(.84,.87,1.) * (shade + .12*max(0.,dot(n,fill)));
   let lamp = warm * (.19 + .55*max(0.,dot(n,key)));
@@ -91,7 +116,7 @@ struct Surface {
   let joint = 1.0 - .52*exp(-abs(p.y-326.0)*.63);
   let groove = 1. - .29*smoothstep(0.,.85,-p.z/500.);
   rgb *= joint * groove * s.ao * (1.0 + graininess*.09);
-  let led = (p.xy-vec2f(439,-403))*vec2f(.7,1.0);
+  let led = (p.xy-vec2f(439,-409))*vec2f(.7,1.0);
   rgb += vec3f(.21,.62,.048) * exp(-length(led)/11.);
   return vec4f(rgb,1);
 }
@@ -105,10 +130,12 @@ struct Surface {
   return textureLoad(source,vec2i(pos.xy),0);
 }
 
+@group(0) @binding(5) var room: texture_2d<f32>;
+
 struct Glass {
   @builtin(position) pos: vec4f,
   @location(0) xy: vec2f,
-  @location(1) world: vec3f,
+  @location(1) roomUV: vec2f,
 }
 
 // Tessellate a convex faceplate. Its skirt extends underneath the inner rim.
@@ -118,7 +145,13 @@ struct Glass {
   let uv = vec2f(vec2u(i%48u,i/48u)+corner[v%6u])/vec2f(48,36);
   let xy = (uv-.5) * vec2f(924,706);
   let world = rotate(vec3f(xy.x,xy.y-35.,-5. - dot(xy,xy)*.000207));
-  return Glass(project(world),xy,world);
+  let n = rotate(normalize(vec3f(xy*.000414,1.)));
+  let r = reflect(normalize(world-vec3f(0,0,3400)),n);
+  let mid = reflect(vec3f(0,0,-1),rotate(vec3f(0,0,1)));
+  // The camera faces away from the desk, so mirror its horizontal axis.
+  let right = normalize(vec3f(mid.z,0,-mid.x));
+  let slope = vec2f(dot(r,right),dot(r,cross(mid,right)))/dot(r,mid);
+  return Glass(project(world),xy,.5 + slope*vec2f(-.88,1.17));
 }
 
 fn sampleBeam(uv: vec2f) -> vec3f {
@@ -128,50 +161,107 @@ fn sampleBeam(uv: vec2f) -> vec3f {
 @fragment fn phosphor(s: Glass) -> @location(0) vec4f {
   let corner = max(abs(s.xy)-vec2f(392,286), vec2f(0));
   let alpha = 1. - smoothstep(54.,58.,length(corner));
-  if (alpha <= 0.) { discard; }
   let screen = s.xy/vec2f(424,318);
-  let d = screen * (1.0 + vec2f(.026,.043)*screen.yx*screen.yx);
+  var d = screen * (1.0 + vec2f(.026,.043)*screen.yx*screen.yx);
   let rows = min(480.,round(textureLoad(source,vec2i(0),0).a*510.));
   let texel = vec2f(1./640.,1./480.);
+  let offset = texel * vec2f(.43,0);
+  var purity = vec3f(1);
+  // A 60 Hz field beats against the 70 Hz VGA sweep. All three beams move together.
+  let t = camera.pulse;
+  if (t>0.) {
+    let envelope = exp(-3.5*t)*(1.-smoothstep(.9,1.5,t));
+    let phase = 6.283185*((60./70.)*.5*d.y - 10.*t);
+    let field = envelope * sin(phase) * camera.motion;
+    let twist = vec2f(-.75*d.y,1.333*d.x);
+    d += field*(.092*twist + vec2f(.034,.009));
+    let fringe = field * screen.x * smoothstep(.35,1.2,dot(screen,screen));
+    purity = vec3f(1.-.12*exp(-13.*t)) + fringe*vec3f(.045,0.,-.045);
+  }
   let image = d*.5+.5;
   let uv = image*vec2f(1.,rows/480.);
-  let falloff = 1.0 - .105*dot(d,d);
   let border = 1. - smoothstep(.999,1.003,max(abs(d.x),abs(d.y)));
-  let offset = texel * vec2f(.31,0);
   let center = sampleBeam(uv);
   let red = sampleBeam(uv-offset);
   let blue = sampleBeam(uv+offset);
-  let signal = mix(center,vec3f(red.r,center.g,blue.b),.44);
-  let blur = (red+blue+sampleBeam(uv+texel*vec2f(0,.56))+sampleBeam(uv-texel*vec2f(0,.56)))*.25;
-  let halo = (sampleBeam(uv+texel*vec2f(1.33,.75))+sampleBeam(uv-texel*vec2f(1.33,.75)))*.5;
+  let signal = mix(center,vec3f(red.r,center.g,blue.b),.46);
+  let blur = (red+blue+sampleBeam(uv+texel*vec2f(0,.76))+sampleBeam(uv-texel*vec2f(0,.76)))*.25;
+  let halo = (sampleBeam(uv+texel*vec2f(1.8,1.45))+sampleBeam(uv-texel*vec2f(1.8,1.45)))*.5;
 
-  // Attenuate fine phosphor detail before it aliases at small physical sizes.
-  let scan = 1. - smoothstep(.36,.56,rows/min(960.,camera.resolution.y));
-  let phase = image.y*rows*3.141593;
-  let beam = 1. - scan*.15*cos(phase*2.) - (1.-scan)*.065*cos(phase);
-  let mask = 1. + .075*smoothstep(840.,1200.,camera.resolution.x) *
-              cos(s.pos.x*2.094395+vec3f(0,2.094395,4.18879));
-  let energy = (signal*.99+blur*.16+halo*.101) * mask * beam;
-  var rgb = energy * vec3f(.94,1.,1.06) * (border*falloff*camera.controls.w);
+  // Resolve individual sweeps where possible, then merge pairs as the tube shrinks.
+  let line = image.y*rows;
+  let pitch = fwidth(line);
+  let scan = mix(.16*cos(line*3.141593),.26*cos(line*6.283185),1.-smoothstep(.36,.52,pitch));
+  let beam = 1. - scan*(1.-smoothstep(.76,1.,pitch));
+  let stripes = array(vec3f(.5,-1,.5),vec3f(-1,.5,.5),vec3f(.5,.5,-1))[u32(s.pos.x)%3u];
+  let mask = 1. + .135*(1.-smoothstep(.68,1.16,fwidth(image.x)*640.))*stripes;
+  let falloff = 1. - .125*dot(d,d);
+  let energy = (signal*1.02+blur*.17+halo*.108) * mask * beam;
+  let rgb = energy * purity * vec3f(.92,1.,1.055) * (border*falloff);
 
-  // Reflections of the desk lamp and the opposite window follow the surface normal.
-  let n = rotate(normalize(vec3f(s.xy*.000414,1.)));
-  let reflection = reflect(normalize(s.world-vec3f(0,0,3400)),n);
-  let r = reflection.xy;
-  let edge = pow(max(abs(screen.x),abs(screen.y)),8.);
-  let spot = (r-vec2f(.135,-.31))*vec2f(1.35,3.);
-  let lamp = exp(-dot(spot,spot)*18.) + .19*exp(-dot(spot,spot)*2.);
-  let window = smoothstep(.64,.97,r.x)*(1.-smoothstep(-.4,.42,r.y));
-  let blinds = .57+.43*smoothstep(-.6,.26,cos((r.y+.12*r.x)*79.));
-  let ambient = vec3f(.031,.042,.057) * (1.15 - screen.y*.5);
-  rgb += ambient + lamp*vec3f(.136,.086,.046) + window*blinds*vec3f(.039,.067,.124);
-  rgb += vec3f(.026,.03,.035)*edge + grain(s.pos.xy)*.016;
-  let shadow = 1.0 - .86*smoothstep(.94,1.075,max(abs(screen.x),abs(screen.y)));
-  return vec4f(rgb*shadow,1)*alpha;
+  let edge = max(abs(screen.x),abs(screen.y));
+  let haze = textureSampleLevel(room,linear,s.roomUV,0).rgb;
+  let reflection = vec3f(.012,.02,.031) + haze*(.16 + .036*dot(screen,screen));
+  let glass = reflection + vec3f(.034,.043,.054)*pow(edge,8.) + grain(s.pos.xy)*.018;
+  let shadow = 1. - .86*smoothstep(.94,1.075,edge);
+  return vec4f((rgb + glass*(1.-min(rgb,vec3f(1))))*shadow,1)*alpha;
+}
+
+// The recording packs the coil and relay release back-to-back, without the quiet gap.
+@group(0) @binding(3) var<storage,read_write> samples: array<f32>;
+@group(0) @binding(4) var<storage,read> recording: array<u32>;
+@compute @workgroup_size(64)
+fn coilSound(@builtin(global_invocation_id) id: vec3u) {
+  const coilEnd = 72000u;      // 1.5 s
+  const relayStart = 139200u;  // 2.9 s
+  let i = id.x;
+  let pcm = unpack2x16snorm(recording[i/2u])[i%2u];
+  if (i < coilEnd) {
+    let t = f32(i)/48000.;
+    let gain = mix(.9,1.6,smoothstep(.015,.05,t));
+    samples[i] = pcm*gain*smoothstep(0.,.004,t)*(1.-smoothstep(.32,1.5,t));
+  } else {
+    let j = i - coilEnd;
+    let t = f32(j)/48000.;
+    samples[relayStart+j] = pcm*.48*smoothstep(0.,.004,t)*(1.-smoothstep(.026,.1,t));
+  }
 }
 `;
 
-function createMonitor(device, format) {
+// Render the one-shot once, independently of guest timing and the PC speaker.
+async function coilSound(device, module, recording) {
+  const [pipeline, pcm] = await Promise.all([
+    device.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint:'coilSound'}}),
+    recording
+  ]);
+  const length = 3*48000, size = length*4;
+  const input = device.createBuffer({size:pcm.byteLength,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
+  const buffer = device.createBuffer({size,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
+  const staging = device.createBuffer({size,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+  try {
+    device.queue.writeBuffer(input,0,pcm);
+    const enc = device.createCommandEncoder();
+    const pass = enc.beginComputePass();
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0,device.createBindGroup({
+      layout:pipeline.getBindGroupLayout(0),entries:[{binding:3,resource:{buffer}},{binding:4,resource:{buffer:input}}]
+    }));
+    pass.dispatchWorkgroups(pcm.byteLength/2/64);
+    pass.end();
+    enc.copyBufferToBuffer(buffer,0,staging,0,size);
+    device.queue.submit([enc.finish()]);
+    await staging.mapAsync(GPUMapMode.READ);
+    const sound = new AudioBuffer({length,sampleRate:48000,numberOfChannels:1});
+    sound.copyToChannel(new Float32Array(staging.getMappedRange()),0);
+    return sound;
+  } finally {
+    input.destroy();
+    buffer.destroy();
+    staging.destroy();
+  }
+}
+
+function createMonitor(device, format, playSound, recording) {
   const model = monitorModel();
   const element = id => document.getElementById(id);
   const machine = element('machine');
@@ -210,24 +300,57 @@ function createMonitor(device, format) {
   }
   const positions = buffer(model.vertices,GPUBufferUsage.VERTEX);
   const indices = buffer(model.indices,GPUBufferUsage.INDEX);
-  const camera = buffer(new Float32Array(16),GPUBufferUsage.UNIFORM);
-  function layer(renderPipeline, width, height, textureFormat) {
-    const texture = device.createTexture({size:[width,height],format:textureFormat,
+  const camera = buffer(new Float32Array(12),GPUBufferUsage.UNIFORM);
+  function surfaceTexture(width,height,format) {
+    return device.createTexture({size:[width,height],format,
       usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_DST});
+  }
+  function layer(renderPipeline, texture, extra=[]) {
     const view = texture.createView();
     const group = device.createBindGroup({
       layout:renderPipeline.getBindGroupLayout(0),
-      entries:[{binding:0,resource:{buffer:camera}},{binding:1,resource:view},{binding:2,resource:sampler}]
+      entries:[{binding:0,resource:{buffer:camera}},{binding:1,resource:view},{binding:2,resource:sampler},...extra]
     });
     return {texture,view,group};
   }
-  const body = layer(cabinet,2048,2048,'rgba8unorm');
-  const tube = layer(glass,640,480,format);
-  const print = panelPrint(model.controls);
-  device.queue.copyExternalImageToTexture({source:print},{texture:body.texture,premultipliedAlpha:true},[print.width,print.height]);
-  let color, depth, caseImage, caseGroup, pending, drag, pressed = -1;
+  const body = layer(cabinet,surfaceTexture(2048,2048,'rgba8unorm'));
+  const wall = surfaceTexture(256,192,'rgba8unorm');
+  const tube = layer(glass,surfaceTexture(640,480,format),[{binding:5,resource:wall.createView()}]);
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  if (location.protocol !== 'file:') {
+    const video = element('reflection');
+    function updateRoom() {
+      device.queue.copyExternalImageToTexture({source:video},{texture:wall},[wall.width,wall.height]);
+      video.requestVideoFrameCallback(updateRoom);
+    }
+    function playback() {
+      if (document.hidden || reducedMotion.matches) video.pause();
+      else video.play().catch(console.warn);
+    }
+    // Keep the pre-blurred loop local even on servers without byte ranges.
+    fetch('reflection.mp4').then(r=>r.blob()).then(blob=>{
+      video.onloadeddata = () => {
+        updateRoom();
+        redraw();
+      };
+      video.src = URL.createObjectURL(blob);
+      reducedMotion.addEventListener('change',playback);
+      document.addEventListener('visibilitychange',playback);
+      playback();
+    }).catch(console.warn);
+  }
+  const hint = element('mouse-hint');
+  const {canvas,printHint} = panelPrint(model,hint.textContent,element('github').textContent);
+  const destination = {texture:body.texture,premultipliedAlpha:true};
+  device.queue.copyExternalImageToTexture({source:canvas},destination,[canvas.width,canvas.height]);
+  new MutationObserver(()=>{
+    printHint(hint.textContent);
+    const origin = [512,172];
+    device.queue.copyExternalImageToTexture({source:canvas,origin},{...destination,origin},[1024,64]);
+    queue();
+  }).observe(hint,{childList:true});
+  let color, depth, caseImage, caseGroup, pending, pressed = -1;
   let flat = false;
-  let yaw = .313, pitch = .034;
 
   function queue() {
     if (!pending) pending = requestAnimationFrame(draw);
@@ -236,9 +359,8 @@ function createMonitor(device, format) {
   let unproject;
   function draw() {
     pending = null;
-    if (document.body.dataset.design !== 'monitor') return;
     flat = document.fullscreenElement === well;
-    const angle = flat ? 0 : yaw, tilt = flat ? 0 : pitch;
+    const angle = flat ? 0 : -.113, tilt = flat ? 0 : .096;
     const c = Math.cos(angle), s = Math.sin(angle), ct = Math.cos(tilt), st = Math.sin(tilt);
     function project(x,y,z) {
       const depth = z*c - x*s;
@@ -258,18 +380,18 @@ function createMonitor(device, format) {
     const width = Math.max(...xs)-x+8, height = Math.max(...ys)-y+8;
     place(well,x,y,width,height);
 
-    for (const [id,mat,x,w] of model.controls) {
-      const node = element(id);
-      const [u,v] = project(x,373,mat>=9 ? 22 : 9);
+    const [gx,gy,gw,gh] = model.github;
+    const [u,v] = project(gx,gy,0);
+    place(element('github'),u-gw/2,v-gh/2,gw,gh);
+    for (const [id,,x,w] of model.controls) {
+      const [u,v] = project(x,373,9);
       const size = Math.max(w*c,Math.min(86,36/scale));
-      place(node.matches('input') ? node.parentNode : node,u-size/2,v-33,size,66);
+      place(element(id),u-size/2,v-33,size,66);
     }
-    const controls = [+element('rng-vol').value/100,+element('brightness').value/100,pressed,.4 + element('brightness').value/100];
     const muted = !element('btn-audio').classList.contains('active');
-    const bounds = flat ? [-435,-361.25,870,652.5] : [-650,-530,1300,1060];
+    const bounds = flat ? [-435,-361.25,870,652.5] : [-540,-460,1080,980];
     device.queue.writeBuffer(camera,0,new Float32Array([
-      c,s,ct,st,...bounds,...controls,
-      screen.clientWidth*devicePixelRatio,screen.clientHeight*devicePixelRatio,Number(muted),0
+      c,s,ct,st,...bounds,pressed,Number(muted)
     ]));
     const hit = flat ? bounds : [x,y,width,height];
     // Invert the projected faceplate for browsers without pointer lock.
@@ -287,7 +409,7 @@ function createMonitor(device, format) {
     };
     const enc = device.createCommandEncoder();
     if (!flat) {
-      const ratio = Math.min(2,devicePixelRatio,1820/shell.clientWidth);
+      const ratio = Math.min(2,devicePixelRatio,1620/shell.clientWidth);
       const w = Math.max(1,Math.round(shell.clientWidth*ratio)), h = Math.max(1,Math.round(shell.clientHeight*ratio));
       if (!color || w!==shell.width || h!==shell.height) {
         shell.width = w;
@@ -318,6 +440,10 @@ function createMonitor(device, format) {
       pass.end();
     }
     // Reproject the last VGA frame immediately, even while the PC is paused.
+    redraw(enc);
+  }
+
+  function redraw(enc = device.createCommandEncoder()) {
     present(enc,screen.getContext('webgpu'));
     device.queue.submit([enc.finish()]);
   }
@@ -338,42 +464,45 @@ function createMonitor(device, format) {
     pass.end();
   }
 
+  let cycling = false;
+  const sound = recording && coilSound(device,module,recording).catch(console.warn);
+  element('btn-degauss').onclick = event => {
+    if (event.detail) screen.focus({preventScroll:true});
+    if (cycling) return;
+    cycling = true;
+    const start = performance.now();
+    const motion = reducedMotion.matches ? 0 : 1;
+    function pulse(now) {
+      const t = Math.max(.001,(now-start)*.001);
+      cycling = t<1.5;
+      device.queue.writeBuffer(camera,40,new Float32Array([cycling ? t : 0,motion]));
+      redraw();
+      if (cycling) requestAnimationFrame(pulse);
+    }
+    requestAnimationFrame(pulse);
+    if (sound) playSound(sound);
+  };
+
   machine.addEventListener('pointerdown',e=>{
-    if (e.button || document.body.dataset.design!=='monitor') return;
+    if (e.button) return;
     const control = model.controls.find(([id])=>element(id).contains(e.target));
-    if (control && control[1]<9) {
+    if (control) {
       pressed = control[1];
       queue();
-    } else if (e.target === machine || e.target === shell) {
-      drag = {x:e.clientX,y:e.clientY,yaw,pitch};
-      machine.setPointerCapture(e.pointerId);
-      machine.classList.add('turning');
     }
-  });
-  machine.addEventListener('pointermove',e=>{
-    if (!drag) return;
-    yaw = Math.max(-.61,Math.min(.61,drag.yaw+(e.clientX-drag.x)*1.9/machine.clientWidth));
-    pitch = Math.max(-.09,Math.min(.2,drag.pitch-(e.clientY-drag.y)/machine.clientWidth));
-    queue();
   });
   function release() {
     if (pressed !== -1) { pressed = -1; queue(); }
-    if (drag) queue();
-    drag = null;
-    machine.classList.remove('turning');
   }
-  machine.addEventListener('dblclick',e=>{
-    if (e.target !== machine && e.target !== shell) return;
-    yaw = pitch = 0;
-    queue();
-  });
   for (const name of ['pointerup','pointercancel','blur']) window.addEventListener(name,release);
   new MutationObserver(queue).observe(element('btn-audio'),{attributeFilter:['class']});
   new ResizeObserver(queue).observe(machine);
-  machine.addEventListener('input',queue);
   document.addEventListener('fullscreenchange',queue);
-  document.addEventListener('displaychange',queue);
   document.body.classList.add('modeled');
   draw();
-  return {view:tube.view,present,texture:tube.texture,queue,get unproject() { return unproject; }};
+  return {
+    view:tube.view,texture:tube.texture,queue,
+    present(enc,ctx) { if (!cycling) present(enc,ctx); },
+    get unproject() { return unproject; }
+  };
 }
