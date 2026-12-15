@@ -63,6 +63,22 @@ export async function createTranslator(device, ram, cache, source, generator, bi
   const IDLE = 0, PROFILE = 1, BUSY = 2, FULL = 3, COMPACT = 4;
   const START = 1, EARLY = 2, REBUILD = 4;
   let phase = IDLE, epoch = 0, confirmed = false;
+  // A paused run can still have a compilation in flight. Queue its successor.
+  let compiler, pending = Promise.resolve();
+  function precompile(shader) {
+    const job = pending.then(() => new Promise((resolve, reject) => {
+      compiler ??= new Worker(new URL('./precompile.js', import.meta.url));
+      compiler.onmessage = ({data}) => data ? reject(Error(data)) : resolve();
+      compiler.onerror = event => {
+        compiler.terminate();
+        compiler = null;
+        reject(Error(event.message));
+      };
+      compiler.postMessage(shader);
+    }));
+    pending = job.catch(() => {});
+    return job;
+  }
 
   function activate({pipeline, group, compact, index}, save = false) {
     const enc = device.createCommandEncoder();
@@ -122,6 +138,10 @@ export async function createTranslator(device, ram, cache, source, generator, bi
     if (!ops) return activate(pipelines[index]);
     if (!body) return;
     const shader = templates[compact].join(body);
+    if (navigator.vendor.startsWith('Apple')) {
+      await precompile(shader);
+      if (version !== epoch) return;
+    }
     const module = device.createShaderModule({label:'translated blocks',code:shader});
     const pipeline = await device.createComputePipelineAsync({
       label:'translated blocks',layout:'auto',compute:{module,entryPoint:'fast_main'},

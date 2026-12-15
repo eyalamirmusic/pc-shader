@@ -2763,11 +2763,15 @@ vga_teletype:
     in al, 0x61
     or al, 0x03
     out 0x61, al
-    mov cx, [0x6C]
-    add cx, 2
+    mov cx, 2
+    sti                         ; INT 10h cleared IF, let IRQ0 advance the BDA clock
+.bel_tick:
+    mov ax, [0x6C]
 .bel_w:
-    cmp [0x6C], cx
-    jb .bel_w
+    hlt
+    cmp ax, [0x6C]
+    je .bel_w
+    loop .bel_tick
     in al, 0x61
     and al, 0xFC
     out 0x61, al
@@ -3329,7 +3333,7 @@ scancode_shift:
 str_banner:
     db 'GPU-PC 80286/VGA BIOS v1.1 (100% WebGPU WGSL Shader)', 13, 10
     db '640 KB RAM | 2 MB LIM EMS | 256 KB VGA | COM1/INT33 Mouse | PC Speaker', 13, 10
-    db 13, 10, 0
+    db 13, 10, 7, 0             ; POST complete, ring the bell
 
 str_noboot:
     db 'No bootable disk found. Drop a DOS/FreeDOS .img floppy or hard disk!', 13, 10, 0

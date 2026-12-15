@@ -210,6 +210,36 @@ async function checkDegauss(cdp, assert) {
   await cdp.eval("document.getElementById('reflection').play()");
 }
 
+async function checkBreakout() {
+  const pc = window.__pcDebug;
+  // Slow guests can still be repainting sprites at the end of vertical blank.
+  pc.setSpeed(20);
+  async function frame(count) {
+    await pc.stepFrames(count, 800);
+    const vram = await pc.readVram();
+    let ball = 0, paddle = 0, highlight = 0, y = -1;
+    for (let i = 14 * 320; i < 200 * 320; i++) {
+      const color = (vram[i & ~3] >>> (8 * (i & 3))) & 255;
+      if (color === 14) { ball++; y = Math.floor(i / 320); }
+      if (color === 11) paddle++;
+      if (color === 15) highlight++;
+    }
+    if (ball !== 16 || paddle !== 176 || highlight !== 88) {
+      throw Error('Incomplete Breakout frame ' + JSON.stringify({ball, paddle, highlight}));
+    }
+    return y;
+  }
+  const ready = await frame(4);
+  pc.setMouseAbs(0.45, 0.8, 1);
+  const launched = await frame(4);
+  pc.setMouseAbs(0.55, 0.8, 0);
+  const rising = await frame(45);
+  pc.setMouseAbs(0.38, 0.8, 0);
+  const bouncing = await frame(15);
+  pc.setSpeed(340);
+  return ready > launched && launched > rising && bouncing > rising;
+}
+
 // Check pulse area even when multiple reloads fit within one PCM sample.
 async function speakerPulses() {
   const adapter = await navigator.gpu.requestAdapter();
@@ -249,11 +279,13 @@ async function speakerPulses() {
 
 async function checkHostInput() {
   const pc = window.__pcDebug;
+  const monitor = document.body.dataset.design === 'monitor';
   for (const [sectors, spt, cylinders] of [[720,9,40], [1440,9,80], [2400,15,80], [2880,18,80], [5760,36,80]]) {
     await pc.loadFloppyBytes(new Uint8Array(sectors * 512));
-    for (const code of ['KeyA', 'ControlRight']) {
+    for (const code of ['KeyA', 'ControlRight', 'Tab']) {
       for (const type of ['keydown', 'keyup']) {
-        document.body.dispatchEvent(new KeyboardEvent(type, {code, bubbles: true}));
+        const allowed = document.body.dispatchEvent(new KeyboardEvent(type, {code, bubbles: true, cancelable: true}));
+        if (monitor && allowed) throw Error(code + ' escaped the monitor');
       }
     }
     const now = new Date();
@@ -264,6 +296,7 @@ async function checkHostInput() {
       if (got.some((v, i) => v !== expected[i])) throw Error('PcState[' + offset + '] expected ' + expected + ' got ' + got);
     };
     check(63, [0x1e, 0x9e, 0xe0, 0x1d, 0xe0, 0x9d]);
+    if (monitor) check(69, [0x0f, 0x8f]);
     check(253, [sectors, spt, 2, cylinders]);
     check(258, [63, 16, Math.max(1, Math.floor(state[257] / (63 * 16)))]);
     const bcd = n => parseInt(String(n), 16);
@@ -623,15 +656,8 @@ async function run() {
     console.log('\n[4/5] Running BREAKOUT.COM (VGA Mode 13h 320x200 256-color)...');
     await typeLine(cdp, 'breakout\n');
     await cdp.eval(`window.__pcDebug.stepFrames(8, 800)`);
-    // Move mouse to launch/steer paddle and let ball fly & hit bricks
-    await cdp.eval(`window.__pcDebug.setMouseAbs(0.45, 0.8, 1)`);
-    await cdp.eval(`window.__pcDebug.stepFrames(4, 800)`);
-    await cdp.eval(`window.__pcDebug.setMouseAbs(0.55, 0.8, 0)`);
-    await cdp.eval(`window.__pcDebug.stepFrames(35, 800)`);
-    await cdp.eval(`window.__pcDebug.setMouseAbs(0.38, 0.8, 0)`);
-    await cdp.eval(`window.__pcDebug.stepFrames(25, 800)`);
+    assert(await cdp.eval(`(${checkBreakout})()`), 'Breakout draws the ball and paddle through launch and a brick bounce');
     await saveShot(cdp, 'shot_breakout.png');
-    assert(true, 'BREAKOUT Mode 13h rendered & stepped cleanly on GPU');
     // Exit BREAKOUT with ESC
     await cdp.eval(`window.__pcDebug.pushScancodes([0x01, 0x81])`);
     await waitForText(cdp, (txt) => txt.includes('A:\\>'), 40, 3, 800);

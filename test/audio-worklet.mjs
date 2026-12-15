@@ -46,13 +46,33 @@ for (const rate of [44100, 48000]) {
   });
 }
 
-test('one underrun per gap, then buffer before resuming', () => {
+test('two short packets start playback and request a refill within 256 samples', () => {
+  const audio = speaker(48000);
+  const packet = new Float32Array(640).fill(1);
+  audio.send(packet);
+  audio.send(packet);
+  assert.ok(audio.render()[0] > 0);
+  audio.render();
+  assert.equal(audio.played, 256);
+});
+
+test('warns before a stall exhausts the GPU reserve', () => {
   const audio = speaker(48000);
   const packet = new Float32Array(800).fill(1);
   for (let i = 0; i < 12; i++) audio.send(packet);
+  for (let i = 0; i < 40; i++) assert.ok(audio.render()[0] > 0);
+  assert.deepEqual(audio.messages.map(m => m.type), ['low']);
+  for (let i = 0; i < 3; i++) audio.send(packet);
   assert.ok(audio.render()[0] > 0);
-  // A 181 ms gap should warn the producer while keeping the tone intact.
-  for (let i = 0; i < 68; i++) assert.ok(audio.render()[0] > 0);
+  assert.equal(audio.messages.at(-1).type, 'ready');
+});
+
+test('one underrun per gap, then buffer before resuming', () => {
+  const audio = speaker(48000);
+  const packet = new Float32Array(800).fill(1);
+  audio.send(packet);
+  audio.send(packet);
+  for (let i = 0; i < 12; i++) assert.ok(audio.render()[0] > 0);
   assert.deepEqual(audio.messages.map(m => m.type), ['low']);
   for (let i = 0; i < 10; i++) audio.render();
   assert.deepEqual(audio.messages.map(m => m.type), ['low', 'underrun']);
@@ -60,7 +80,7 @@ test('one underrun per gap, then buffer before resuming', () => {
   audio.send(packet);
   for (let i = 0; i < 10; i++) assert.ok(audio.render()[0] < 0.001);
   assert.equal(audio.played, played);
-  for (let i = 0; i < 11; i++) audio.send(packet);
+  audio.send(packet);
   assert.ok(audio.render()[0] > 0);
   assert.equal(audio.messages.at(-1).type, 'ready');
 });

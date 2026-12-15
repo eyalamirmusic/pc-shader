@@ -56,28 +56,67 @@ footer {justify-content:center;gap:30px;padding:10px 14px 18px;font-size:13px}
 #cabinet {display:none}
 html:has([data-design=monitor]) {overflow:hidden}
 [data-design=monitor] {
-  overflow:clip;height:100svh;grid-template-rows:1fr;color:#e9e0ca;
-  background:#100c0b url("room.webp") center / 100% 100% no-repeat
+  /* Fit the central 1672 × 941 view. The room extends half a view past each edge. */
+  --view-height:min(100dvh,100vw * 941 / 1672);
+  overflow:clip;min-height:0;height:100dvh;grid-template-rows:1fr;color:#e9e0ca;background:#000
 }
-/* Stretch only the blinds and desktop above and below the books. */
-@media (6/5 <= aspect-ratio < 5/2) {
-  [data-design=monitor]::after {
-    --width:clamp(34vw,176vw - 173svh,178svh);
-    content:"";position:absolute;inset:0 0 0 auto;width:var(--width);z-index:-2;
-    border-style:solid;
-    border-width:calc(64svh - var(--width)*.181) 0 calc(36svh - var(--width)*.107);
-    border-image:url("room.webp") 300 0 159 fill;
-    mask-image:linear-gradient(to right,transparent 33%,black 53%)
-  }
+#room {
+  position:absolute;left:50%;top:50%;translate:-50% -50%;pointer-events:none;z-index:-2;
+  height:calc(2 * var(--view-height));aspect-ratio:1672/941;
+  background:url("room.webp") center / 100% 100% no-repeat
 }
-[data-design=monitor]::before {
-  content:"";position:absolute;inset:0;z-index:-1;
-  background:radial-gradient(ellipse at 50% 45%,transparent 40%,#05030e40 100%),linear-gradient(transparent 88%,#090506ac)
+#room::before {
+  content:"";position:absolute;inset:0 50% 0 0;opacity:0;
+  background:radial-gradient(ellipse 12% 7% at 64% 41%,#360b01aa,transparent),
+    radial-gradient(ellipse 45% 43% at 63% 50%,#100207a0,transparent),
+    radial-gradient(ellipse 32% 23% at 64% 68%,#190408a0,transparent)
 }
-[data-design=monitor] main {position:relative;width:min(94vw,94svh);margin:0 0 2.4svh}
+#clock {
+  position:absolute;left:calc(100% * 2345 / 3344);width:calc(100% * 88 / 3344);
+  top:calc(100% * 970 / 1882);height:calc(100% * 34 / 1882);
+  filter:blur(clamp(.25px,var(--view-height) * .00046,.55px));mask-image:linear-gradient(transparent,black 16% 84%,transparent)
+}
+#trees {
+  position:absolute;left:calc(100% * 2156 / 3344);top:0;
+  width:calc(100% * 1072 / 3344);height:calc(100% * 914 / 1882);
+  mask:url("blinds.webp") center / 100% 100% no-repeat
+}
+#trees::before,#trees::after {
+  content:"";position:absolute;inset:-4% -4% -12% -28%;transform-origin:65% 95%;opacity:.85;
+  background:url("trees.webp") center / 100% 100% no-repeat
+}
+#trees::after {inset:-14% -18% -4% -6%;transform-origin:12% 88%;opacity:.23}
+@media (prefers-reduced-motion:no-preference) {
+  #room::before {animation:lamp 13.7s ease-in-out infinite}
+  #trees::before {animation:sway 7.1s ease-in-out infinite}
+  #trees::after {animation:sway 4.9s ease-in-out -2s infinite reverse}
+}
+@keyframes lamp {
+  0%,12%,14%,16%,49%,51%,71%,87%,89%,100% {opacity:.01}
+  6%,28%,56%,65%,80%,94% {opacity:.046}
+  13%,50%,88% {opacity:.16}
+  15%,42%,72% {opacity:.09}
+}
+@keyframes sway {
+  0%,100% {transform:translate(-.65%,.15%) rotate(-.45deg)}
+  20% {transform:translate(.9%,-.45%) rotate(.9deg)}
+  36% {transform:translate(-.15%,.22%) rotate(-.28deg)}
+  51% {transform:translate(.52%,-.25%) rotate(.54deg)}
+  75% {transform:translate(-1%,.35%) rotate(-1deg)}
+  89% {transform:translate(.08%,-.12%) rotate(.18deg)}
+}
+#room::after {
+  content:"";position:absolute;inset:0;
+  background:linear-gradient(90deg,black,transparent 5% 95%,black),
+    linear-gradient(black,transparent 5% 69%,#0004 76%,#0005 94%,black),
+    radial-gradient(ellipse at 50% 48%,transparent 20%,#0005 66%,#000)
+}
+[data-design=monitor] main {
+  position:relative;width:calc(var(--view-height) * .94);margin:0 0 calc(var(--view-height) * .024)
+}
 .modeled[data-design=monitor] main::before,.modeled[data-design=monitor] main::after {
   content:"";position:absolute;pointer-events:none;inset:76% -23% -4%;z-index:-1;
-  background:radial-gradient(ellipse at 55% 50%,#050205f2 22%,#0904059c 42%,transparent 70%)
+  background:radial-gradient(ellipse 45% 50% at 55% 50%,#050205f2 32%,#0904059c 60%,transparent)
 }
 .modeled[data-design=monitor] main::after {
   inset:94% 17% .4%;background:radial-gradient(ellipse,#070302 32%,transparent 71%)
@@ -105,12 +144,7 @@ html:has([data-design=monitor]) {overflow:hidden}
 [data-design=monitor] .hint,#github span {position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
 
 @media (max-aspect-ratio: 1/1) {
-  [data-design=monitor] {background-size:auto 100%;background-position:14% center}
-  [data-design=monitor] main {margin:clamp(-2.4svh,80svh - 82vw,12svh) 0 0}
   [data-design=monitor] :is(.tools button,#btn-audio) {height:9cqw;margin-top:-1.2cqw}
-}
-@media (min-aspect-ratio: 5/2) {
-  [data-design=monitor] {background-size:cover;background-position:center 64%}
 }
 
 /* Studio */

@@ -85,7 +85,7 @@ function toggleDrives(open) {
   if (open) $('close').focus();
 }
 $('open').onclick = () => toggleDrives(!$('drives').classList.contains('open'));
-$('close').onclick = () => { toggleDrives(false); $('open').focus(); };
+$('close').onclick = () => { toggleDrives(false); $(monitor ? 'screen' : 'open').focus(); };
 document.addEventListener('pointerdown', event => {
   if (!event.target.closest('#drives, #open')) toggleDrives(false);
 });
@@ -113,7 +113,15 @@ for (const input of document.querySelectorAll('.dial input')) {
 }
 
 // The live PC supplies the same WebGPU device that draws the VGA raster.
-if (monitor) $('screen').prepareMonitor = createMonitor;
+if (monitor) {
+  $('screen').prepareMonitor = createMonitor;
+  for (const control of document.querySelectorAll('.tools button, #btn-audio, #github')) {
+    control.tabIndex = -1;
+    control.addEventListener('click', () => {
+      if (!$('drives').classList.contains('open')) $('screen').focus({preventScroll: true});
+    });
+  }
+}
 
 async function previewMonitor() {
   const adapter = await navigator.gpu?.requestAdapter();

@@ -584,7 +584,8 @@ fn pc_reset() {
     st.vga_latch = 0u;
     st.vga_cga_mode = 0x29u;
     st.vga_cga_color = 0x30u;
-    st.vga_status1 = 0u;
+    // Present each 800-sample frame at retrace entry, before guest VRAM updates.
+    st.vga_status1 = 750u;
     st.vga_scanline_phase = 0u;
     st.dbg_head = 0u;
 }

@@ -20,7 +20,12 @@
   <link rel="stylesheet" href="panel.css">
 </head>
 <body data-design="monitor">
+  <div id="room">
+    <div id="trees" aria-hidden="true"></div>
+    <canvas id="clock" width="440" height="168" role="img"></canvas>
+  </div>
   <video id="reflection" hidden muted loop playsinline preload="auto"></video>
+  <script src="room.js"></script>
   <script src="panel-art.js"></script>
   <script src="monitor-model.js"></script>
   <script src="monitor.js"></script>

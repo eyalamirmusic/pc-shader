@@ -304,9 +304,9 @@ fn eval_cc(cc: u32, f: u32) -> bool {
     let grp = (cc >> 1u) & 7u;
     let s_ne_o = sf != of_f;
     let c0 = select(of_f, cf, (grp & 1u) != 0u);
-    let c1 = select(zf, cf | zf, (grp & 1u) != 0u);
+    let c1 = select(zf, cf || zf, (grp & 1u) != 0u);
     let c2 = select(sf, pf, (grp & 1u) != 0u);
-    let c3 = select(s_ne_o, zf | s_ne_o, (grp & 1u) != 0u);
+    let c3 = select(s_ne_o, zf || s_ne_o, (grp & 1u) != 0u);
     let res = select(select(c0, c1, (grp & 2u) != 0u), select(c2, c3, (grp & 2u) != 0u), (grp & 4u) != 0u);
     return select(res, !res, (cc & 1u) != 0u);
 }
@@ -322,7 +322,7 @@ fn alu_flags(aop: u32, a: u32, b: u32, res: u32, cf_in: u32, mask: u32, sign: u3
     let sub_cf = (a < b) | ((aop == 3u) & (a == b) & (cf_in != 0u));
     let sh_cf = select(((a >> (sc - 1u)) & 1u) != 0u, ((a >> (wid - sc)) & 1u) != 0u, aop == 10u);
     let new_cf = select(select(false, select(sub_cf, add_cf, is_add), is_arith), sh_cf, is_sh);
-    let sh_of = select((sc == 1u) & ((a & sign) != 0u), ((res & sign) != 0u) != sh_cf, aop == 10u);
+    let sh_of = select((sc == 1u) && ((a & sign) != 0u), ((res & sign) != 0u) != sh_cf, aop == 10u);
     let new_of = select(select(false, select((((a ^ b) & (a ^ res)) & sign) != 0u, (((a ^ res) & (b ^ res)) & sign) != 0u, is_add), is_arith), sh_of, is_sh);
     let new_af = is_arith & (((a ^ b ^ res) & 0x10u) != 0u);
     let cf_bit = select(select(0u, F_CF, new_cf), old_f & F_CF, fm == 2u);
@@ -518,7 +518,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
     var tot_insts: u32 = 0u;
     var block: u32 = 0u;
     var blk_cyc: u32 = 0u;
-    var blk_cyc_start: u32 = 0u;
+    var excluded_cycles: u32 = 0u;
     var tgt_cyc: u32 = 0u;
 
     if ((st.halted != 0u) | (st.inhibit_irq != 0u) | ((flags & F_TF) != 0u) | bitbang | has_io_q | irq_ready) {
@@ -540,7 +540,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
             block = full_blk;
             tgt_cyc = block * st.fs_cps;
         }
-        blk_cyc_start = blk_cyc;
+        excluded_cycles = blk_cyc;
 
         let sp0_pg = ((ss_base + ((r4 - 2u) & 0xFFFFu)) & 0xFFFFFu) >> 12u;
         let sp0_prev = sp0_pg - select(0u, 1u, sp0_pg > 0u);
@@ -620,7 +620,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
             let poff = p & 0xFFFu;
             let cached = ((spg == safe_wr_pg0) & (poff >= safe_wr_min0))
                        | ((spg == safe_wr_pg1) & (poff >= safe_wr_min1));
-            let pg_ok = select(cached, valid & (sv == s2), TRANSLATED)
+            let pg_ok = select(cached, valid && (sv == s2), TRANSLATED)
                       | ((spg == safe_stk_pg) & (poff >= safe_stk_min));
             let aop0 = ux & 15u;
             let video = (p - 0xA0000u) < 0x20000u;
@@ -1020,8 +1020,10 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                     w_pit.polls_3da = w_pit.polls_3da + 1u;
                                     if (w_pit.polls_3da >= 16u) {
                                         let need_s = select(750u - beam, 800u - beam, in_vs);
-                                        let jump_c = need_s * cps_s;
-                                        blk_cyc = min(tgt_cyc, blk_cyc + jump_c);
+                                        // Advance the PIT without charging idle retrace waits to Auto.
+                                        let jump_c = min(tgt_cyc - blk_cyc, need_s * cps_s);
+                                        excluded_cycles += jump_c;
+                                        blk_cyc += jump_c;
                                         w_pit.polls_3da = 0u;
                                     }
                                 } else if ((f8 == 0u) & (port == 0x3CFu)) {
@@ -1138,7 +1140,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                 r6 = select(r6, res, !is8 && f4 == 6u); r7 = select(r7, res, !is8 && f4 == 7u);
                                 if (((ux >> 24u) & 3u) != 0u) {
                                     let cf_b = select((v >> (cnt - 1u)) & 1u, (v >> (wid - cnt)) & 1u, rop == 1u);
-                                    let of_b = select((rop == 2u) & (cnt == 1u) & ((v & ss) != 0u), (((res >> (wid - 1u)) ^ cf_b) & 1u) != 0u, rop == 1u);
+                                    let of_b = select((rop == 2u) && (cnt == 1u) && ((v & ss) != 0u), (((res >> (wid - 1u)) ^ cf_b) & 1u) != 0u, rop == 1u);
                                     flags = (flags & ~(F_SF|F_ZF|F_PF|F_CF|F_OF|F_AF))
                                           | select(0u, F_SF, (res & ss) != 0u) | select(0u, F_ZF, res == 0u)
                                           | select(0u, F_PF, (countOneBits(res & 0xFFu) & 1u) == 0u)
@@ -1430,7 +1432,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                     let res = select(((v >> cnt) | sfill) & ms, (v << cnt) & ms, f4 == 4u);
                                     if (is8) { m_w8(p, res); } else { m_w16(p, res); }
                                     let cf_b = select((v >> (cnt - 1u)) & 1u, (v >> (wid - cnt)) & 1u, f4 == 4u);
-                                    let of_b = select((f4 == 5u) & (cnt == 1u) & ((v & ss) != 0u), (((res >> (wid - 1u)) ^ cf_b) & 1u) != 0u, f4 == 4u);
+                                    let of_b = select((f4 == 5u) && (cnt == 1u) && ((v & ss) != 0u), (((res >> (wid - 1u)) ^ cf_b) & 1u) != 0u, f4 == 4u);
                                     flags = (flags & ~(F_SF|F_ZF|F_PF|F_CF|F_OF|F_AF))
                                           | select(0u, F_SF, (res & ss) != 0u) | select(0u, F_ZF, res == 0u)
                                           | select(0u, F_PF, (countOneBits(res & 0xFFu) & 1u) == 0u)
@@ -1966,7 +1968,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
         let oi = st.inst_count_lo; st.inst_count_lo = oi + tot_insts;
         if (st.inst_count_lo < oi) { st.inst_count_hi = st.inst_count_hi + 1u; }
     }
-    let tot_cyc = blk_cyc - blk_cyc_start;
+    let tot_cyc = blk_cyc - excluded_cycles;
     if (tot_cyc > 0u) {
         let oc = st.cycles_lo; st.cycles_lo = oc + tot_cyc;
         if (st.cycles_lo < oc) { st.cycles_hi = st.cycles_hi + 1u; }

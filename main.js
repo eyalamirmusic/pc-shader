@@ -18,6 +18,7 @@ const INDIRECT_BUF_SIZE = 48;              // 4 x vec3<u32> indirect dispatch ar
 const AUTO_START = 80;
 const JIT_SLOTS        = 30;               // Indirect dispatch slots per compute pass
 const AUDIO_BUF_FLOATS = 4096;
+const AUDIO_LEAD = 2400; // 50 ms including packets still on the GPU
 const INPUT_U32_COUNT  = 64;
 
 // Physical key IDs index XT_KEYS in pc_cpu.wgsl. 0..255 are raw test bytes.
@@ -151,6 +152,8 @@ async function main() {
     }
   }
 
+  // Backend compilation can fail after WGSL validation succeeds.
+  device.pushErrorScope('validation');
   const compilePipeline = device.createComputePipeline({
     label: 'uop-compile-pipeline',
     layout: 'auto',
@@ -184,6 +187,13 @@ async function main() {
     fragment: { module: renderModule, entryPoint: 'fs_main', targets: [{ format: swapFormat }] },
     primitive: { topology: 'triangle-list' },
   });
+  const pipelineError = await device.popErrorScope();
+  if (pipelineError) {
+    console.error(pipelineError.message);
+    const errors = pipelineError.message.match(/^.*\berror:.*$/gm);
+    showError('WebGPU pipeline error:\n' + (errors?.join('\n') || pipelineError.message));
+    return;
+  }
 
   // Allocate GPU buffers
   const stateBuf = device.createBuffer({
@@ -476,7 +486,7 @@ async function main() {
   const heldKeys = new Set();
   window.addEventListener('keydown', (e) => {
     if (e.target !== document.body && e.target !== canvas) return;
-    if (e.code === 'Tab' && document.pointerLockElement !== canvas) return;
+    if (e.code === 'Tab' && !tube && document.pointerLockElement !== canvas) return;
     if (keyIds.has(e.code)) {
       e.preventDefault();
       heldKeys.add(e.code);
@@ -567,12 +577,14 @@ async function main() {
     bootDrive = Number(e.target.value);
   });
 
-  document.getElementById('btn-reset').addEventListener('click', () => {
+  document.getElementById('btn-reset').addEventListener('click', async () => {
+    await ensureAudio().catch(() => {});
     resetPending = 1;
     kbdQueue.length = 0;
   });
 
-  document.getElementById('btn-cad')?.addEventListener('click', () => {
+  document.getElementById('btn-cad')?.addEventListener('click', async () => {
+    await ensureAudio().catch(() => {});
     kbdQueue.push(1024);
   });
 
@@ -712,7 +724,7 @@ async function main() {
     if (autoLoop) audioDrop = resetSpeed = serviceMs = completions = 0;
   }
 
-  let autoSlots = JIT_SLOTS, audioPacket = 800;
+  let autoSlots = JIT_SLOTS, audioPacket = 800, packetOffset = 0;
   function encodeJitComputePass(enc) {
     const pass = enc.beginComputePass();
     pass.setPipeline(coldInitPipeline);
@@ -769,6 +781,7 @@ async function main() {
   }
 
   function stepGpuFrame(totalSamples, onDone = null) {
+    packetOffset = ((resetPending ? 0 : packetOffset) + totalSamples) % 800;
     // Batch GPU JIT compute + VGA render + audio staging copy into a single submission
     // whenever the frame fits within one safe Metal cycle budget (<= 1M cycles).
     const totalCycles = totalSamples * Math.max(1, cyclesPerSample);
@@ -978,8 +991,7 @@ async function main() {
         cycles: u[16], insts: u[18],
       };
     },
-    async readTextScreen(rows = 25, cols = 80) {
-      const sz = rows * cols * 4;
+    async readVram(sz = VGA_VRAM_SIZE) {
       const stg = device.createBuffer({ size: sz, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
       const enc = device.createCommandEncoder();
       enc.copyBufferToBuffer(vgaVramBuf, 0, stg, 0, sz);
@@ -988,6 +1000,10 @@ async function main() {
       const u = new Uint32Array(stg.getMappedRange()).slice();
       stg.unmap();
       stg.destroy();
+      return u;
+    },
+    async readTextScreen(rows = 25, cols = 80) {
+      const u = await this.readVram(rows * cols * 4);
       const lines = [];
       for (let r = 0; r < rows; r++) {
         let s = '';
@@ -1050,7 +1066,7 @@ async function main() {
   const MAX_IN_FLIGHT = 3;
   let lastTime = performance.now();
   let accumMs = FRAME_MS;
-  let reserveMs = 0;
+  let reserveMs = 0, frameCost = 0, lightMs = 0;
   let inFlight = 0;
   let fpsFrames = 0;
   let fpsLastUpdate = performance.now();
@@ -1059,7 +1075,9 @@ async function main() {
     inFlight--;
     fpsFrames++;
     const now = performance.now();
-    serviceMs += (now - Math.max(submitted, lastCompletion)) * (800 / samples);
+    const cost = (now - Math.max(submitted, lastCompletion)) * (800 / samples);
+    serviceMs += cost;
+    frameCost += (Math.min(cost, 2 * FRAME_MS) - frameCost) / 8;
     queuedMs = now - submitted;
     completions++;
     lastCompletion = now;
@@ -1070,12 +1088,14 @@ async function main() {
     // Count submitted samples, including packets still in flight. Playback
     // stops consuming during an underrun, so no clock debt can accumulate.
     accumMs = playing
-      ? (audioPlayed + 11200 - audioSubmitted) / 48 + reserveMs
+      ? (audioPlayed + AUDIO_LEAD - audioSubmitted) / 48 + reserveMs
       : Math.min(FRAME_MS * 8, accumMs + dt);
     let submitted = 0;
-    const samples = playing ? audioPacket : 800;
-    const ms = samples / 48;
-    while (accumMs >= ms * 0.85 && submitted < 2) {
+    while (submitted < 2) {
+      // Finish the partial frame when switching back from 640-sample packets.
+      const samples = playing && audioPacket !== 800 ? audioPacket : 800 - packetOffset;
+      const ms = samples / 48;
+      if (accumMs < ms * 0.85) break;
       if (inFlight >= (playing ? 2 : MAX_IN_FLIGHT)) {
         if (!playing) accumMs = Math.min(accumMs, FRAME_MS);
         break;
@@ -1098,14 +1118,18 @@ async function main() {
     const dt = Math.min(100, Math.max(0, now - lastTime));
     lastTime = now;
     if (autoLoop) {
-      // Some drivers stall delivery when an asynchronous pipeline finishes.
-      // Build PCM ahead from the start of profiling and drain at fixed pitch.
-      const targetReserve = playing && translator.busy ? 90 : 0;
-      const extra = Math.max(-0.05 * dt, Math.min(0.12 * dt, targetReserve - reserveMs));
-      reserveMs += extra;
+      // Only build a jitter reserve when GPU work takes most of a frame.
+      const pressure = Math.max(0, Math.min(1, (frameCost - 11) / 3));
+      const target = playing ? pressure * (translator.busy ? 260 : 70) : 0;
+      // A brief pause between expensive packets is not sustained headroom.
+      lightMs = frameCost < 10 ? lightMs + dt : 0;
+      const drain = lightMs > 600 ? 0.18 : 0.025;
+      reserveMs += Math.max(-drain * dt, Math.min(0.25 * dt, target - reserveMs));
       pump(playing, dt);
 
       const t = performance.now();
+      // Firefox can hold completed readbacks for 100 ms until the next submit.
+      if (!presented && inFlight && t - lastCompletion > FRAME_MS / 2) device.queue.submit([]);
       if (t - fpsLastUpdate >= 500) {
         const fps = Math.round((fpsFrames * 1000) / (t - fpsLastUpdate));
         const mhz = (cyclesPerSample * 0.048).toFixed(1);

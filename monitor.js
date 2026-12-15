@@ -64,12 +64,11 @@ fn mottling(p: vec2f) -> f32 {
   let p = s.local;
   let n = normalize(s.normal);
   let eye = normalize(vec3f(0,0,3400)-s.world);
-  let light = vec3f(-864,-206,-40) - s.world;
+  let light = vec3f(-739,-185,-148) - s.world;
   let key = normalize(light);
-  let rim = normalize(vec3f(0.93,-0.58,-0.26));
-  let fill = normalize(vec3f(-0.32,-0.8,0.66));
-  let warm = vec3f(1,.57,.25) * min(1.12, 405000.0/dot(light,light));
-  let blue = vec3f(.21,.42,.8);
+  let rim = normalize(vec3f(.93,-.43,-.42));
+  let warm = vec3f(1,.51,.17) * (305000. / (120000.+dot(light,light)));
+  let blue = vec3f(.16,.52,1.) * smoothstep(-300.,520.,p.x) * (1.-.00093*p.y);
   let kind = s.material;
   let muted = kind == 5u && camera.muted != 0.;
   let print = p.xy + vec2f(0,select(0.,80.,muted));
@@ -105,13 +104,13 @@ fn mottling(p: vec2f) -> f32 {
   let grime = .105*smoothstep(.4,.82,stains) + .17*spots + .15*jointDust*stains;
   paint *= 1. - vec3f(.71,.95,1.26)*grime;
   paint += vec3f(.12,.11,.096)*scuff;
-  let shade = (.45 - p.y*.00023 - p.x*.000073) * (.45+.55*max(0.,n.z));
-  let sky = vec3f(.84,.87,1.) * (shade + .12*max(0.,dot(n,fill)));
-  let lamp = warm * (.19 + .55*max(0.,dot(n,key)));
-  let window = blue * (max(0.,dot(n,rim))*.52 + .115*max(0.,p.x/500.)*(1.-p.y*.0016));
+  let sky = vec3f(.31,.29,.31) * (.48+.52*max(0.,n.z)-.19*n.y);
+  let lamp = warm * (.29 + .8*max(0.,dot(n,key)));
+  let window = blue * (.18 + .79*max(0.,dot(n,rim)));
   let shine = reflect(-eye,n);
   let glint = pow(max(0.,dot(shine,key)),22.)*warm + pow(max(0.,dot(shine,rim)),28.)*blue;
-  let bounce = vec3f(.12,.046,.014)*max(0.,n.y);
+  let bounce = vec3f(.24,.103,.034) * smoothstep(185.,495.,p.y) *
+               (1.-smoothstep(-490.,414.,p.x)) * (.65+max(0.,n.y));
   var rgb = paint * (sky + lamp + window + bounce) + .36*glint;
   let joint = 1.0 - .52*exp(-abs(p.y-326.0)*.63);
   let groove = 1. - .29*smoothstep(0.,.85,-p.z/500.);
@@ -319,8 +318,21 @@ function createMonitor(device, format, playSound, recording) {
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   if (location.protocol !== 'file:') {
     const video = element('reflection');
+    const upload = source => device.queue.copyExternalImageToTexture({source},{texture:wall},[wall.width,wall.height]);
+    let frame;
     function updateRoom() {
-      device.queue.copyExternalImageToTexture({source:video},{texture:wall},[wall.width,wall.height]);
+      if (!frame) {
+        try { upload(video); }
+        catch (error) {
+          if (!(error instanceof TypeError)) throw error;
+          // Firefox accepts a canvas as the upload source on versions without video support.
+          frame = new OffscreenCanvas(wall.width,wall.height).getContext('2d',{alpha:false});
+        }
+      }
+      if (frame) {
+        frame.drawImage(video,0,0);
+        upload(frame.canvas);
+      }
       video.requestVideoFrameCallback(updateRoom);
     }
     function playback() {
@@ -466,8 +478,7 @@ function createMonitor(device, format, playSound, recording) {
 
   let cycling = false;
   const sound = recording && coilSound(device,module,recording).catch(console.warn);
-  element('btn-degauss').onclick = event => {
-    if (event.detail) screen.focus({preventScroll:true});
+  element('btn-degauss').onclick = () => {
     if (cycling) return;
     cycling = true;
     const start = performance.now();
@@ -496,7 +507,12 @@ function createMonitor(device, format, playSound, recording) {
   }
   for (const name of ['pointerup','pointercancel','blur']) window.addEventListener(name,release);
   new MutationObserver(queue).observe(element('btn-audio'),{attributeFilter:['class']});
-  new ResizeObserver(queue).observe(machine);
+  // CSS scales the live picture during a drag. Rebuild the GPU targets once it settles.
+  let resizeTimer;
+  new ResizeObserver(() => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(queue, 150);
+  }).observe(machine);
   document.addEventListener('fullscreenchange',queue);
   document.body.classList.add('modeled');
   draw();

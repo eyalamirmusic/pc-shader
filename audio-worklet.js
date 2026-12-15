@@ -11,7 +11,8 @@ class GpuSpeakerProcessor extends AudioWorkletProcessor {
     this.muted = false;
     this.lastSample = 0;
     this.primed = false;
-    this.preRoll = 9600; // 200 ms of GPU PCM
+    this.preRoll = 1280; // Two 640-sample packets
+    this.peak = 0;
     this.reported = 0;
     this.underruns = 0;
     this.low = false;
@@ -39,10 +40,13 @@ class GpuSpeakerProcessor extends AudioWorkletProcessor {
     if (!out) return true;
     const gain = this.muted ? 0 : this.gain;
     const available = this.writePos - this.readPos;
-    if (this.primed && !this.low && available < 5600) {
+    // Warn earlier when a long GPU stall eats into a larger reserve.
+    this.peak = Math.max(available, this.peak - out.length * this.step / 4);
+    const lowWater = Math.max(640, Math.min(5600, this.peak - 3200));
+    if (this.primed && !this.low && available < lowWater) {
       this.low = true;
       this.port.postMessage({type: 'low'});
-    } else if (this.low && available >= this.preRoll - 1600) {
+    } else if (this.low && available >= lowWater + 640) {
       this.low = false;
       this.port.postMessage({type: 'ready'});
     }
@@ -63,7 +67,7 @@ class GpuSpeakerProcessor extends AudioWorkletProcessor {
       }
       out[i] = this.lastSample * gain;
     }
-    if (this.readPos - this.reported >= 800) {
+    if (this.readPos - this.reported >= 256) {
       this.reported = this.readPos;
       this.port.postMessage({type: 'played', samples: this.readPos});
     }

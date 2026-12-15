@@ -80,9 +80,9 @@ function monitorModel() {
 
   const github = [-162,375,196,60];
   const controls = [
-    ['btn-audio',speaker,-12,73,'SOUND'], ['open',drives,84,73,'DRIVES'],
-    ['full',full,180,73,'FULL'], ['btn-degauss',degauss,276,73,'DEGAUSS'],
-    ['btn-reset',reset,398,71,'RESET']
+    ['btn-audio',speaker,-12,73], ['open',drives,84,73],
+    ['full',full,180,73], ['btn-degauss',degauss,276,73],
+    ['btn-reset',reset,398,71]
   ];
   for (const [,mat,x,w] of controls) {
     block(trim,x,373,1,w+8,47,2,6,1);
@@ -133,7 +133,7 @@ function panelPrint(model, hint, repo) {
     'btn-degauss':'M-9 -9V1a9 9 0 0 0 18 0V-9H4V1a4 4 0 0 1-8 0V-9ZM-9 -5h5m8 0h5M-12 11 12 -11',
     'btn-reset':'M8 -5a9 9 0 1 1-15-2l4-2m-7 0h7v7'
   };
-  for (const [id,,x,w,name] of model.controls) {
+  for (const [id,,x,w] of model.controls) {
     c.save();
     c.translate(x,373);
     c.save();
@@ -146,7 +146,6 @@ function panelPrint(model, hint, repo) {
     c.fill();
     c.restore();
     c.clearRect(-w/2-1,-21,w+2,42);
-    label(name,0,35,13,1);
     c.stroke(new Path2D(symbols[id]));
     if (id === 'btn-audio') {
       const cone = new Path2D('M-11 -4h4l6-5v18l-6-5h-4z');
