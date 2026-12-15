@@ -129,7 +129,7 @@ async function saveShot(cdp, name) {
   console.log(`  [Screenshot] saved ${out}`);
 }
 
-// Track the power LED and DOS text independently in the composited browser frame.
+// Track the power LED, DOS text and reflected lamp in the composited browser frame.
 async function checkFixedMonitor(cdp) {
   const {x,y,width,height} = await cdp.eval("document.getElementById('machine').getBoundingClientRect().toJSON()");
   async function landmarks() {
@@ -142,14 +142,16 @@ async function checkFixedMonitor(cdp) {
       const ctx = new OffscreenCanvas(400,400).getContext('2d');
       ctx.drawImage(image,0,0,400,400);
       const rgba = ctx.getImageData(0,0,400,400).data;
-      let led = 0, green = 0, text = 0, white = 0;
+      let led = 0, green = 0, text = 0, white = 0, lamp = 0;
       for (let i=0; i<rgba.length; i+=4) {
         const x = (i/4)%400, y = Math.floor(i/1600);
         const r = rgba[i], g = rgba[i+1], b = rgba[i+2];
         if (y<70 && g>190 && g-r>48 && g-b>60) { led+=y; green++; }
         if (y>80 && y<290 && r>110 && g>130 && b>155) { text+=x; white++; }
+        if (x>70 && x<130 && y>155 && y<210 && r>28 && r<80 && r-b>14) lamp++;
       }
       if (!green || white<100) throw Error('Missing case LED or DOS text');
+      if (lamp<100) throw Error('Missing room reflection on the CRT');
       return {led:led/green,text:text/white};
     })()`);
   }
@@ -419,6 +421,7 @@ async function measureWolf(cdp) {
 async function benchmarkLoops(cdp, dir, source) {
   const [label, expected] = {
     ems: ['EMS page switches and unmapping', {bx: 0xaaaa, si: 16}],
+    latch: ['Planar VGA latch copies', {bx: 0xaaaa}],
     loops: ['Shared stack, RAM copies and code invalidation', {bx: 0x3412, cx: 0x3412, dx: 0}],
     pairs: ['Paired block invalidation', {bx: 0xfff9, si: 7, ax: 0x700, cx: 0, dx: 16 + 7 * 8}],
     tight: ['Tight loop across packets', {ax: 2, bp: 2, cx: 0, dx: 17, bx: 34, di: 2, si: 103}],
@@ -458,7 +461,7 @@ async function benchmarkLoops(cdp, dir, source) {
     compiled ||= translated;
     if (state.halted && state.cs === 0 && state.ip >= 0x7c00 && state.ip < 0x7e00) {
       const correct = Object.entries(expected).every(([reg, value]) => state[reg] === value);
-      if ((source !== 'ems' && !compiled) || !correct) {
+      if (!correct || (!compiled && source !== 'ems' && source !== 'latch')) {
         throw Error('Loop verification failed ' + JSON.stringify({state, compiled}));
       }
       console.log('  [PASS]', label, 'in', Date.now() - start, 'ms');
@@ -533,7 +536,7 @@ async function run() {
       if (!ready) throw new Error('3D monitor did not initialize');
       assert(await cdp.eval("!document.querySelector('nav, .turn, #brightness, #rng-vol')"), 'Fixed monitor has no switch or knobs');
     }
-    const loop = ['tight', 'pairs', 'loops', 'ems'].find(name => process.argv.includes('--' + name));
+    const loop = ['tight', 'pairs', 'loops', 'ems', 'latch'].find(name => process.argv.includes('--' + name));
     if (loop) return await benchmarkLoops(cdp, userDataDir, loop);
     if (process.argv.includes('--startup')) return await benchmarkStartup(cdp);
 

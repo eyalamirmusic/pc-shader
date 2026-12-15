@@ -3943,16 +3943,16 @@ const articles = [
   },
   {
     "title": "The code count",
-    "lead": "Of the 10,469 lines in the emulator core, nearly nine in ten are GPU shader code.",
+    "lead": "Of the 10,472 lines in the emulator core, nearly nine in ten are GPU shader code.",
     "p1": "Press a key. JavaScript tells the GPU which key you hit. A shader converts it to a PC scan code and signals a keyboard interrupt. The GPU then runs the x86 routine that answers it.",
     "p2": "The browser queues the work and plays the sound. The GPU keeps the PC’s registers, RAM and disk images between jobs.",
     "img": "code",
     "caption": "Six files of WGSL, WebGPU’s shader language, and three files of JavaScript.",
-    "aside": "The BIOS adds 2,962 lines of x86 assembly. The emulated 8086 runs this firmware on the GPU. That brings the total to 13,431 lines.",
+    "aside": "The BIOS adds 2,962 lines of x86 assembly. The emulated 8086 runs this firmware on the GPU. That brings the total to 13,434 lines.",
     "head": "Where the lines went",
     "r1": "The biggest file, pc_cpu.wgsl, handles x86 instructions, interrupts and devices. It contains more than three times as many lines as the host JavaScript combined.",
     "label": "GPU SOURCE LINES BY JOB",
-    "listing": "GPU   9,257 lines of WGSL   88.4%\nCPU    1,212 lines of JS     11.6%\n10,469 lines in all",
+    "listing": "GPU   9,260 lines of WGSL   88.4%\nCPU    1,212 lines of JS     11.6%\n10,472 lines in all",
     "r2": "On the host CPU, main.js accounts for 997 of the 1,212 JavaScript lines. It collects input, loads disk images and queues work for the GPU.",
     "sub": "The other 215 lines",
     "side": "It takes 145 lines in translator.js to manage shader compilation and another 70 in the audio worklet to play the samples the GPU produces.",
@@ -3969,7 +3969,7 @@ const articles = [
       ],
       [
         "Bundle interpreter",
-        1833
+        1836
       ],
       [
         "VGA and speaker",
@@ -4284,9 +4284,9 @@ function leftPage(c,k){
  if(a.img==='code'){
   rect(c,x,y,w,249,ink);
   text(c,'CORE SOURCE LINES',x+18,y+41,'bold 28px Arial',cream,w-36);
-  const span=w-36, gpu=span*9257/10469;
+  const span=w-36, gpu=span*9260/10472;
   rect(c,x+18,y+61,gpu,47,gold);rect(c,x+18+gpu,y+61,span-gpu,47,'#f2623f');
-  for(const [i,name,n,pct,col] of [[0,'GPU','9,257','88.4%',gold],[1,'CPU','1,212','11.6%','#ff8e6b']]){
+  for(const [i,name,n,pct,col] of [[0,'GPU','9,260','88.4%',gold],[1,'CPU','1,212','11.6%','#ff8e6b']]){
    const base=y+165+i*55;
    text(c,name,x+17,base,'bold 34px Arial',col,81);
    text(c,n,x+232,base,'bold 35px '+type,cream,122,'right');

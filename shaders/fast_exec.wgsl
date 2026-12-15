@@ -1690,8 +1690,8 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                 if (bad_ld) {
                     let li = (uz >> 4u) & 15u;
                     if (is8 & ((ux & 0xC0000u) == 0u) & ((uz & 0x80000000u) == 0u) & (((ux >> 4u) & 15u) == 8u) & (((ux >> 24u) & 3u) == 0u)
-                        & (((uw >> 3u) & 15u) == 8u) & (li < 8u) & (p >= 0xA0000u) & (p < 0xB0000u) & ((w_pit.vga_mode == 1u) | ((w_pit.vga_mode == 2u)
-                        & ((st.vga_gc[5] & 0x08u) == 0u)))) {
+                        & (((uw >> 3u) & 15u) == 8u) & (li < 8u) & (p >= 0xA0000u) & (p < 0xB0000u) & ((w_pit.vga_mode == 1u)
+                        | (((w_pit.vga_mode == 2u) | (w_pit.vga_mode == 3u)) & ((st.vga_gc[5] & 0x08u) == 0u)))) {
                         let voff = p - 0xA0000u;
                         var lv: u32;
                         if (w_pit.vga_mode == 1u) {
@@ -1720,7 +1720,7 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                         // Newly cached safe write page — fall through to hot Stage 1..4!
                     } else if ((p + select(2u, 1u, is8) <= 0x600u) & (is8 | (((p & 3u) != 3u) & (ea < 0xFFFFu)))) {
                         // Direct IVT/BDA write (< 0x600) — never contains compiled uOps!
-                    } else if ((((p >= 0xA0000u) & (p < 0xB0000u) & ((w_pit.vga_mode == 1u) | (w_pit.vga_mode == 2u)) & (is8 | ((ea < 0xFFFFu) & (p <= 0xAFFFEu))))
+                    } else if ((((p >= 0xA0000u) & (p < 0xB0000u) & ((w_pit.vga_mode == 1u) | (w_pit.vga_mode == 2u) | (w_pit.vga_mode == 3u)) & (is8 | ((ea < 0xFFFFu) & (p <= 0xAFFFEu))))
                              | ((p >= 0xB8000u) & (p < 0xC0000u) & (w_pit.vga_mode == 4u) & (is8 | ((ea < 0xFFFFu) & ((p & 1u) == 0u)))))
                             & ((ux & 0xA0000u) == 0u) & (((ux >> 24u) & 3u) == 0u)) {
                         // Execute VGA store (+ optional fused ALU1 imm->r9 / ALU2 / JMP) right here so hot Stage 3 has ZERO VGA branches!
@@ -1761,9 +1761,13 @@ fn fast_main(@builtin(local_invocation_index) lane: u32) {
                                 if (is8) { vga13_w8(voff, sv2); } else { vga13_w16(voff, sv2); }
                             } else {
                                 let mm = w_pit.vga_mm32;
-                                vga_vram[voff] = (vga_vram[voff] & ~mm) | (((sv2 & 0xFFu) * 0x01010101u) & mm);
+                                // Write mode 1 copies the last planar read, ignoring the CPU byte.
+                                let latched = w_pit.vga_mode == 3u;
+                                let lo = select((sv2 & 0xFFu) * 0x01010101u, st.vga_latch, latched);
+                                vga_vram[voff] = (vga_vram[voff] & ~mm) | (lo & mm);
                                 if (!is8) {
-                                    vga_vram[voff + 1u] = (vga_vram[voff + 1u] & ~mm) | ((((sv2 >> 8u) & 0xFFu) * 0x01010101u) & mm);
+                                    let hi = select(((sv2 >> 8u) & 0xFFu) * 0x01010101u, st.vga_latch, latched);
+                                    vga_vram[voff + 1u] = (vga_vram[voff + 1u] & ~mm) | (hi & mm);
                                 }
                             }
                         }
