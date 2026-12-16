@@ -178,15 +178,38 @@ async function checkDegauss(cdp, assert) {
   const clip = {x:x+width*.2,y:y+height*.2,width:width*.6,height:height*.6,scale:1};
   const shot = async () => (await cdp.send('Page.captureScreenshot',{format:'png',clip})).data;
   const button = await rect('btn-degauss');
+  const bezel = async () => (await cdp.send('Page.captureScreenshot',{format:'png',clip:{
+    x:button.x, y:button.y, width:button.width, height:button.height, scale:1
+  }})).data;
+  const raised = await bezel();
   const before = await shot();
   await cdp.eval(`(() => {
     const proto = AudioBufferSourceNode.prototype, start = proto.start;
+    window.switchClicks = [];
     proto.start = function(...args) {
-      proto.start = start;
-      window.degaussClip = this.buffer;
+      if (this.buffer.duration < .5) {
+        window.switchClicks.push(this.buffer);
+      } else {
+        proto.start = start;
+        window.degaussClip = this.buffer;
+      }
       return start.apply(this, args);
     };
+    const button = document.getElementById('btn-degauss');
+    for (const type of ['pointerdown','pointerup']) {
+      button.dispatchEvent(new PointerEvent(type,{bubbles:true,isPrimary:true}));
+    }
+    return new Promise(resolve => requestAnimationFrame(() => resolve(true)));
   })()`);
+  const pressed = await bezel();
+  await sleep(160);
+  assert(pressed !== raised && await bezel() === raised, 'A same-frame tap visibly depresses and releases the button');
+  const clicks = await cdp.eval(`(() => {
+    const clips = window.switchClicks;
+    return clips.length === 2 && clips[0] !== clips[1] &&
+      clips.every(c => c.getChannelData(0).some(v => Math.abs(v) > .05));
+  })()`);
+  assert(clicks, 'Bezel press and release play distinct recordings');
   for (const type of ['mousePressed','mouseReleased']) {
     await cdp.send('Input.dispatchMouseEvent', {
       type, x:button.x+button.width/2, y:button.y+button.height/2, button:'left', clickCount:1
@@ -197,6 +220,7 @@ async function checkDegauss(cdp, assert) {
   const sound = await cdp.eval(`(() => {
     const clip = window.degaussClip;
     delete window.degaussClip;
+    delete window.switchClicks;
     if (!clip) return false;
     const pcm = clip.getChannelData(0);
     const peak = (a,b) => pcm.subarray(a*clip.sampleRate,b*clip.sampleRate)

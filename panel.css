@@ -125,12 +125,12 @@ html:has([data-design=monitor]) {overflow:hidden}
 [data-design=monitor] :is(.brand,.model,.power,.tools span,.adjust .icon,.tools .icon) {display:none}
 .modeled[data-design=monitor] #cabinet {position:absolute;display:block;left:-4%;top:4cqw;width:108%;height:98cqw;z-index:0}
 [data-design=monitor] :is(.tools,.adjust) {display:contents}
-[data-design=monitor] :is(.well,.tools button,#btn-audio,#github) {
+[data-design=monitor] :is(.well,.tools > *,#btn-audio) {
   position:absolute;top:var(--y);left:var(--x);width:var(--w);height:var(--h)
 }
 [data-design=monitor]:not(.modeled) .well {inset:12% 8% auto;border-radius:6%;overflow:hidden}
-[data-design=monitor]:not(.modeled) :is(.tools,.adjust,.hint,#github) {display:none}
-[data-design=monitor] :is(.tools button,#btn-audio) {z-index:2}
+[data-design=monitor]:not(.modeled) :is(.tools,.adjust,.hint) {display:none}
+[data-design=monitor] :is(.tools > *,#btn-audio) {z-index:2}
 [data-design=monitor] .well:not(:fullscreen) {z-index:1;background:transparent}
 [data-design=monitor] .glass,[data-design=monitor] #screen {height:100%;image-rendering:auto}
 [data-design=monitor] .well:fullscreen .glass {height:auto;aspect-ratio:4/3}
@@ -141,10 +141,10 @@ html:has([data-design=monitor]) {overflow:hidden}
   max-height:85%;overflow:auto
 }
 [data-design=monitor] #drives.open {display:block}
-[data-design=monitor] .hint,#github span {position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+[data-design=monitor] .hint {position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
 
 @media (max-aspect-ratio: 1/1) {
-  [data-design=monitor] :is(.tools button,#btn-audio) {height:9cqw;margin-top:-1.2cqw}
+  [data-design=monitor] :is(.tools > *,#btn-audio) {height:9cqw;margin-top:-1.2cqw}
 }
 
 /* Studio */

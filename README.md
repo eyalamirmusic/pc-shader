@@ -2,7 +2,9 @@
 
 An IBM PC emulator that runs entirely in WebGPU shaders. The GPU executes x86 instructions, draws VGA pixels, reads disks and synthesizes the PC speaker. It also [compiles hot loops into WGSL](shaders/translate.wgsl).
 
-![Wolfenstein 3D running on PC Shader’s curved CRT](docs/screenshot.png)
+**[Play in your browser](https://schani.github.io/pc-shader/monitor.html)** · **[Read PC-Shader Magazine](https://schani.github.io/pc-shader/magazine/)**
+
+[![Wolfenstein 3D running on PC Shader’s curved CRT](docs/screenshot.png)](https://schani.github.io/pc-shader/monitor.html)
 
 ## Run it
 

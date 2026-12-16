@@ -61,6 +61,8 @@ In Monitor, Full centers the tube and hides the room.
 
 [The reflection](../reflection.mp4) is a silent 15-second loop made with [Kling 3 Pro](https://fal.ai/models/fal-ai/kling-video/v3/pro/image-to-video). The video includes the Gaussian blur, so the shader samples the room once per pixel. Reduced motion freezes the reflection.
 
+[Bezel buttons](../buttons.bin) mix CC0 recordings of [keyboard switches](https://opengameart.org/content/keyboard-soundpack-1-typing-and-single-keystrokes) and a [mouse button](https://opengameart.org/content/middle-mouse-click) with a damped case resonance. Each of three press and release pairs contains two 4,096-sample clips of 32 kHz mono float32 PCM.
+
 **Degauss** uses [Sanderboah’s Compaq CRT recording](https://freesound.org/people/Sanderboah/sounds/838728/) (CC0). [degauss.bin](../degauss.bin) contains two filtered excerpts starting at 12.375 s and 15.275 s, stored as 48 kHz mono signed 16-bit little-endian PCM. The GPU restores the relay timing and deflects the raster as the field fades.
 
 1. Click the screen to capture the mouse and enable sound. Press `Esc` to release the mouse.

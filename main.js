@@ -94,23 +94,26 @@ async function main() {
   const swapFormat = navigator.gpu.getPreferredCanvasFormat();
   ctx.configure({ device, format: swapFormat, alphaMode: canvas.prepareMonitor ? 'premultiplied' : 'opaque' });
 
-  let audioCtx = null, monitorSound = null, audioMuted = false;
+  let audioCtx = null, audioMuted = false;
+  const monitorSounds = new Set();
   function audioOutput() {
     return audioCtx ??= new AudioContext({ sampleRate: 48000 });
   }
-  async function playMonitorSound(clip) {
+  async function playMonitorSound(clip, rate = 1) {
     if (audioMuted) return;
     const output = audioOutput();
     if (output.state === 'suspended') output.resume();
     const buffer = await clip;
     if (!buffer || audioMuted) return;
-    monitorSound?.stop();
-    monitorSound = output.createBufferSource();
-    monitorSound.buffer = buffer;
-    monitorSound.connect(output.destination);
-    monitorSound.start();
+    const source = output.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = rate;
+    source.connect(output.destination);
+    monitorSounds.add(source);
+    source.onended = () => monitorSounds.delete(source);
+    source.start();
   }
-  const tube = canvas.prepareMonitor?.(device, swapFormat, playMonitorSound, fetchBytes('degauss.bin'));
+  const tube = canvas.prepareMonitor?.(device, swapFormat, playMonitorSound, fetchBytes('degauss.bin'), fetchBytes('buttons.bin'));
 
   // Load WGSL shaders, BIOS ROM, and default disk images
   statusLeft.textContent = 'Compiling WGSL GPU shaders...';
@@ -467,7 +470,7 @@ async function main() {
     }
     if (!audioNode) return;
     audioMuted = !audioMuted;
-    if (audioMuted) monitorSound?.stop();
+    if (audioMuted) for (const sound of monitorSounds) sound.stop();
     audioNode.port.postMessage({ type: 'mute', value: audioMuted });
     updateSpeaker();
   });

@@ -66,13 +66,15 @@ document.body.insertAdjacentHTML('afterbegin', `
         ${dial('brightness', 'Brightness', 60)}`}
       </div>
       <div class="tools">
+        ${monitor ? `
+          <a id="github" href="https://github.com/schani/pc-shader" target="_blank" rel="noopener noreferrer" aria-label="schani/pc-shader on GitHub" title="View on GitHub"></a>
+          <a id="magazine" href="magazine/index.html" target="_blank" rel="noopener noreferrer" aria-label="PC-Shader Magazine" title="Read PC-Shader Magazine"></a>` : ''}
         <button id="open" aria-label="Drives" title="Drives" aria-expanded="false" aria-controls="drives">${icon('disk')}<span>Drives</span></button>
         <button id="btn-reset" aria-label="Reset the PC" title="Reset the PC">${icon('reset')}<span>Reset</span></button>
         <button id="full" aria-label="Full screen" title="Full screen">${icon('full')}<span>Full screen</span></button>
         ${monitor ? '<button id="btn-degauss" aria-label="Degauss" title="Degauss"></button>' : ''}
       </div>
-      ${monitor ? `${hint}
-        <a id="github" href="https://github.com/schani/pc-shader" target="_blank" rel="noopener noreferrer" aria-label="schani/pc-shader on GitHub"><span>schani/pc-shader</span></a>` : ''}
+      ${monitor ? hint : ''}
       <div id="status-left" role="status">Starting WebGPU…</div>
     </section>
   </main>
@@ -115,7 +117,7 @@ for (const input of document.querySelectorAll('.dial input')) {
 // The live PC supplies the same WebGPU device that draws the VGA raster.
 if (monitor) {
   $('screen').prepareMonitor = createMonitor;
-  for (const control of document.querySelectorAll('.tools button, #btn-audio, #github')) {
+  for (const control of document.querySelectorAll('.tools > *, #btn-audio')) {
     control.tabIndex = -1;
     control.addEventListener('click', () => {
       if (!$('drives').classList.contains('open')) $('screen').focus({preventScroll: true});

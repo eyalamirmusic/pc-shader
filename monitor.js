@@ -41,7 +41,7 @@ struct Surface {
 @vertex fn cabinet(@location(0) pos: vec3f, @location(1) normal: vec3f,
                    @location(2) ao: f32, @location(3) material: f32) -> Surface {
   var p = pos;
-  if (material == camera.pressed) { p.z -= 6.0; }
+  if (material == camera.pressed) { p.z -= ${buttonHeight - 3}.0; }
   let world = rotate(p);
   return Surface(project(world), pos, world, rotate(normalize(normal)), ao, u32(material));
 }
@@ -260,7 +260,18 @@ async function coilSound(device, module, recording) {
   }
 }
 
-function createMonitor(device, format, playSound, recording) {
+function buttonSounds(bytes) {
+  const samples = new Float32Array(bytes.buffer);
+  const clips = [];
+  for (let i = 0; i < samples.length; i += 4096) {
+    const clip = new AudioBuffer({length:4096,sampleRate:32000,numberOfChannels:1});
+    clip.copyToChannel(samples.subarray(i,i+4096),0);
+    clips.push(clip);
+  }
+  return clips;
+}
+
+function createMonitor(device, format, playSound, recording, buttons) {
   const model = monitorModel();
   const element = id => document.getElementById(id);
   const machine = element('machine');
@@ -352,7 +363,7 @@ function createMonitor(device, format, playSound, recording) {
     }).catch(console.warn);
   }
   const hint = element('mouse-hint');
-  const {canvas,printHint} = panelPrint(model,hint.textContent,element('github').textContent);
+  const {canvas,printHint} = panelPrint(model,hint.textContent);
   const destination = {texture:body.texture,premultipliedAlpha:true};
   device.queue.copyExternalImageToTexture({source:canvas},destination,[canvas.width,canvas.height]);
   new MutationObserver(()=>{
@@ -361,7 +372,7 @@ function createMonitor(device, format, playSound, recording) {
     device.queue.copyExternalImageToTexture({source:canvas,origin},{...destination,origin},[1024,64]);
     queue();
   }).observe(hint,{childList:true});
-  let color, depth, caseImage, caseGroup, pending, pressed = -1;
+  let color, depth, caseImage, caseGroup, pending, press;
   let flat = false;
 
   function queue() {
@@ -392,18 +403,15 @@ function createMonitor(device, format, playSound, recording) {
     const width = Math.max(...xs)-x+8, height = Math.max(...ys)-y+8;
     place(well,x,y,width,height);
 
-    const [gx,gy,gw,gh] = model.github;
-    const [u,v] = project(gx,gy,0);
-    place(element('github'),u-gw/2,v-gh/2,gw,gh);
     for (const [id,,x,w] of model.controls) {
-      const [u,v] = project(x,373,9);
+      const [u,v] = project(x,373,buttonHeight);
       const size = Math.max(w*c,Math.min(86,36/scale));
       place(element(id),u-size/2,v-33,size,66);
     }
     const muted = !element('btn-audio').classList.contains('active');
     const bounds = flat ? [-435,-361.25,870,652.5] : [-540,-460,1080,980];
     device.queue.writeBuffer(camera,0,new Float32Array([
-      c,s,ct,st,...bounds,pressed,Number(muted)
+      c,s,ct,st,...bounds,press?.material ?? -1,Number(muted)
     ]));
     const hit = flat ? bounds : [x,y,width,height];
     // Invert the projected faceplate for browsers without pointer lock.
@@ -453,6 +461,15 @@ function createMonitor(device, format, playSound, recording) {
     }
     // Reproject the last VGA frame immediately, even while the PC is paused.
     redraw(enc);
+    // A tap can finish before this first pressed frame reaches the screen.
+    if (press && !press.shown) {
+      const current = press;
+      current.shown = true;
+      setTimeout(() => {
+        current.ready = true;
+        if (press === current && !current.held) release();
+      }, 85);
+    }
   }
 
   function redraw(enc = device.createCommandEncoder()) {
@@ -494,16 +511,26 @@ function createMonitor(device, format, playSound, recording) {
     if (sound) playSound(sound);
   };
 
+  const clicks = buttons?.then(buttonSounds).catch(console.warn);
   machine.addEventListener('pointerdown',e=>{
-    if (e.button) return;
+    if (e.button || !e.isPrimary) return;
     const control = model.controls.find(([id])=>element(id).contains(e.target));
-    if (control) {
-      pressed = control[1];
-      queue();
-    }
+    if (!control) return;
+    const material = control[1];
+    const voice = (material % 3) * 2;
+    const rate = .97 + Math.random() * .06;
+    press = {material,voice,rate,held:true};
+    if (clicks) playSound(clicks.then(clips=>clips?.[voice]),rate);
+    queue();
   });
-  function release() {
-    if (pressed !== -1) { pressed = -1; queue(); }
+  function release(e) {
+    if (!press || e?.isPrimary === false) return;
+    press.held = false;
+    if (!press.ready) return;
+    const {voice,rate} = press;
+    press = null;
+    if (clicks) playSound(clicks.then(clips=>clips?.[voice+1]),rate);
+    queue();
   }
   for (const name of ['pointerup','pointercancel','blur']) window.addEventListener(name,release);
   new MutationObserver(queue).observe(element('btn-audio'),{attributeFilter:['class']});
