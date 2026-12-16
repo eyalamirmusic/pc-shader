@@ -6339,7 +6339,7 @@ function leaf(i){
   let t=j*2;edgeIdx.push(t,t+1,t+2,t+2,t+1,t+3);
  }
  edgeGeo.setIndex(edgeIdx);edgeGeo.setAttribute('position',new T.Float32BufferAttribute(new Float32Array((cols+rows+1)*6),3));
- const edge=put(g,edgeGeo,new T.MeshBasicMaterial({color:i===0||i===N-1?'#9c2112':['#b3966b','#e4d3b3','#85745b','#f6ebd2'][i%4],side:T.DoubleSide}));
+ const edge=put(g,edgeGeo,paint(null,{color:i===0||i===N-1?'#9c2112':'#b39b79',side:T.DoubleSide}));
  edge.frustumCulled=false;edge.castShadow=false;
  let last=-2;
  function curl(t){
@@ -6356,7 +6356,7 @@ function leaf(i){
     if(k>0){
      const q=(k-.5)/cols;
      const theta=PI*t+arc*(1.28*(.49-q)+.31*(v-.52));
-     const length=(W+.0016*(N-high))/cols;
+     const length=W/cols;
      x+=length*cos(theta);z+=length*sin(theta);
     }
     const fold=Math.exp(-u*17);
@@ -6372,17 +6372,17 @@ function leaf(i){
     // The support plane limits downward creases, including on the first thin leaf.
     const reliefZ=spine+bend+.018+grain*cos(PI*t)+arc*u*.066*sin(v*9-5*t+u*4);
     const elev=zbase+z+.5*(reliefZ+Math.sqrt(reliefZ*reliefZ+.0001));
-    const rowY=y-arc*(.10+.18*(1-v))*u-(N-high)*.0017*v*(1-fold)
+    const rowY=y-arc*(.10+.18*(1-v))*u
      +(.024*sin(u*9)+.009*sin(u*24+v*13))*Math.pow(2*v-1,6)*u;
     const rowX=x-(.041*(1-fold)+.045*dog**2+.008*u**7*sin(16*v))*cos(PI*t)-grain*arc;
     point.setXYZ(j*(cols+1)+k,rowX,rowY,elev);
     if(j===rows||k===cols){
      const a=2*(j===rows?k:cols+rows-j);
-     ep.setXYZ(a,rowX,rowY,elev);ep.setXYZ(a+1,rowX+.00165*u*cos(PI*t)*(1-arc),rowY-.00175*v*(1-Math.exp(-u*14))*(1-arc),elev-thickness*1.04*(1-.98*Math.exp(-u*14)));
+     ep.setXYZ(a,rowX,rowY,elev);ep.setXYZ(a+1,rowX,rowY,elev-thickness*(1-.7*fold));
     }
    }
   }
-  ep.needsUpdate=point.needsUpdate=true;geometry.computeVertexNormals();geometry.computeBoundingSphere();
+  ep.needsUpdate=point.needsUpdate=true;edgeGeo.computeVertexNormals();geometry.computeVertexNormals();geometry.computeBoundingSphere();
  }
  return {g,surfaces,curl,get phase(){return last},tip:()=>V().fromBufferAttribute(geometry.attributes.position,Math.round(.75*rows)*(cols+1)+cols)};
 }
