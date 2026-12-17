@@ -1,0 +1,127 @@
+# Plan: pc-shader on EACP + MakeASound, all shaders in the EDSL
+
+## Goal
+
+Port pc-shader from hand-written WGSL and browser JS to the EACP framework and MakeASound.
+Every shader is written once in EACP's C++ shader EDSL and runs on all platforms:
+Metal (macOS), D3D12 (Windows), Vulkan (Linux), and WebGPU in the browser. The web version
+moves to the EDSL as well, replacing the current WGSL site.
+
+## Shape
+
+- The whole emulator becomes EDSL compute and render programs: CPU interpreter, chipset,
+  VGA, speaker, page compiler, fast executor, VGA renderer and the CRT scene.
+- Static kernels are precompiled at build time with EACP's shader compiler: a metallib on
+  macOS, DXIL/DXBC on Windows, SPIR-V on Linux. The web build ships WGSL, which the browser
+  compiles itself.
+- The JIT changes shape. Today `translate.wgsl` writes WGSL text on the GPU. In the port it
+  writes a compact micro-op list. The C++ host builds an EDSL program from that list while
+  the app runs, and EACP compiles it at runtime: Metal from source, DXC on Windows, glslang
+  on Linux, and the browser's WGSL compiler on the web.
+- Host logic (now `main.js`, `translator.js`, `monitor.js`, `audio-worklet.js`) moves to
+  C++. QuakeEACP is the template: a GPU view, a keyboard table, and a MakeASound callback fed
+  by a ring buffer.
+
+## Already confirmed in EACP
+
+- EDSL programs are recorded and emitted at runtime, so they can be built from data.
+- Runtime compiling works on every backend: Metal from source, DXC/FXC on Windows,
+  statically linked glslang on Linux, WGSL on the web.
+- On Windows, DXC can be downloaded at runtime, and EACP keeps it in a per-user cache that
+  all EACP apps share. An async fetch with progress and completion callbacks already exists,
+  so a loading screen needs no EACP changes.
+- The EDSL covers atomics, workgroup memory, barriers, the full set of bit operations,
+  switch, loop, break and continue, functions, private arrays and custom workgroup sizes.
+- EACP has an example of a waiting screen shown during slow shader compiles.
+- Compile time is accepted.
+
+## Phase 0: EACP gaps (land in EACP first)
+
+- Functions that read and write module-scope workgroup and private state. 55 functions in
+  `pc_cpu.wgsl` touch the shared state struct, and inlining all of them would blow up the
+  main switch.
+- Workgroup memory typed as a struct, or a clean pattern for flattening it into u32 arrays.
+- `storageBarrier` and `workgroupUniformLoad`.
+- `switchOn` taking a list of cases built at runtime, for JIT kernels.
+- Check whether `select` on u32 really works. An old ShaderToyEACP note says it doesn't, and
+  the emulator uses about 650 of them.
+- Optional: an on-disk pipeline cache so JIT kernels survive a relaunch.
+- Optional: `Dxc::enableFromOnlineResourceAsync(onProgress, onDone)`, plus a README fix (the
+  first launch no longer has to block).
+
+## Phase 1: spike
+
+- Port a small vertical slice to the EDSL: fetch and decode, a few ALU ops, port I/O and
+  text-mode rendering. Boot to the BIOS screen on macOS.
+- Measure dispatch and readback cost per 13 ms packet, and compare speed with the current
+  web version.
+
+## Phase 2: core port
+
+- Port `pc_cpu`, `speaker`, `uop_compile`, `fast_exec`, `translate` and `vga_render` file by
+  file. Each gets a parity test against the web version on the same asm programs.
+- C++ host:
+  - GPU buffers
+  - the 256-byte input packet
+  - the 20-byte report and PCM readback ring
+  - disk load and save
+  - BIOS, disks and assets embedded with `res_embed`
+- JIT: micro-ops go to the host, which builds EDSL kernels and compiles them on a worker
+  thread, then swaps in the new pipeline.
+- Startup:
+  - The emulator boots straight away on the precompiled interpreter. JIT code switches in as
+    it's ready, as the web version already does.
+  - On Windows, DXC downloads in the background with the async fetch. When it finishes, the
+    app points EACP at that copy and loads it. If the download fails, FXC is used.
+  - EACP's waiting-screen example (with a progress bar) covers anything that has to block,
+    such as a first launch with no precompiled kernels or the FXC fallback.
+
+## Phase 3: audio and input
+
+- MakeASound at 48 kHz. Port the worklet's 16k ring as an SPSC ring buffer, keeping
+  pre-roll, underrun reports and playback counts, which drive emulator pacing. Mix in the
+  degauss and button sound effects.
+- A table from eacp `KeyCode` to the emulator's key IDs. Pointer lock with `rawDelta` for
+  the mouse. Release held keys when focus is lost.
+- Native file picker and file drop for disk images. Save A: and C: to files.
+
+## Phase 4: CRT scene
+
+- `monitor.js` rewritten in the EDSL: procedural case geometry, 4x MSAA plus depth, and the
+  tube shader (curvature, scanlines, glow, degauss).
+- Baked textures replace the reflection video and the Canvas2D labels.
+- Bezel buttons are hit-tested natively. GitHub and magazine links open in the system browser.
+
+## Phase 5: tests and platforms
+
+- A headless native test harness reusing `test/*.asm` and the `verify_gpu.mjs` pass
+  criteria: CPUTEST 10/10, PCM waveform, and Wolf3D at 30 or more flips a second with no
+  underruns.
+- macOS first, then Windows (`win` builds, `win-desktop` tests), then Linux.
+
+## Phase 6: web version on the EDSL
+
+- Build the browser version from the same EDSL source with EACP's web target: WebGPU,
+  MakeASound's Web Audio backend, and an AudioWorklet thread as in QuakeEACP's web build.
+- Keep the current WGSL site live until the EDSL web build passes the same tests and
+  matches its speed. Then switch GitHub Pages over and keep the magazine and social card
+  working.
+- Remove the old WGSL and JS only after that switch.
+
+## Risks
+
+- If the EDSL's generated code is slower than the hand-written WGSL, the interpreter loop
+  is where it shows, on both native and web.
+- DXC needs a GPU with Shader Model 6. Without it, FXC is used, which is slower but still
+  works.
+
+## Open questions
+
+- Is the magazine in scope for the native app, or does it stay web-only?
+
+## References
+
+- EACP: `~/Code/eacp` (GPU docs: `Lib/eacp/GPU/README.md`)
+- MakeASound: `~/Code/MakeASound`
+- Templates: `~/Code/QuakeEACP` (GPU view, input, audio, web build) and `~/Code/Mario-EACP`
+  (CMake package finders)
