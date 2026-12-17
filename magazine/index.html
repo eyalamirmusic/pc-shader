@@ -3983,73 +3983,73 @@ const sources=["data:image/webp;base64,UklGRqzbCABXRUJQVlA4IKDbCABwjBSdASqoBT4EP
 const articles = [
   {
     "title": "The serial trap",
-    "lead": "FreeDOS boots inside a GPU shader. How can thousands of threads help run one 8086?",
+    "lead": "FreeDOS boots in a GPU shader. Can one thread run a DOS game at 30 frames a second with sound?",
     "p1": "A shader is a program the GPU runs. To fill a screen, the GPU can run thousands of copies at once, each working on a different pixel. Why can’t each copy run a different x86 instruction?",
     "p2": "One instruction sets a flag. The next tests it. Until the first finishes, even the address of the third can be a mystery.",
     "img": 0,
     "caption": "One GPU thread at a time advances the PC’s instruction pointer.",
-    "aside": "Type WOLF at the DOS prompt. The same GPU that ran the BIOS and loaded DOS now has to run the game fast enough to play.",
+    "aside": "Turn a corner in a game. That one thread has to run all the x86 instructions that draw the new view before you turn again.",
     "head": "Where the threads go",
     "r1": "The CPU in our virtual PC has to execute instructions in order. The GPU can still prepare them in parallel. Thousands of threads can work out what the bytes mean before the PC reaches them.",
     "label": "DIVISION OF LABOR",
     "listing": "Decode a page    4,096 threads\nFind hot loops  20,480 threads\nRun x86              1 thread",
-    "r2": "The first time through a loop, one thread can read the original bytes. After a few trips it pays to reuse the work of decoding them.",
-    "sub": "A compiler on the GPU",
-    "side": "What if the loop runs a million times? The GPU can write a new shader that performs the loop’s arithmetic directly.",
-    "src": "fast_exec.wgsl"
+    "r2": "Consider ADD AX,BX. An interpreter reads two bytes to learn that it should add BX to AX. If the game keeps coming back to this address, how much of that work can we do just once?",
+    "sub": "Follow that ADD",
+    "side": "First we’ll save the decoded instruction. If the game uses it often enough, we’ll go further and have the GPU write the addition into a new shader.",
+    "src": "fast_exec.wgsl",
+    "department": "COVER STORY"
   },
   {
-    "title": "The code count",
-    "lead": "Of the 10,472 lines in the emulator core, nearly nine in ten are GPU shader code.",
-    "p1": "Press a key. JavaScript tells the GPU which key you hit. A shader converts it to a PC scan code and signals a keyboard interrupt. The GPU then runs the x86 routine that answers it.",
-    "p2": "The browser queues the work and plays the sound. The GPU keeps the PC’s registers, RAM and disk images between jobs.",
-    "img": "code",
-    "caption": "Six files of WGSL, WebGPU’s shader language, and three files of JavaScript.",
-    "aside": "The BIOS adds 2,962 lines of x86 assembly. The emulated 8086 runs this firmware on the GPU. That brings the total to 13,434 lines.",
-    "head": "Where the lines went",
-    "r1": "The biggest file, pc_cpu.wgsl, handles x86 instructions, interrupts and devices. It contains more than three times as many lines as the host JavaScript combined.",
-    "label": "GPU SOURCE LINES BY JOB",
-    "listing": "GPU   9,260 lines of WGSL   88.4%\nCPU    1,212 lines of JS     11.6%\n10,472 lines in all",
-    "r2": "On the host CPU, main.js accounts for 997 of the 1,212 JavaScript lines. It collects input, loads disk images and queues work for the GPU.",
-    "sub": "The other 215 lines",
-    "side": "It takes 145 lines in translator.js to manage shader compilation and another 70 in the audio worklet to play the samples the GPU produces.",
-    "src": "main.js  /  translator.js  /  audio-worklet.js",
-    "figure": "code",
-    "breakdown": [
-      [
-        "PC and devices",
-        4510
-      ],
-      [
-        "Compilers",
-        2499
-      ],
-      [
-        "Bundle interpreter",
-        1836
-      ],
-      [
-        "VGA and speaker",
-        415
-      ]
-    ]
-  },
-  {
-    "title": "Interpreters and compilers",
-    "lead": "An interpreter reads instructions and runs them as it goes.",
-    "head": "The compilers",
-    "r1": "A compiler translates instructions into a form the GPU can run faster.",
+    "title": "From x86 to GPU",
+    "lead": "How a DOS loop becomes part of the shader that runs it.",
+    "head": "One ADD, three ways",
+    "r1": "AX starts at 7 and BX at 2. What can the GPU skip and still get 9 in AX?",
     "figure": "guide",
-    "src": "pc_cpu.wgsl  /  fast_exec.wgsl  /  translate.wgsl"
+    "src": "pc_cpu.wgsl  /  fast_exec.wgsl  /  translate.wgsl",
+    "steps": [
+      [
+        "Read the bytes",
+        "01 D8     ADD AX,BX",
+        "The full x86 interpreter checks for interrupts before decoding 01 D8. The burst interpreter can run several instructions between checks.",
+        "step",
+        "burst"
+      ],
+      [
+        "Decode once",
+        "Load  →  ADD  →  Branch",
+        "The page compiler can pack a load, the ADD and a jump into a bundle. The bundle interpreter reads one word for all three operations.",
+        "page",
+        "bundle"
+      ],
+      [
+        "Compile the loop",
+        "ax = (ax + bx) & 65535u",
+        "The just-in-time compiler (JIT) writes the addition in WGSL, WebGPU’s shader language. Inside the loop the GPU can skip the bundle lookup.",
+        "jit",
+        "webgpu"
+      ]
+    ],
+    "route": {
+      "input": "x86 machine code",
+      "decode": "Page compiler",
+      "run": "Bundle interpreter",
+      "profile": "Profiling",
+      "compact": "One tight loop",
+      "full": "Several routines",
+      "source": "Generated WGSL",
+      "compile": "WebGPU compiler",
+      "output": "Native GPU code"
+    },
+    "department": "FIELD GUIDE"
   },
   {
-    "title": "The x86 interpreter",
-    "lead": "When you press a key, the shader running DOS may have to stop between two instructions.",
-    "p1": "Suppose you press the right arrow. The GPU turns the key into a scan code. Now the virtual keyboard wants to interrupt whatever the PC is doing.",
-    "p2": "A block of optimized code might run straight past that moment. The GPU has a way to give control back to the PC one instruction at a time.",
+    "title": "Before the ADD",
+    "lead": "The PC is about to add BX to AX. You press a key. Which should the GPU handle first?",
+    "p1": "Suppose you press the right arrow just before our ADD. If the PC can accept the keyboard interrupt, it has to service it first.",
+    "p2": "The GPU needs a way to stop at that exact address, run the keyboard handler and pick up where it left off.",
     "img": 3,
     "caption": "The keyboard can interrupt a loop even while the GPU is running it.",
-    "aside": "The full interpreter, cpu_step, reads the original x86 bytes from GPU memory. It can start at any valid instruction boundary.",
+    "aside": "The full x86 interpreter, cpu_step, reads the original bytes from GPU memory. It handles the instructions and exceptions the faster paths leave behind.",
     "head": "Who gets the next instruction?",
     "r1": "Before it fetches an opcode, cpu_step checks for an interrupt. If the PC can accept one, the shader saves the return address and switches to the interrupt handler.",
     "label": "A KEY ARRIVES DURING A LOOP",
@@ -4058,44 +4058,38 @@ const articles = [
     "sub": "The cost of precision",
     "side": "Checking for every exception on every instruction costs time. What if the shader can rule out interrupts for a whole stretch of code?",
     "src": "pc_cpu.wgsl  /  cpu_step",
-    "entry": [
-      "Full x86 interpreter",
-      "Handles interrupts and any x86 instruction the faster paths can’t run."
-    ],
-    "kind": "interpreter"
+    "id": "step",
+    "department": "RAW X86"
   },
   {
-    "title": "The burst interpreter",
-    "lead": "How many instructions can the GPU run between interrupt checks?",
-    "p1": "When the PC has cycles to spare and no interrupt needs attention, run_fast_burst reads x86 bytes directly. It keeps the instruction pointer and flags in local variables.",
-    "p2": "Each trip through the loop executes one instruction. The shader stops when it hits its cycle or instruction limit, or finds an opcode it can’t handle.",
+    "title": "In short bursts",
+    "lead": "Why have two x86 interpreters in the same shader? Watch what happens between two additions.",
+    "p1": "The full interpreter checks for interrupts and single stepping before each instruction. If we can rule both out for a while, why pay for those checks on every ADD?",
+    "p2": "The burst interpreter takes a budget of cycles and instructions. It runs common x86 instructions until it hits either limit or finds one it can’t handle.",
     "caption": "Six bytes in GPU memory. Two additions, then a jump if the last sum was zero.",
-    "aside": "The shader can start here without waiting for a whole page of code to be decoded.",
+    "aside": "Both paths read the same x86 bytes. The burst keeps the instruction pointer and flags local and updates the cycle counter once for the whole run.",
     "head": "Flags on demand",
     "r1": "Each ADD sets six flags. But the second ADD replaces all six before the program reads any of them. The shader saves the operands and result and puts off computing the flags.",
     "label": "INSIDE THE BURST   /   16-BIT REGISTERS",
     "listing": "AX      7 + 2 = 9\nCX  65535 + 1 = 0  (wraps)\nJZ  zero, so skip six bytes",
-    "r2": "Both registers get their new values. For JZ the shader just tests the saved result against zero. It can take the jump without computing a full set of flags for either ADD.",
-    "sub": "Back to cpu_step",
-    "side": "An unfamiliar opcode ends the burst. The shader saves the current flags and address so the full interpreter can take over there.",
+    "r2": "JZ can test the saved sum directly. The first ADD’s flags never need calculating. At the end of the burst the shader fills in any flags the PC still needs.",
+    "sub": "Could we merge them?",
+    "side": "Yes. A shared decoder could still run in bursts. Calling the full interpreter for every ADD would bring back the checks and flag calculations we just saved.",
     "src": "pc_cpu.wgsl  /  run_fast_burst",
-    "entry": [
-      "Burst interpreter",
-      "Runs common x86 instructions directly and delays flag calculations."
-    ],
-    "kind": "interpreter",
     "example": [
       "BYTES     INSTRUCTION",
       "01 D8   add ax,bx",
       "01 D1   add cx,dx",
       "74 06   jz  +6"
-    ]
+    ],
+    "id": "burst",
+    "department": "RAW X86"
   },
   {
     "title": "The page compiler",
-    "lead": "The GPU knows the next address. Why try decoding at 4,095 others?",
-    "p1": "The instruction pointer tells us where to begin. But x86 instructions vary in length. To locate the next one, we have to decode the one in front of us.",
-    "p2": "The GPU gives each byte of a 4 KiB page its own thread. All 4,096 try decoding at once.",
+    "lead": "We know where the next instruction starts. Why try decoding at 4,095 other addresses?",
+    "p1": "A burst still decodes the same bytes on every trip around a loop. Can we save that work? On x86, we have to decode one instruction to know where the next one starts.",
+    "p2": "We can spare thousands of GPU threads. Give one to every byte of a 4 KiB page and let each try decoding from there.",
     "img": null,
     "caption": "One workgroup is a team of GPU threads. The page compiler launches 64 groups of 64.",
     "aside": "In the first pass, compile_one decodes a possible instruction. Each group shares its 64 results so neighboring threads can use them in the second pass.",
@@ -4104,18 +4098,15 @@ const articles = [
     "label": "OFFSETS IN THE GPU’S DECODE TABLE",
     "listing": "+0   B8 34 12   MOV AX,1234h\n+3   40         INC AX",
     "r2": "Bytes 1 and 2 hold the number 1234h. Their threads couldn’t know that until the thread at offset 0 finished. Waiting would have serialized the job.",
-    "sub": "Where jumps land",
-    "side": "A jump could land at offset 3 without ever visiting offset 0. The compiler builds an entry at each offset so either path works.",
+    "sub": "The payoff",
+    "side": "Next time a jump lands at offset 3, the answer is waiting. We can also use those neighboring results to pack several instructions into a single word.",
     "src": "uop_compile.wgsl",
-    "entry": [
-      "Page compiler",
-      "Decodes x86 at each byte offset, then packs compatible instructions into bundles."
-    ],
-    "kind": "compiler"
+    "id": "page",
+    "department": "DECODING"
   },
   {
     "title": "Packing a bundle",
-    "lead": "We invented a custom instruction set to run several x86 instructions in one pass.",
+    "lead": "We invented a custom instruction set so the GPU could do more work with each lookup.",
     "p1": "In its second pass, the page compiler looks ahead from each starting byte. It tries to fit neighboring instructions into one 128-bit word called a bundle.",
     "p2": "The word has room for a load, two arithmetic operations, a store and a branch. Their order matters.",
     "caption": "The addition needs the value from memory. The branch needs the flags from the addition.",
@@ -4133,10 +4124,11 @@ const articles = [
       "mov bx,[si]",
       "add ax,bx",
       "jz done"
-    ]
+    ],
+    "department": "DECODING"
   },
   {
-    "title": "The bundle interpreter",
+    "title": "Running a bundle",
     "lead": "One lookup gives the GPU a whole sequence of operations. How does one thread run them?",
     "p1": "The shader fast_main uses the current x86 address to fetch a bundle. The bits in that word select the registers and the work each stage will do.",
     "p2": "Take the load, addition and jump on the previous spread. One pass can fetch a value, add it to AX and test whether the sum is zero.",
@@ -4148,42 +4140,40 @@ const articles = [
     "label": "EXECUTION ORDER",
     "listing": "Load → ALU 1 + flags → ALU 2 → Store → Branch\nOne thread executes every stage.",
     "r2": "After a bundle, the shader charges the PC for the original x86 instructions and looks up the next address. A taken branch can send it to an entirely different page.",
-    "sub": "A special case",
-    "side": "Copying bytes to video memory can take hundreds of nearly identical instructions. Even one lookup per bundle gets expensive there.",
+    "sub": "One lookup too many",
+    "side": "A game might use hundreds of MOV instructions to paint one column of pixels. If only the addresses change, can we skip even the bundle lookup?",
     "src": "fast_exec.wgsl  /  fast_main",
     "figure": "bundle",
-    "entry": [
-      "Bundle interpreter",
-      "Runs the page compiler’s 128-bit instructions, one bundle per lookup."
-    ],
-    "kind": "interpreter"
+    "id": "bundle",
+    "department": "BUNDLES"
   },
   {
-    "title": "The copy interpreter",
-    "lead": "Why decode the same two instructions for every pixel?",
-    "p1": "A program loads a byte into AL, writes it to video memory, then repeats the pair with different offsets. The byte values and addresses change. The instruction pattern stays the same.",
-    "p2": "Inside fast_main, a small interpreter checks the actual instructions as it goes.",
-    "img": 10,
-    "caption": "A single load can supply several stores when neighboring pixels share a color.",
-    "aside": "After a timer interrupt the PC might resume on the last store. The shader can pick up there using the byte still in the x86 register.",
+    "title": "A shortcut for MOV",
+    "lead": "A DOS program can paint a column of pixels with a long string of x86 MOV instructions.",
+    "p1": "Look at the two stores. Each writes AL to video memory. Only the distance from DI changes. In this VGA mode, adding 80 moves down one row.",
+    "p2": "The bundle interpreter has a shortcut for this pattern. It reads the live x86 bytes, checking each opcode and picking out the offsets as it goes.",
+    "caption": "One load supplies two pixels. Both stores use the byte already in AL.",
+    "aside": "An interrupt can split the pair. The shader can resume at the second store using the byte still in AL, even if the decoded page is gone.",
     "head": "Fourteen writes at a time",
-    "r1": "When the destination advances by a fixed distance, the page compiler can record that stride and the source offsets. The GPU can then skip decoding the next group of copies.",
-    "label": "A STRIDE OF 80 BYTES IN VIDEO MEMORY",
-    "listing": "mov al,[si+1]     load a byte\nmov es:[di],al    write it\nmov es:[di+80],al reuse it",
-    "r2": "For a full group of fourteen writes, the shader handles seven pixels at a time. It preserves the order of the stores and checks which VGA planes can change.",
-    "sub": "If the code changes",
-    "side": "A patch can invalidate the group. The interpreter can still check the live bytes one pair at a time, or ask the GPU to compile the page again.",
+    "r1": "For regular spacing, the page compiler can go further. It saves the first destination, the distance between writes and a list of source offsets. Here’s a longer run.",
+    "label": "FOUR STORES DOWN ONE VGA COLUMN",
+    "listing": "Read at SI +      1    1    2    3\nWrite at DI +     0   80  160  240\nPixel value       A    A    B    C",
+    "r2": "A single record can describe up to 14 writes. For a full group, the shader reads seven pixels at a time. It keeps the stores in order and writes only the enabled VGA planes.",
+    "sub": "When the run ends",
+    "side": "If the code changes, the shader can check the live instructions one pair at a time. When the pattern breaks, the PC resumes at the first instruction left over.",
     "src": "fast_exec.wgsl  /  stream_hint, fast_main",
-    "entry": [
-      "Byte-copy interpreter",
-      "Reads repeated loads and video stores inside fast_main, even on a cache miss."
+    "example": [
+      "ONE LOAD, TWO STORES",
+      "mov al,[si+1]",
+      "mov es:[di+0],al",
+      "mov es:[di+80],al"
     ],
-    "kind": "interpreter"
+    "department": "BUNDLES"
   },
   {
     "title": "Who runs next?",
-    "lead": "Waiting for the browser at every branch would bring the 8086 to a crawl.",
-    "p1": "A jump can land on a page the GPU hasn’t decoded. A device request can send the PC back to the full interpreter. How does one shader ask another to take over?",
+    "lead": "JavaScript can’t afford to step in every time the 8086 jumps to a new address.",
+    "p1": "If fast_main lands on a page it hasn’t decoded, it needs the page compiler. An interrupt calls for the full interpreter. How does one shader pass control to another?",
     "p2": "JavaScript queues a series of slots in advance. Each offers the same jobs. The GPU chooses which to run by writing their workgroup counts.",
     "img": 2,
     "caption": "An indirect dispatch reads its workgroup count from GPU memory.",
@@ -4193,26 +4183,48 @@ const articles = [
     "label": "WORKGROUPS REQUESTED BY fast_main",
     "listing": "Job           Miss  Rare  Done\ncompile_page    64     0     0\ncold_step        0     1     0\ncold_finish      1     1     0",
     "r2": "Each batch of work, or packet, has a budget of x86 cycles. If the slots run out first, cold_finish runs the remaining cycles on the GPU.",
-    "sub": "A shorter queue",
-    "side": "The GPU requests 22 slots for optimized code. Every 12 packets that fit, it cuts two, down to 12. One trip to cold_finish restores 22.",
-    "src": "main.js  /  pc_cpu.wgsl"
+    "sub": "Sizing the queue",
+    "side": "Once compiled code proves useful, Auto trims two slots after 12 packets that fit. The queue can shrink to 12 slots. A spill adds ten, up to 92.",
+    "src": "main.js  /  pc_cpu.wgsl",
+    "department": "GPU SCHEDULING"
   },
   {
     "title": "The hot spots",
     "lead": "How does the GPU decide which loops deserve their own shader?",
-    "p1": "Even a five-instruction bundle costs a lookup every time around a loop. If the game keeps returning to the same addresses, the GPU can compile those bundles into a shader and skip the lookups.",
-    "p2": "To find these hot spots, the interpreter counts visits to each bundle. Then a shader called scan searches the counters.",
+    "p1": "A bundle saves us decoding 01 D8 each time around a loop. We still have to look up which registers to add. Does the loop run often enough to justify compiling it?",
+    "p2": "The interpreter counts visits to each bundle. A shader called scan searches the counters for the addresses that account for most of the work.",
     "img": 5,
     "caption": "20,480 threads scan 655,360 addresses, covering the PC’s first 640 KiB.",
     "aside": "Each thread checks 32 counters and packs the results into one word. A zero word tells the compiler it can skip all 32 addresses.",
-    "head": "Is it worth compiling?",
-    "r1": "The GPU groups frequently visited bundles into blocks. It can compile a compact shader for a tight loop or a larger one for code spread across many routines.",
-    "label": "HOW MANY VISITS MUST THE BUNDLES COVER?",
-    "listing": "Profile    Bundles    Visits\nCompact    8–100       ≥70%\nFull       8–704       ≥55%",
-    "r2": "Suppose 60 bundles account for three quarters of all visits. That is enough for a compact shader. If the same work spans 300 bundles, it takes the full version.",
+    "head": "One JIT, two modes",
+    "r1": "The JIT groups frequently visited bundles into blocks of shader code. The choice of mode depends on how many bundles it takes to cover the busy parts of the program.",
+    "label": "NEW SHADER   /   SHARE OF BUNDLE VISITS",
+    "listing": "Mode      Bundles    Min. share\nCompact    8–100          70%\nFull       8–704          55%",
+    "r2": "If 60 bundles account for 75% of visits, they fit compact mode. Spread those visits across 300 bundles and only full mode can fit them. If neither qualifies, we keep interpreting.",
     "sub": "Count the entrances",
     "side": "A jump into the middle of a loop might need its own entry. The GPU counts those jumps separately so a rare interruption needn’t split the loop.",
-    "src": "translate.wgsl  /  pc_cpu.wgsl"
+    "src": "translate.wgsl  /  pc_cpu.wgsl",
+    "id": "profile",
+    "department": "PROFILING"
+  },
+  {
+    "title": "Writing a shader",
+    "lead": "One GPU thread writes the program. Another 128 turn it into text. Both JIT modes work this way.",
+    "p1": "The GPU has picked out a hot loop. Now it has to write the loop in WGSL, the language WebGPU uses for shaders. How does it write text with a machine built for arithmetic?",
+    "p2": "JavaScript supplies a dictionary of WGSL fragments. The generate shader writes a list of numbers. Each stands for a fragment or a literal value.",
+    "img": 6,
+    "caption": "The GPU sends the browser shader source. The address tables stay in GPU memory.",
+    "aside": "The expand shader turns the list into UTF-8 text. The browser can now compile a new version of the very shader that spotted the loop.",
+    "head": "An ADD becomes arithmetic",
+    "r1": "Back to our ADD. The JIT knows which registers to use, so it can put the addition directly into the shader. Here’s the calculation for AX, leaving out the flags.",
+    "label": "A 16-BIT ADDITION   /   SIMPLIFIED WGSL",
+    "listing": "ADD AX,BX\nax = (ax + bx) & 65535u",
+    "r2": "With AX at 7 and BX at 2, the result is 9. At 65,536 the mask wraps the sum back to zero, just as a 16-bit register would. Inside the block we can skip the bundle lookup.",
+    "sub": "Printing in parallel",
+    "side": "Each of 128 threads counts the bytes its fragments need. One adds up the lengths to find where each piece starts. Then all 128 can write their pieces at once.",
+    "src": "translate.wgsl  /  translator.js",
+    "id": "jit",
+    "department": "CODE GENERATION"
   },
   {
     "title": "One 8086. Ten shaders.",
@@ -4224,89 +4236,62 @@ const articles = [
     "r1": "vs_main supplies three vertices. fs_main reads video memory once per output pixel.",
     "r2": "The CPU shaders turn timer pulses into 48 kHz audio.",
     "src": "main.js  /  translator.js",
-    "figure": "centerfold"
+    "figure": "centerfold",
+    "department": "CENTERFOLD"
   },
   {
-    "title": "The JIT compiler",
-    "lead": "The GPU writes a new shader while the PC runs. One thread writes the program and 128 turn it into text.",
-    "p1": "The interpreter has found a hot loop. Now a just-in-time compiler, or JIT, turns its bundles into WGSL, the language WebGPU uses for shaders.",
-    "p2": "JavaScript supplies a dictionary of WGSL fragments. One thread in generate emits tokens, each a dictionary index or a number. Then expand turns the tokens into UTF-8 text.",
-    "img": 6,
-    "caption": "The GPU sends back source code. The translation tables stay in GPU memory.",
-    "aside": "The JIT groups bundles into blocks. Each block has a starting address where the new shader can take over from the interpreter.",
-    "head": "An ADD becomes arithmetic",
-    "r1": "The bundle interpreter looks up the operation and its registers every time it reaches ADD. The JIT knows both in advance, so it writes the arithmetic directly into the shader.",
-    "label": "A 16-BIT ADDITION   /   SIMPLIFIED WGSL",
-    "listing": "ADD AX, BX\n(a + b) & 65535u",
-    "r2": "Here a and b hold AX and BX. The mask keeps the low 16 bits. The driver can now optimize that addition along with the rest of the block.",
-    "sub": "Printing in parallel",
-    "side": "Each of 128 threads counts the bytes its tokens need. One adds up the lengths to assign starting positions. All 128 can then write at once.",
-    "src": "translate.wgsl  /  translator.js",
-    "entry": [
-      "GPU JIT compiler",
-      "Writes shader code for frequently used bundles in compact or full mode."
-    ],
-    "kind": "compiler"
-  },
-  {
-    "title": "The compact JIT",
-    "lead": "If one small loop dominates the profile, the GPU can stay inside it for many trips.",
-    "p1": "Say a loop adds BX to AX until a counter reaches zero. Every trip ends with a jump back to the first addition. Looking up that address repeatedly wastes time.",
-    "p2": "The compact JIT writes a loop into the new shader. When the jump lands at the same address, the shader can repeat the block directly.",
-    "caption": "The compact JIT considers up to 100 bundles. Together they must cover at least 70% of visits.",
-    "aside": "The shader reloads the values the loop reads on each trip. Reusing the block does not mean reusing the previous sum.",
+    "title": "Compact mode",
+    "lead": "If the JIT spots one tight loop early, the GPU can turn an x86 jump into a loop in the shader itself.",
+    "p1": "Start at 1200h with AX at 7, BX at 2 and CX at 3. Each trip adds BX to AX, counts down and jumps back if CX isn’t zero.",
+    "p2": "The compact shader stays inside that block for all three trips. AX goes from 7 to 9 to 11 to 13. The GPU looks up the block just once.",
+    "caption": "The jump back to 1200h can reuse the check that got us into the loop.",
+    "aside": "During profiling the GPU checks for tight loops at updates 12, 24 and 48. A new compact shader needs at least 32,000 recorded bundle visits.",
     "head": "How long can it stay?",
     "r1": "A loop may have thousands of trips left when the PC owes the speaker another sample. Before repeating, the shader checks the remaining cycle budget.",
     "label": "A COMPACT BLOCK AT ADDRESS 1200h",
     "listing": "Back to 1200h    repeat if safe\nExit at 1205h    look up next block\nTime runs out    save PC state",
     "r2": "The address must still match and the stack pointer must be even. If a check fails, the shader leaves the loop with the PC’s registers up to date.",
-    "sub": "Halfway around",
-    "side": "A new packet can start in the middle of a block. The compact shader interprets ordinary bundles until it reaches another entry.",
+    "sub": "Outside the loop",
+    "side": "A small shader is quick to build but covers less of the program. When it runs out of useful work, the base shader can finish the same time slice.",
     "src": "translate.wgsl  /  emit_body",
-    "entry": [
-      "Compact JIT",
-      "Runs a tight loop without looking up its address on every trip."
-    ],
-    "kind": "compiler",
     "example": [
       "ONE TRIP AROUND THE LOOP",
       "1200  add ax,bx",
       "1202  dec cx",
       "1203  jnz 1200"
-    ]
+    ],
+    "id": "compact",
+    "department": "JIT STRATEGIES"
   },
   {
-    "title": "The full JIT",
+    "title": "Full mode",
     "lead": "What if the program spends most of its time jumping between routines?",
-    "p1": "A larger profile can spread the work across hundreds of bundles. The full JIT follows the jumps that connect them.",
-    "p2": "While profiling, the GPU records where a branch went. The compiler uses that address as a prediction. It still has to check where the next jump actually lands.",
-    "caption": "A jump from another routine can still enter block B without running A.",
-    "aside": "The full JIT can translate up to 704 bundles. They must account for at least 55% of visits. That leaves space for less frequent routines to stay interpreted.",
+    "p1": "The full shader has room for 704 bundles. It costs more to compile, so the GPU usually waits for 25 profiling updates and 120,000 visits before trying it.",
+    "p2": "The profiler records where jumps land. If block A usually leads to B, the JIT can arrange for the two to run together.",
+    "caption": "A jump from D can still enter B directly. Pairing A with B saves work on the busiest route.",
+    "aside": "Compact mode can stay active as long as it pays off. If profiling is still underway at update 96, the GPU makes one last attempt at full mode.",
     "head": "Two blocks, one lookup",
-    "r1": "Suppose block A usually ends at B. The JIT can put both in the same section of the shader. If A lands at B, the shader already knows which code to run.",
+    "r1": "In our example, we can save 94 lookups in 100 trips out of A. Both blocks keep their own addresses. The shortcut works only when the jump goes where we expect.",
     "label": "THE SAME PAIR, THREE WAYS IN OR OUT",
     "listing": "A lands at B    run B directly\nA lands at C    look up C\nJump into B     skip A",
     "r2": "Before running B directly, the GPU checks its address, available cycles and stack alignment. It also checks that the program hasn’t edited B.",
-    "sub": "What else can go?",
-    "side": "Now the compiler can see several instructions together. Sometimes the first instruction does work that the very next one throws away.",
+    "sub": "Across a block",
+    "side": "A longer stretch of code gives the JIT another opportunity. What if an instruction calculates six results and the next instruction immediately throws five away?",
     "src": "translate.wgsl  /  dispatch",
-    "entry": [
-      "Full JIT",
-      "Pairs blocks across jumps and can inline a call into its caller."
-    ],
-    "kind": "compiler",
     "example": [
       "EXAMPLE   /   BRANCH LOG",
       "A to B   94 times",
       "A to C    6 times",
       "D to B   12 times"
-    ]
+    ],
+    "id": "full",
+    "department": "JIT STRATEGIES"
   },
   {
     "title": "One bit will do",
     "lead": "Why generate GPU code for six flags if the next instruction needs only one?",
-    "p1": "An x86 addition sets six condition flags in hardware. Inside a shader, the emulator has to calculate them with extra instructions.",
-    "p2": "As it writes a block of WGSL, the translator records where it put those calculations. Once it knows which flags the next operation needs, it can go back and edit its own output.",
+    "p1": "The burst interpreter puts off calculating flags. The JIT can go further. When it sees that the next instruction overwrites a flag without reading it, it can erase the calculation.",
+    "p2": "As the JIT writes a block, it records where it put the flag calculations so it can go back and edit its own output.",
     "img": 8,
     "caption": "A wrapped sum is smaller than the original operand. One comparison detects the carry.",
     "aside": "The GPU fills unused token slots with empty strings. That way it can erase the flag calculations without moving any code that follows.",
@@ -4317,30 +4302,32 @@ const articles = [
     "r2": "In the generated expression, a is the original 16-bit value and v is the wrapped sum. If v is smaller, the addition carried. The GPU feeds that single bit into ADC.",
     "sub": "An early exit",
     "side": "If execution could leave the shader between the two adds, the interpreter might inspect any flag. The compiler keeps all six calculations in that case.",
-    "src": "translate.wgsl"
+    "src": "translate.wgsl",
+    "department": "OPTIMIZATION"
   },
   {
     "title": "Skip the reload",
     "lead": "Can the GPU pass an argument straight through a function call?",
     "p1": "A caller pushes a word onto the stack. A few instructions later, the function fetches it from GPU memory. The shader already had that value in a register.",
-    "p2": "The translator can inline a hot near call when it knows the arguments. It follows the call and writes both routines into one block.",
+    "p2": "In full mode the JIT can follow a frequently used near call into the function and write both routines into one block. Now it can see where the argument came from.",
     "img": 7,
     "caption": "The translator tracks up to 16 saved stack values in a block.",
     "aside": "For each push it gives the value a name in WGSL. Even if the game overwrites the original register, the shader still has the saved value.",
     "head": "Follow the argument",
-    "r1": "Here AX is the last argument pushed before a near call. After PUSH BP and MOV BP,SP, the first argument is at [BP+4]. The compiler knows which push supplied that word.",
+    "r1": "Here AX is the last argument pushed before a near call. The function saves BP and points it at the stack. The argument is now four bytes above BP, still holding the value we saved.",
     "label": "WHAT THE GENERATED SHADER CAN REUSE",
     "listing": "push ax         remember AX\ncall draw       inline the call\nmov bx,[bp+4]   use saved value",
     "r2": "The shader still writes the stack to GPU memory. If it has to return to the interpreter before the call finishes, the interpreter will find the argument where it belongs.",
     "sub": "When to forget",
     "side": "A store through another address might hit the same stack slot. If the compiler can’t rule that out, it discards the shortcut and emits a real load.",
-    "src": "translate.wgsl"
+    "src": "translate.wgsl",
+    "department": "OPTIMIZATION"
   },
   {
-    "title": "The WebGPU compiler",
-    "lead": "The GPU has written a faster version of its own shader. How does it start running it?",
+    "title": "The final compile",
+    "lead": "The GPU wrote a program. The browser still has to turn those lines of WGSL into native GPU code.",
     "p1": "The shader returns its WGSL text to JavaScript. The browser inserts the new blocks into a copy of fast_main and asks WebGPU to compile the result.",
-    "p2": "The graphics driver can see which registers the code uses and which arithmetic operations depend on one another.",
+    "p2": "The WebGPU compiler and graphics driver can now optimize arithmetic across x86 instruction boundaries. The result goes into a new compute pipeline.",
     "caption": "A pipeline holds the compiled shader and the layout of its GPU buffers.",
     "aside": "The PC keeps running on the existing pipeline while the browser prepares its replacement. The two versions share the same PC memory.",
     "head": "Switching without a reboot",
@@ -4348,20 +4335,17 @@ const articles = [
     "label": "WHAT CROSSES THE CPU–GPU BOUNDARY?",
     "listing": "GPU to host    WGSL source\nHost to GPU    pipeline selection\nStays on GPU   RAM and registers",
     "r2": "The browser can keep three compiled pipelines. If a program returns to a familiar loop, the GPU scores the saved blocks against its new profile.",
-    "sub": "A possible mismatch",
+    "sub": "Is it still valid?",
     "side": "A matching address alone proves little. DOS programs can change their own instructions. How can the GPU trust code it compiled a second ago?",
     "src": "translator.js  /  createComputePipelineAsync",
-    "entry": [
-      "WebGPU compiler",
-      "Turns shader source into a program for this GPU."
-    ],
-    "kind": "compiler",
     "example": [
       "WEBGPU   /   SHADER BUILD",
       "WGSL source",
       "Shader module",
       "Compute pipeline"
-    ]
+    ],
+    "id": "webgpu",
+    "department": "NATIVE CODE"
   },
   {
     "title": "A moving target",
@@ -4377,33 +4361,72 @@ const articles = [
     "listing": "Block A    match     translated\nBlock B    changed   fallback\nBlock C    match     translated",
     "r2": "Suppose a patch reverses a jump from “equal” to “unequal.” For some comparisons, the shader reads the condition from the live cache. The same block can now take the opposite branch.",
     "sub": "When to start over",
-    "side": "The GPU checks how much work the new shader does. Two consecutive readings below 50% trigger a fresh profile.",
+    "side": "Suppose the game leaves the menu for the first level. If translated code handles less than half the work twice in a row, the GPU goes back to interpreting and takes a new profile.",
     "src": "fast_exec.wgsl  /  translator.js",
-    "figure": "patch"
+    "figure": "patch",
+    "department": "NATIVE CODE"
+  },
+  {
+    "title": "Who does the work?",
+    "lead": "The GPU runs the PC and writes its own hot loops. What’s left for the host CPU?",
+    "p1": "Press a key. JavaScript tells the GPU which key you hit. A shader converts it to a PC scan code, raises an interrupt and runs the handler we met at the start of the issue.",
+    "p2": "That division of labor shows up in the source. Nearly 88% of the emulator core is shader code.",
+    "img": "code",
+    "caption": "The core spans 10,534 lines in six WGSL files and four JavaScript files.",
+    "aside": "The BIOS adds 2,966 lines of x86 assembly. It runs on the emulated PC, so the GPU executes that code too.",
+    "head": "Inside the 9,261 lines",
+    "r1": "Almost half the shader code runs the x86 interpreters and PC devices. The page compiler and the JIT together take another quarter.",
+    "label": "GPU SOURCE LINES BY JOB",
+    "r2": "On the host, 1,021 lines in main.js handle jobs like loading disks, collecting input and queuing GPU work. Managing shader compilation takes another 179 lines across two files.",
+    "sub": "The last 73 lines",
+    "side": "A small audio worklet feeds the browser samples from the GPU. Video takes a shorter route. The picture can stay in GPU memory all the way to the screen.",
+    "src": "main.js  /  translator.js  /  precompile.js  /  audio-worklet.js",
+    "figure": "code",
+    "breakdown": [
+      [
+        "x86 and devices",
+        4510
+      ],
+      [
+        "Page compiler + JIT",
+        2499
+      ],
+      [
+        "Fast execution",
+        1837
+      ],
+      [
+        "VGA and speaker",
+        415
+      ]
+    ],
+    "hostLines": 1273,
+    "department": "SOURCE CODE"
   },
   {
     "title": "Pixels stay put",
-    "lead": "Two shaders share a frame without copying a pixel through the browser.",
-    "p1": "The game draws a frame by writing to VGA memory. The compute shader running the game packs four planes of video memory into one buffer, one byte per plane at each address.",
+    "lead": "How does a pixel get from a DOS game to your screen without going through JavaScript?",
+    "p1": "Remember the MOV instructions that painted a column of pixels? The compute shader writes their bytes into a buffer in GPU memory. Each word has room for four VGA planes.",
     "p2": "The GPU runs a fragment shader for each output pixel. All those threads read the same buffer, so JavaScript never has to copy the frame.",
     "img": -1,
     "caption": "The VGA shader reads the game’s live video memory and registers.",
     "aside": "The game can switch pages by changing a register. On the next draw, the fragment shader starts reading at the new address.",
     "head": "Four pixels in one word",
-    "r1": "In planar 256-color mode, four neighboring pixels share a word. Each fragment uses the low two bits of its horizontal position to pick a byte.",
+    "r1": "In planar 256-color mode, four neighboring pixels share a word. A 320-pixel row takes 80 words. That’s why our column of stores stepped by 80 each time.",
     "label": "ONE VGA WORD   /   FOUR PALETTE INDICES",
     "listing": "0x2A   0x1F   0x13   0x08\n0      1      2      3",
-    "r2": "Each byte selects a palette entry. If the game changes an entry, the next draw recolors every pixel using it without rewriting a single pixel in video memory.",
+    "r2": "Each fragment uses the low two bits of its horizontal position to pick a byte. That byte selects a palette entry. Change the entry and the whole picture can change without a single new pixel write.",
     "sub": "Three vertices",
     "side": "The vertex shader stretches one triangle across the screen. That gives the GPU a separate fragment for each output pixel. Here the whole chip can get to work.",
     "src": "vga_render.wgsl",
-    "figure": "pixels"
+    "figure": "pixels",
+    "department": "VIDEO & SOUND"
   },
   {
     "title": "The audio clock",
     "lead": "A GPU can finish a frame late. The speaker still needs 48,000 samples a second.",
     "p1": "How many x86 instructions can the GPU run before it owes the speaker another sample? Auto mode sets a budget in cycles per sample and adjusts it as the browser reports back.",
-    "p2": "Once the new shader proves useful, a packet holds 640 samples. That buys 13.3 milliseconds of playback.",
+    "p2": "Once translated code proves useful, the GPU works in packets of 640 samples. That buys 13.3 milliseconds of playback, less than one refresh of a 60 Hz screen.",
     "img": 4,
     "caption": "The audio worklet reports how many samples it has played.",
     "aside": "Those reports can trigger more GPU work between screen refreshes. A slow display callback needn’t leave the speaker waiting.",
@@ -4415,7 +4438,8 @@ const articles = [
     "sub": "When time runs out",
     "side": "If the audio queue gets too short, Auto can cut the x86 cycles per sample. The game slows down while the GPU keeps feeding the speaker at 48 kHz.",
     "src": "speaker.wgsl  /  pc_cpu.wgsl",
-    "figure": "audio"
+    "figure": "audio",
+    "department": "VIDEO & SOUND"
   },
   {
     "title": "Fast forward",
@@ -4430,10 +4454,11 @@ const articles = [
     "label": "EXAMPLE   /   ONE VGA FRAME",
     "listing": "Sample 720 → 750. Retrace starts at 750 and ends at 800.\n30 audio samples in 0.625 ms.",
     "r2": "Say the beam is at sample 720. Retrace starts at 750. With enough cycles left, the shader skips 30 samples’ worth of polling. At 48 kHz, that’s 0.625 ms of game time.",
-    "sub": "Every sample counts",
-    "side": "The timer still advances and the speaker still needs those 30 samples. The shader generates each one, so a tone keeps playing through the wait.",
+    "sub": "Back to the game",
+    "side": "The speaker still needs all 30 samples. The GPU generates each one so a tone keeps playing. How much game code can we run while keeping up with that clock?",
     "src": "fast_exec.wgsl  /  pc_cpu.wgsl",
-    "figure": "wait"
+    "figure": "wait",
+    "department": "VIDEO & SOUND"
   },
   {
     "title": "The speed test",
@@ -4448,9 +4473,10 @@ const articles = [
     "label": "WOLFENSTEIN 3D   /   APPLE M2 MAX",
     "listing": "Measure         Goal   Result\nFrames/sec       ≥30     42.1\nMax gap, ms    ≤66.7     45.1\nAudio underruns    0        0",
     "r2": "The sound buffer never ran dry. While one GPU thread ran the game, the shader also had to keep the browser supplied with fresh audio samples.",
-    "sub": "Back to one thread",
-    "side": "Thousands of threads helped decode, profile and check the code. How fast the game plays still depends on the one thread running that code.",
-    "src": "test/verify_gpu.mjs"
+    "sub": "The serial trap",
+    "side": "One thread still runs the x86 instructions in order. The other threads helped by figuring out what those instructions meant, which ones mattered and when to trust the result.",
+    "src": "test/verify_gpu.mjs",
+    "department": "TEST LAB"
   }
 ];
 
@@ -4496,10 +4522,9 @@ function story(c,paras,x,start,w,end,drop=false,max=35,min=24){
 }
 const githubMark=new Path2D("M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656");
 const fold=articles.findIndex(a=>a.figure==='centerfold')+1;
-const guideEntries=articles.flatMap((a,i)=>a.entry?[{name:a.entry[0],detail:a.entry[1],kind:a.kind,number:2*i+2}]:[]);
+const pages=Object.fromEntries(articles.flatMap((a,i)=>a.id?[[a.id,2*i+2]]:[]));
 function pageFrame(c,k,left){
- const a=articles[k-1];
- const dept=k===1?'COVER STORY':a.figure==='guide'?'FIELD GUIDE':k===articles.length?'TEST LAB':k<fold?'HOW IT WORKS':k>=articles.length-3?'VIDEO & SOUND':'PROGRAMMING';
+ const dept=articles[k-1].department;
  rect(c,0,0,900,1120,cream);
  rect(c,54,47,792,6,ink);rect(c,54,58,792,2,ink);
  if(left){
@@ -4559,17 +4584,59 @@ function cover(c){
 function fieldGuide(c,k,left){
  pageFrame(c,k,left);
  const a=articles[k-1];
- text(c,left?'INTERPRETERS':'COMPILERS',55,212,'144px '+condensed,ink,788);
- lines(c,left?a.lead:a.r1,56,279,788,36,43,'bold italic',red);
- const entries=guideEntries.filter(a=>a.kind===(left?'interpreter':'compiler'));
- const height=left?165:133;
- entries.forEach(({name,detail,number},i)=>{
-  const y=355+i*height;
-  rect(c,55,y,789,3,ink);
-  text(c,name,56,y+49,'bold 49px '+serif,blue,657);
-  text(c,'p. '+number,842,y+47,'bold 34px '+type,red,112,'right');
-  lines(c,detail,57,y+84,783,30,33);
- });
+ if(!left){
+  text(c,a.head,54,155,'bold 79px '+serif,blue,790);
+  const top=203+lines(c,a.r1,56,213,786,35,41,'bold italic',red);
+  const height=(1038-top)/a.steps.length;
+  a.steps.forEach(([headline,code,copy,first,last],i)=>{
+   const y=Math.round(top+i*height);
+   rect(c,55,y,790,3,ink);
+   text(c,String(i+1),56,y+102,'111px '+condensed,red,76);
+   text(c,headline,153,y+53,'bold 47px '+serif,ink,496);
+   text(c,'pp. '+pages[first]+'–'+(pages[last]+1),842,y+50,'bold 29px '+type,blue,178,'right');
+   text(c,code,155,y+99,'bold 36px '+type,blue,683);
+   story(c,[copy],154,y+111,686,y+height-12,false,32,24);
+  });
+  return;
+ }
+ text(c,a.title.toUpperCase().replace('X86','x86'),55,178,'112px '+condensed,ink,790);
+ lines(c,a.lead,56,234,785,36,41,'bold italic',red);
+ const navy='#082951',paper='#fff7dc';
+ rect(c,63,307,782,712,ink);
+ rect(c,54,298,782,712,navy);
+ const center=445,branch=198;
+ function arrow(x,top,y){
+  rect(c,x-3,top,6,y-top-10,gold);
+  c.fillStyle=gold;c.beginPath();c.moveTo(x-13,y-13);c.lineTo(x+13,y-13);c.lineTo(x,y);c.fill();
+ }
+ function label(name,y,id,x=center){
+  const wide=x===center;
+  text(c,name,x,y,'bold 39px '+(id?'Arial':type),id?paper:gold,wide?545:350,'center');
+  if(id)text(c,'p. '+pages[id],wide?811:x,y+(wide?-4:34),'bold 26px '+type,paper,109,wide?'right':'center');
+ }
+ const {input,decode,run,profile,compact,full,source,compile,output}=a.route;
+ label(input,346);
+ arrow(center,358,387);
+ label(decode,423,'page');
+ arrow(center,434,463);
+ label(run,501,'bundle');
+ arrow(center,514,543);
+ label(profile,580,'profile');
+ rect(c,center-3,591,6,15,gold);
+ rect(c,center-branch,605,2*branch,6,gold);
+ for(const [x,mode,caption] of [[center-branch,'compact',compact],[center+branch,'full',full]]){
+  arrow(x,605,635);
+  text(c,caption,x,667,'italic bold 32px '+serif,paper,350,'center');
+  label(mode==='compact'?'Compact JIT':'Full JIT',713,mode,x);
+  rect(c,x-3,759,6,18,gold);
+ }
+ rect(c,center-branch,775,2*branch,6,gold);
+ arrow(center,775,804);
+ label(source,840);
+ arrow(center,851,880);
+ label(compile,916,'webgpu');
+ arrow(center,926,955);
+ label(output,991);
 }
 function leftPage(c,k){
  const a=articles[k-1];pageFrame(c,k,true);
@@ -4586,13 +4653,14 @@ function leftPage(c,k){
  }else if(a.img==='code'){
   rect(c,x,y,w,249,ink);
   text(c,'CORE SOURCE LINES',x+18,y+41,'bold 28px Arial',cream,w-36);
-  const span=w-36, gpu=span*9260/10472;
-  rect(c,x+18,y+61,gpu,47,gold);rect(c,x+18+gpu,y+61,span-gpu,47,'#f2623f');
-  for(const [i,name,n,pct,col] of [[0,'GPU','9,260','88.4%',gold],[1,'CPU','1,212','11.6%','#ff8e6b']]){
+  const gpu=a.breakdown.reduce((sum,[,n])=>sum+n,0),total=gpu+a.hostLines;
+  const span=w-36,bar=span*gpu/total;
+  rect(c,x+18,y+61,bar,47,gold);rect(c,x+18+bar,y+61,span-bar,47,'#f2623f');
+  for(const [i,name,n,col] of [[0,'GPU',gpu,gold],[1,'CPU',a.hostLines,'#ff8e6b']]){
    const base=y+165+i*55;
    text(c,name,x+17,base,'bold 34px Arial',col,81);
-   text(c,n,x+232,base,'bold 35px '+type,cream,122,'right');
-   text(c,pct,x+w-16,base,'bold 32px Arial',col,110,'right');
+   text(c,n.toLocaleString('en-US'),x+232,base,'bold 35px '+type,cream,122,'right');
+   text(c,(100*n/total).toFixed(1)+'%',x+w-16,base,'bold 32px Arial',col,110,'right');
   }
  }else if(a.img==='select'){
   rect(c,x,y,w,249,ink);
@@ -4633,8 +4701,8 @@ function rightPage(c,k){
  text(c,a.head,54,165,'bold 78px "Times New Roman"',blue,790);
  let leadH=lines(c,a.r1,56,228,782,35,43,'',ink);
  const y=207+leadH+25;
- const rows=a.listing.split('\n'),lh=rows.length>=3?47:56;
- const h=lh*rows.length+105;
+ const rows=a.listing?.split('\n'),lh=rows?.length>=3?47:56;
+ const h=a.breakdown?65+46*a.breakdown.length:lh*rows.length+105;
  if(a.figure==='code'){
   rect(c,54,y,782,h,'#f1e1bc');
   rect(c,54,y,782,50,blue);
@@ -6554,7 +6622,11 @@ function renderPose(t){
  placeLink(repo,true,531,857);placeLink(tryIt,false,40,203);
 }
 function describe(){
- let a=articles[spread-1];document.querySelector('#reader').textContent=a?[a.title,a.lead,a.p1,a.p2,a.example?.join(' '),a.figure==='guide'?guideEntries.map(e=>e.name+', page '+e.number+'. '+e.detail).join(' '):'',a.caption,a.aside,a.head,a.r1,a.listing,a.breakdown?.map(([name,n])=>name+' '+n).join(', '),a.r2,a.sub,a.side].filter(Boolean).join(' '):'PC-Shader. A full PC in a shader! Click to open.';
+ const a=articles[spread-1];
+ const guide=a?.route;
+ const route=guide?[guide.input,guide.decode,guide.run,guide.profile,guide.compact+' to the compact JIT or '+guide.full+' to the full JIT',guide.source,guide.compile,guide.output].join('. '):'';
+ const steps=a?.steps?.map(([name,code,copy,first,last])=>name+'. '+code+'. '+copy+' Pages '+pages[first]+' to '+(pages[last]+1)+'.').join(' ');
+ document.querySelector('#reader').textContent=a?[a.title,a.lead,route,a.p1,a.p2,a.example?.join(' '),a.caption,a.aside,a.head,a.r1,steps,a.listing,a.breakdown?.map(([name,n])=>name+' '+n).join(', '),a.r2,a.sub,a.side].filter(Boolean).join(' '):'PC-Shader. A full PC in a shader! Click to open.';
 }
 let raf=0;
 function schedule(){if(!raf)raf=requestAnimationFrame(now=>{raf=0;frame(now)})}
