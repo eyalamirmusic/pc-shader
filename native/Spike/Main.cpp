@@ -324,10 +324,10 @@ struct MicroKernel final : ComputeProgram
 
     void define() override
     {
-        auto mode = let(params[0u]);
-        auto n = let(params[1u]);
-        auto x = var(u(1u));
-        auto i = var(u(0u));
+        auto mode = var(params[0u]).get();
+        auto n = var(params[1u]).get();
+        auto x = var(unsignedInteger(1u));
+        auto i = var(unsignedInteger(0u));
 
         ifThen(mode == 0u,
                [&]
@@ -372,7 +372,7 @@ struct MicroKernel final : ComputeProgram
                         });
                });
 
-        write(out, u(0u), x.get());
+        write(out, unsignedInteger(0u), x.get());
     }
 
     int caseBits() const
