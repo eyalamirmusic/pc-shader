@@ -7,6 +7,8 @@
 #include <PcmRing.h>
 
 #if PCSHADER_HAS_KERNELS
+#include "CrtScene.h"
+
 #include <Gpu/GpuCore.h>
 #endif
 
@@ -15,6 +17,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <memory>
 #include <string>
 #include <thread>
@@ -113,6 +116,71 @@ std::unique_ptr<EmulatorCore> makeCore()
 #endif
     return std::make_unique<FakeCore>();
 }
+
+#if PCSHADER_HAS_KERNELS
+struct OffscreenView final : GPU::GPUView
+{
+    void render(GPU::Frame& frame) override { draw(frame); }
+
+    std::function<void(GPU::Frame&)> draw;
+};
+
+// --vga-snapshot / --crt-snapshot: the guest's screen as vga_render draws it
+// for the monitor scene (the 640 x 480 vga target, saved opaque), and the
+// scene around it, rendered off-screen as PcView renders them.
+bool saveSnapshots(GpuCore& gpu, const std::string& vgaPath, const std::string& crtPath)
+{
+    auto crt = CrtScene {1};
+    auto& target = crt.vgaTarget();
+    gpu.setDisplayTarget(CrtScene::vgaFormat, 1);
+
+    auto view = OffscreenView {};
+    view.setBounds({0.f, 0.f, crtPath.empty() ? 64.f : 1280.f, crtPath.empty() ? 64.f : 960.f});
+    view.draw = [&](GPU::Frame& frame)
+    {
+        gpu.setView({float(CrtScene::vgaWidth), float(CrtScene::vgaHeight), 2u, 0u});
+
+        {
+            auto pass = frame.beginPass(target, {Graphics::Color {0.f, 0.f, 0.f}});
+            gpu.drawScreen(pass);
+        }
+
+        if (crtPath.empty())
+            frame.beginPass({Graphics::Color::black()});
+        else
+            crt.render(frame, {&target, CrtScene::vgaWidth, CrtScene::vgaHeight}, 10.0);
+    };
+
+    auto image = view.renderToImage(1.f);
+    auto ok = static_cast<bool>(image);
+
+    if (ok && !crtPath.empty())
+    {
+        image.save(crtPath);
+        std::printf("pc-shader headless: monitor scene %dx%d -> %s\n", image.width(), image.height(),
+                    crtPath.c_str());
+    }
+
+    if (ok && !vgaPath.empty())
+    {
+        auto pixels = ImageData(std::size_t(CrtScene::vgaWidth) * CrtScene::vgaHeight * 4);
+        target.read(pixels.data());
+        auto rows = static_cast<int>(pixels[3] * 510.0 / 255.0 + 0.5);
+
+        for (std::size_t i = 3; i < pixels.size(); i += 4)
+            pixels[i] = 255;
+
+        Graphics::Image(CrtScene::vgaWidth, CrtScene::vgaHeight, std::move(pixels)).save(vgaPath);
+        std::printf("pc-shader headless: vga target %dx%d, %d active rows -> %s\n", CrtScene::vgaWidth,
+                    CrtScene::vgaHeight, rows, vgaPath.c_str());
+    }
+
+    if (!ok)
+        std::fprintf(stderr, "pc-shader headless: snapshot failed\n");
+
+    return ok;
+}
+#endif
 } // namespace
 
 bool wantsHeadless()
@@ -215,6 +283,12 @@ int runHeadless()
 #if PCSHADER_HAS_KERNELS
     if (auto* gpu = dynamic_cast<GpuCore*>(core.get()); gpu && hasArg("--text"))
         std::printf("%s", gpu->textScreen().c_str());
+
+    auto vgaPath = stringArg("--vga-snapshot");
+    auto crtPath = stringArg("--crt-snapshot");
+
+    if (auto* gpu = dynamic_cast<GpuCore*>(core.get()); gpu && (!vgaPath.empty() || !crtPath.empty()))
+        ok = saveSnapshots(*gpu, vgaPath, crtPath) && ok;
 #endif
 
     std::fflush(stdout);
