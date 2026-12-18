@@ -5,8 +5,10 @@
 //
 //   node scripts/check-web.mjs [site dir] [--seconds N] [--shot out.png]
 //                               [--chrome path] [--arg <app argument>]...
-//                               [--wgsl]
+//                               [--wgsl] [--probe <JS expression>]
 //
+// --probe evaluates an expression in the page every second and prints it as
+// JSON (e.g. the audio contexts: "Object.values(EmAudio).map(c => c.state)").
 // --wgsl runs the existing WGSL web version (the repo root, serve.mjs)
 // instead, printing its status line ("N Hz · M MHz"): the Phase 6 baseline
 // under the same headless conditions.
@@ -31,6 +33,7 @@ let chromePath = process.platform === 'darwin'
   : 'google-chrome';
 const appArgs = [];
 let wgsl = false;
+let probe = '';
 
 for (let i = 0; i < argv.length; ++i) {
   if (argv[i] === '--wgsl') wgsl = true;
@@ -38,6 +41,7 @@ for (let i = 0; i < argv.length; ++i) {
   else if (argv[i] === '--shot') shot = path.resolve(argv[++i]);
   else if (argv[i] === '--chrome') chromePath = argv[++i];
   else if (argv[i] === '--arg') appArgs.push(argv[++i]);
+  else if (argv[i] === '--probe') probe = argv[++i];
   else site = path.resolve(argv[i]);
 }
 
@@ -146,9 +150,11 @@ try {
       title: ${wgsl ? "document.getElementById('status-left')?.textContent || ''" : 'document.title'},
       isolated: self.crossOriginIsolated,
       message: document.getElementById('message')?.textContent || '',
+      probe: ${probe ? `(() => { try { return JSON.stringify(${probe}); } catch (e) { return String(e); } })()` : "''"},
     }))()`);
     const line = `${((Date.now() - t0) / 1000).toFixed(0)}s title="${state?.title}"`
-      + (state?.message ? ` message="${state.message}"` : '');
+      + (state?.message ? ` message="${state.message}"` : '')
+      + (state?.probe ? ` probe=${state.probe}` : '');
     titles.push(state?.title || '');
     console.log(line);
   }
