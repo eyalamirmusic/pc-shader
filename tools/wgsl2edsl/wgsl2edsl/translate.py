@@ -207,13 +207,16 @@ class Translation:
 # -- the translator --------------------------------------------------------------
 class Translator:
     def __init__(self, sources, module_name, namespace="PcShader::Generated",
-                 robust=False, keep_going=False):
+                 robust=False, keep_going=False, switch_tree_floor=4):
         """sources: list of (file name, text). They are concatenated, as
         main.js concatenates speaker.wgsl after pc_cpu.wgsl."""
         self.module_name = module_name
         self.namespace = namespace
         self.robust = robust
         self.keep_going = keep_going
+        # Switches with more case values than this also get an if-tree form,
+        # picked at run time by PcShader::Wgsl::switchTree (0: never).
+        self.switch_tree_floor = switch_tree_floor
         text = ""
         self.line_spans = []
         line = 1
@@ -1328,6 +1331,114 @@ class Translator:
             else:
                 clauses.append(("case", labels, body))
         selector = self.handle(sel, sty)
+        case_values = sum(len(labels) for kind, labels, _ in clauses if kind == "case")
+        if self.switch_tree_floor and case_values > self.switch_tree_floor:
+            return self.switch_with_tree(selector, sty, clauses, case_values, ctx)
+        return self.switch_lines(selector, sty, clauses, ctx)
+
+    def switch_with_tree(self, selector, sty, clauses, case_values, ctx):
+        """Both lowerings of a big switch, chosen when the kernel is recorded
+        (PcShader::Wgsl::switchTree): the clause bodies become named lambdas
+        that a switchOn and a balanced if-tree both call."""
+        names = [ctx.fresh("clause") for _ in clauses]
+        lines = []
+        for name, (_, _, body) in zip(names, clauses):
+            lines += [f"auto {name} = {body[0]}"] + body[1:-1] + ([body[-1] + ";"] if len(body) > 1 else [])
+            if len(body) == 1:
+                lines[-1] += ";"
+        called = [(kind, labels, [f"{name}();"]) for name, (kind, labels, _) in zip(names, clauses)]
+        as_switch = self.switch_lines(selector, sty, [(k, l, ["[&] { " + b[0] + " }"]) for k, l, b in called], ctx)
+        as_tree = self.if_tree_lines(selector, sty, clauses, names, ctx)
+        lines.append(f"if (switchTree({case_values}u))")
+        lines += ["{"] + indent(as_tree, 1) + ["}"]
+        lines.append("else")
+        lines += ["{"] + indent(as_switch, 1) + ["}"]
+        return ["{"] + indent(lines, 1) + ["}"]
+
+    # Bodies longer than this that a tree would reach from more than one leaf
+    # (the default between sparse cases, or a case with scattered values) are
+    # recorded once, behind a second small tree over a clause number.
+    SHARED_BODY_LINES = 6
+
+    def if_tree_lines(self, selector, sty, clauses, names, ctx):
+        lo_dom, hi_dom = (0, 0xFFFFFFFF) if sty == U32 else (-(1 << 31), (1 << 31) - 1)
+        target = {}
+        default = None
+        for i, (kind, labels, _) in enumerate(clauses):
+            if kind == "default":
+                default = i
+            for v in labels or []:
+                target.setdefault(v, i)    # a repeated value would be a WGSL error
+        segs = []                          # [lo, hi, clause index or None]
+
+        def add(lo, hi, t):
+            if segs and segs[-1][2] == t and segs[-1][1] + 1 == lo:
+                segs[-1][1] = hi
+            else:
+                segs.append([lo, hi, t])
+
+        cur = lo_dom
+        for v in sorted(target):
+            if v > cur:
+                add(cur, v - 1, default)
+            add(v, v, target[v])
+            cur = v + 1
+        if cur <= hi_dom:
+            add(cur, hi_dom, default)
+
+        count = {}
+        for _, _, t in segs:
+            count[t] = count.get(t, 0) + 1
+        shared = [t for t in sorted(count, key=lambda t: -1 if t is None else t)
+                  if t is not None and count[t] > 1 and len(clauses[t][2]) > self.SHARED_BODY_LINES]
+        number = {t: j + 1 for j, t in enumerate(shared)}
+
+        lines = []
+        sel = ctx.fresh("sel")
+        lines.append(f"auto {sel} = var({selector});")
+        clause_no = None
+        if shared:
+            clause_no = ctx.fresh("clauseNo")
+            lines.append(f"auto {clause_no} = var(0u);")
+
+        def leaf(t):
+            if t is None:
+                return []
+            if t in number:
+                return [f"{clause_no} = {number[t]}u;"]
+            return [f"{names[t]}();"]
+
+        lines += self.if_tree(f"{sel}.get()", sty, segs, leaf)
+        if shared:
+            second = [[0, 0, None]] + [[j, j, t] for t, j in number.items()]
+            second[-1][1] = 0xFFFFFFFF
+            lines += self.if_tree(f"{clause_no}.get()", U32, second, lambda t: [] if t is None else [f"{names[t]}();"])
+        return lines
+
+    def if_tree(self, sel, sty, segs, leaf):
+        """Statements that run leaf(target) of the segment holding sel: a
+        balanced binary search over the segments' bounds, so a value costs
+        about log2(segments) compares and no equality test at the leaf."""
+        if len(segs) == 1:
+            return leaf(segs[0][2])
+        mid = len(segs) // 2
+        bound = segs[mid][0]
+        lit = f"{bound}u" if sty == U32 else (f"{bound}" if bound >= 0 else f"({bound})")
+        low = self.if_tree(sel, sty, segs[:mid], leaf)
+        high = self.if_tree(sel, sty, segs[mid:], leaf)
+
+        def block(stmts):
+            return ["[&]", "{"] + indent(stmts, 1) + ["}"]
+
+        if not low and not high:
+            return []
+        if not low:
+            return join_call("ifThen", [f"{sel} >= {lit}"], [block(high)])
+        if not high:
+            return join_call("ifThen", [f"{sel} < {lit}"], [block(low)])
+        return join_call("ifThen", [f"{sel} < {lit}"], [block(low), block(high)])
+
+    def switch_lines(self, selector, sty, clauses, ctx):
         runtime_list = len(clauses) > 6
         lines = []
         rendered = []

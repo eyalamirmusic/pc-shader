@@ -5,6 +5,8 @@
 
 #include <eacp/GPU/GPU.h>
 
+#include <cstdlib>
+
 namespace PcShader::Wgsl
 {
 using namespace eacp::GPU;
@@ -52,5 +54,40 @@ inline Int wgslShl(const Int& a, const UInt& amount)
 inline Int wgslShr(const Int& a, const UInt& amount)
 {
     return a >> toInt(amount & 31u);
+}
+
+// A WGSL switch with more than switchTreeMinimum() case values is recorded as a
+// balanced binary tree of ifs over its case values instead of a switch: Mesa
+// lowers a SPIR-V OpSwitch to a linear chain of compares (see
+// native/Spike/RESULTS.md). 0 keeps every switch a switch. The default is
+// SWITCH_TREE_DEFAULT below; WGSL2EDSL_SWITCH_TREE=<n> in the environment, or
+// setting switchTreeMinimum() before a kernel is defined, overrides it.
+#ifndef WGSL2EDSL_SWITCH_TREE_DEFAULT
+#if defined(__linux__)
+#define WGSL2EDSL_SWITCH_TREE_DEFAULT 8
+#else
+#define WGSL2EDSL_SWITCH_TREE_DEFAULT 0
+#endif
+#endif
+
+inline unsigned& switchTreeMinimum()
+{
+    static unsigned minimum = []
+    {
+#ifdef _MSC_VER
+#pragma warning(suppress : 4996)
+#endif
+        const char* text = std::getenv("WGSL2EDSL_SWITCH_TREE");
+        if (text != nullptr && *text != 0)
+            return unsigned(std::strtoul(text, nullptr, 10));
+        return unsigned(WGSL2EDSL_SWITCH_TREE_DEFAULT);
+    }();
+    return minimum;
+}
+
+inline bool switchTree(unsigned caseValues)
+{
+    auto minimum = switchTreeMinimum();
+    return minimum != 0 && caseValues > minimum;
 }
 } // namespace PcShader::Wgsl

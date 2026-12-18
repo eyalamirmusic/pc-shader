@@ -40,6 +40,10 @@ def main(argv=None):
     ap.add_argument("--report", action="store_true", help="print per-function coverage")
     ap.add_argument("--robust", action="store_true",
                     help="clamp dynamic indices into fixed-size stored arrays (Tint's robustness)")
+    ap.add_argument("--switch-tree-floor", type=int, default=4, metavar="N",
+                    help="also emit a balanced if-tree for switches with more than N case "
+                         "values, chosen at run time by PcShader::Wgsl::switchTree "
+                         "(default 4; 0 emits plain switches only)")
     args = ap.parse_args(argv)
 
     sources = []
@@ -51,7 +55,8 @@ def main(argv=None):
         sources.append((os.path.relpath(path), text))
     module = args.module or os.path.splitext(os.path.basename(args.inputs[0]))[0]
     try:
-        result = translate(sources, module, keep_going=args.keep_going, robust=args.robust)
+        result = translate(sources, module, keep_going=args.keep_going, robust=args.robust,
+                           switch_tree_floor=args.switch_tree_floor)
     except WgslError as err:
         print(f"error: {err}", file=sys.stderr)
         return 1
