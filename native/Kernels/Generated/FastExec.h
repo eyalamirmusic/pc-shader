@@ -1150,8 +1150,7 @@ struct FastExec final : ComputeProgram
                                                     auto f8 = (ux.get() >> 8u) & 15u;
                                                     auto f12 = (ux.get() >> 12u) & 15u;
                                                     {
-                                                        auto cases2 = SwitchCases {};
-                                                        cases2.add(caseOf(0, [&]
+                                                        auto clause13 = [&]
                                                         {
                                                             auto wgsl2edsl_brk1 = var(false);
                                                             ifThen(f4 == 1u,
@@ -2418,8 +2417,8 @@ struct FastExec final : ComputeProgram
                                                                                 });
                                                                         });
                                                                 });
-                                                        }));
-                                                        cases2.add(caseOf({1, 2, 3}, [&]
+                                                        };
+                                                        auto clause14 = [&]
                                                         {
                                                             auto wgsl2edsl_brk2 = var(false);
                                                             auto ms = select(is8, unsignedInteger(255u), unsignedInteger(0xFFFFu));
@@ -2462,8 +2461,8 @@ struct FastExec final : ComputeProgram
                                                                         });
                                                                     ip = (ip.get() + ilen) & 0xFFFFu;
                                                                 });
-                                                        }));
-                                                        cases2.add(caseOf(4, [&]
+                                                        };
+                                                        auto clause15 = [&]
                                                         {
                                                             auto wgsl2edsl_brk3 = var(false);
                                                             spin_ip = 0xFFFFFFFFu;
@@ -2617,8 +2616,8 @@ struct FastExec final : ComputeProgram
                                                                                 });
                                                                         });
                                                                 });
-                                                        }));
-                                                        cases2.add(caseOf(5, [&]
+                                                        };
+                                                        auto clause16 = [&]
                                                         {
                                                             auto wgsl2edsl_brk4 = var(false);
                                                             spin_ip = 0xFFFFFFFFu;
@@ -2743,8 +2742,8 @@ struct FastExec final : ComputeProgram
                                                                                 });
                                                                         });
                                                                 });
-                                                        }));
-                                                        cases2.add(caseOf(6, [&]
+                                                        };
+                                                        auto clause17 = [&]
                                                         {
                                                             auto wgsl2edsl_brk5 = var(false);
                                                             spin_ip = 0xFFFFFFFFu;
@@ -2807,8 +2806,8 @@ struct FastExec final : ComputeProgram
                                                                             cs_base = ncs << 4u;
                                                                         });
                                                                 });
-                                                        }));
-                                                        cases2.add(caseOf(7, [&]
+                                                        };
+                                                        auto clause18 = [&]
                                                         {
                                                             auto wgsl2edsl_brk6 = var(false);
                                                             spin_ip = 0xFFFFFFFFu;
@@ -2845,12 +2844,11 @@ struct FastExec final : ComputeProgram
                                                                         });
                                                                     r4 = ((sp0.get() + need) + (uy.get() & 0xFFFFu)) & 0xFFFFu;
                                                                 });
-                                                        }));
-                                                        cases2.add(caseOf(8, [&]
+                                                        };
+                                                        auto clause19 = [&]
                                                         {
                                                             {
-                                                                auto cases1 = SwitchCases {};
-                                                                cases1.add(caseOf(0, [&]
+                                                                auto clause1 = [&]
                                                                 {
                                                                     auto tmp = var(r0.get());
                                                                     auto vr = var(g9(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
@@ -2862,16 +2860,16 @@ struct FastExec final : ComputeProgram
                                                                     r5 = select(f8 == 5u, tmp.get(), r5.get());
                                                                     r6 = select(f8 == 6u, tmp.get(), r6.get());
                                                                     r7 = select(f8 == 7u, tmp.get(), r7.get());
-                                                                }));
-                                                                cases1.add(caseOf(1, [&]
+                                                                };
+                                                                auto clause2 = [&]
                                                                 {
                                                                     r0 = select((r0.get() & 128u) != 0u, ((r0.get() & 255u) | 0xFF00u), (r0.get() & 255u));
-                                                                }));
-                                                                cases1.add(caseOf(2, [&]
+                                                                };
+                                                                auto clause3 = [&]
                                                                 {
                                                                     r2 = select((r0.get() & 0x8000u) != 0u, unsignedInteger(0xFFFFu), unsignedInteger(0u));
-                                                                }));
-                                                                cases1.add(caseOf(3, [&]
+                                                                };
+                                                                auto clause4 = [&]
                                                                 {
                                                                     auto v = var(select((f12 & 2u) != 0u, select((f12 & 1u) != 0u, s3.get(), s2.get()), select((f12 & 1u) != 0u, s1.get(), s0.get())));
                                                                     r0 = select(f8 == 0u, v.get(), r0.get());
@@ -2882,15 +2880,15 @@ struct FastExec final : ComputeProgram
                                                                     r5 = select(f8 == 5u, v.get(), r5.get());
                                                                     r6 = select(f8 == 6u, v.get(), r6.get());
                                                                     r7 = select(f8 == 7u, v.get(), r7.get());
-                                                                }));
-                                                                cases1.add(caseOf(4, [&]
+                                                                };
+                                                                auto clause5 = [&]
                                                                 {
                                                                     auto v = var(g9(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
                                                                     s0 = select(f12 == 0u, v.get(), s0.get());
                                                                     s3 = select(f12 != 0u, v.get(), s3.get());
                                                                     spin_ip = 0xFFFFFFFFu;
-                                                                }));
-                                                                cases1.add(caseOf(5, [&]
+                                                                };
+                                                                auto clause6 = [&]
                                                                 {
                                                                     auto wgsl2edsl_brk7 = var(false);
                                                                     ifThen(f8 == 0u,
@@ -2952,8 +2950,8 @@ struct FastExec final : ComputeProgram
                                                                                         });
                                                                                 });
                                                                         });
-                                                                }));
-                                                                cases1.add(caseOf(6, [&]
+                                                                };
+                                                                auto clause7 = [&]
                                                                 {
                                                                     auto vB = var(g9(f12, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
                                                                     r0 = select(f8 == 0u, vB.get(), r0.get());
@@ -2969,8 +2967,8 @@ struct FastExec final : ComputeProgram
                                                                     s0 = select(is_ds, s0.get(), vC.get());
                                                                     s3 = select(is_ds, vC.get(), s3.get());
                                                                     spin_ip = 0xFFFFFFFFu;
-                                                                }));
-                                                                cases1.add(caseOf(7, [&]
+                                                                };
+                                                                auto clause8 = [&]
                                                                 {
                                                                     auto vB = var(g10b(f12, wgslBool(true), r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get()));
                                                                     auto mA = select((f8 & 4u) != 0u, unsignedInteger(255u), unsignedInteger(0xFF00u));
@@ -2989,8 +2987,8 @@ struct FastExec final : ComputeProgram
                                                                     r1 = select(bC == 1u, ((r1.get() & mC) | wC), r1.get());
                                                                     r2 = select(bC == 2u, ((r2.get() & mC) | wC), r2.get());
                                                                     r3 = select(bC == 3u, ((r3.get() & mC) | wC), r3.get());
-                                                                }));
-                                                                cases1.add(caseOf(8, [&]
+                                                                };
+                                                                auto clause9 = [&]
                                                                 {
                                                                     auto wgsl2edsl_brk8 = var(false);
                                                                     ifThen(((ea == 0xFFFFu) || !(((p + 2u) <= 0xA0000u) || ((p >= 0xD0000u) && ((p + 2u) <= 0xE0000u)))) || is_code_range(p, unsignedInteger(2u)),
@@ -3006,20 +3004,113 @@ struct FastExec final : ComputeProgram
                                                                             m_w16(p, v.get());
                                                                             spin_ip = 0xFFFFFFFFu;
                                                                         });
-                                                                }));
-                                                                cases1.add(defaultCase([&]
+                                                                };
+                                                                auto clause10 = [&]
                                                                 {
                                                                     exit_reason = 2u;
-                                                                }));
-                                                                switchOn(f4, cases1);
+                                                                };
+                                                                if (switchTree(9u))
+                                                                {
+                                                                    auto sel12 = var(f4);
+                                                                    ifThen(sel12.get() < 5u,
+                                                                        [&]
+                                                                        {
+                                                                            ifThen(sel12.get() < 2u,
+                                                                                [&]
+                                                                                {
+                                                                                    ifThen(sel12.get() < 1u,
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause1();
+                                                                                        },
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause2();
+                                                                                        });
+                                                                                },
+                                                                                [&]
+                                                                                {
+                                                                                    ifThen(sel12.get() < 3u,
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause3();
+                                                                                        },
+                                                                                        [&]
+                                                                                        {
+                                                                                            ifThen(sel12.get() < 4u,
+                                                                                                [&]
+                                                                                                {
+                                                                                                    clause4();
+                                                                                                },
+                                                                                                [&]
+                                                                                                {
+                                                                                                    clause5();
+                                                                                                });
+                                                                                        });
+                                                                                });
+                                                                        },
+                                                                        [&]
+                                                                        {
+                                                                            ifThen(sel12.get() < 7u,
+                                                                                [&]
+                                                                                {
+                                                                                    ifThen(sel12.get() < 6u,
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause6();
+                                                                                        },
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause7();
+                                                                                        });
+                                                                                },
+                                                                                [&]
+                                                                                {
+                                                                                    ifThen(sel12.get() < 8u,
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause8();
+                                                                                        },
+                                                                                        [&]
+                                                                                        {
+                                                                                            ifThen(sel12.get() < 9u,
+                                                                                                [&]
+                                                                                                {
+                                                                                                    clause9();
+                                                                                                },
+                                                                                                [&]
+                                                                                                {
+                                                                                                    clause10();
+                                                                                                });
+                                                                                        });
+                                                                                });
+                                                                        });
+                                                                }
+                                                                else
+                                                                {
+                                                                    {
+                                                                        auto cases11 = SwitchCases {};
+                                                                        cases11.add(caseOf(0, [&] { clause1(); }));
+                                                                        cases11.add(caseOf(1, [&] { clause2(); }));
+                                                                        cases11.add(caseOf(2, [&] { clause3(); }));
+                                                                        cases11.add(caseOf(3, [&] { clause4(); }));
+                                                                        cases11.add(caseOf(4, [&] { clause5(); }));
+                                                                        cases11.add(caseOf(5, [&] { clause6(); }));
+                                                                        cases11.add(caseOf(6, [&] { clause7(); }));
+                                                                        cases11.add(caseOf(7, [&] { clause8(); }));
+                                                                        cases11.add(caseOf(8, [&] { clause9(); }));
+                                                                        cases11.add(defaultCase([&] { clause10(); }));
+                                                                        switchOn(f4, cases11);
+                                                                    }
+                                                                }
                                                             }
                                                             ifThen(exit_reason.get() == 0u,
                                                                 [&]
                                                                 {
                                                                     ip = (ip.get() + ilen) & 0xFFFFu;
                                                                 });
-                                                        }));
-                                                        cases2.add(caseOf(9, [&]
+                                                        };
+                                                        auto clause20 = [&]
                                                         {
                                                             auto tk = var(false);
                                                             ifThen(f4 == 0u,
@@ -3033,8 +3124,8 @@ struct FastExec final : ComputeProgram
                                                                     tk = r1.get() == 0u;
                                                                 });
                                                             ip = (ip.get() + select(tk.get(), (uy.get() >> 16u), ilen)) & 0xFFFFu;
-                                                        }));
-                                                        cases2.add(caseOf(10, [&]
+                                                        };
+                                                        auto clause21 = [&]
                                                         {
                                                             auto wgsl2edsl_brk9 = var(false);
                                                             spin_ip = 0xFFFFFFFFu;
@@ -3121,8 +3212,8 @@ struct FastExec final : ComputeProgram
                                                                 {
                                                                     ip = (ip.get() + ilen) & 0xFFFFu;
                                                                 });
-                                                        }));
-                                                        cases2.add(caseOf(11, [&]
+                                                        };
+                                                        auto clause22 = [&]
                                                         {
                                                             auto wgsl2edsl_brk10 = var(false);
                                                             auto va = var(g9(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
@@ -3248,8 +3339,8 @@ struct FastExec final : ComputeProgram
                                                                 {
                                                                     ip = (ip.get() + ilen) & 0xFFFFu;
                                                                 });
-                                                        }));
-                                                        cases2.add(caseOf(12, [&]
+                                                        };
+                                                        auto clause23 = [&]
                                                         {
                                                             auto wgsl2edsl_brk11 = var(false);
                                                             ifThen(f4 == 1u,
@@ -3402,8 +3493,8 @@ struct FastExec final : ComputeProgram
                                                                                 });
                                                                         });
                                                                 });
-                                                        }));
-                                                        cases2.add(caseOf(13, [&]
+                                                        };
+                                                        auto clause24 = [&]
                                                         {
                                                             auto wgsl2edsl_brk12 = var(false);
                                                             spin_ip = 0xFFFFFFFFu;
@@ -3520,8 +3611,8 @@ struct FastExec final : ComputeProgram
                                                                                 });
                                                                         });
                                                                 });
-                                                        }));
-                                                        cases2.add(caseOf(14, [&]
+                                                        };
+                                                        auto clause25 = [&]
                                                         {
                                                             auto wgsl2edsl_brk13 = var(false);
                                                             spin_ip = 0xFFFFFFFFu;
@@ -3669,8 +3760,8 @@ struct FastExec final : ComputeProgram
                                                                             ip = (ip.get() + ilen) & 0xFFFFu;
                                                                         });
                                                                 });
-                                                        }));
-                                                        cases2.add(caseOf(15, [&]
+                                                        };
+                                                        auto clause26 = [&]
                                                         {
                                                             auto wgsl2edsl_brk14 = var(false);
                                                             auto opk = f4 & 3u;
@@ -3769,12 +3860,150 @@ struct FastExec final : ComputeProgram
                                                                             ip = (ip.get() + ilen) & 0xFFFFu;
                                                                         });
                                                                 });
-                                                        }));
-                                                        cases2.add(defaultCase([&]
+                                                        };
+                                                        auto clause27 = [&]
                                                         {
                                                             exit_reason = 2u;
-                                                        }));
-                                                        switchOn(rop, cases2);
+                                                        };
+                                                        if (switchTree(16u))
+                                                        {
+                                                            auto sel29 = var(rop);
+                                                            ifThen(sel29.get() < 9u,
+                                                                [&]
+                                                                {
+                                                                    ifThen(sel29.get() < 5u,
+                                                                        [&]
+                                                                        {
+                                                                            ifThen(sel29.get() < 1u,
+                                                                                [&]
+                                                                                {
+                                                                                    clause13();
+                                                                                },
+                                                                                [&]
+                                                                                {
+                                                                                    ifThen(sel29.get() < 4u,
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause14();
+                                                                                        },
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause15();
+                                                                                        });
+                                                                                });
+                                                                        },
+                                                                        [&]
+                                                                        {
+                                                                            ifThen(sel29.get() < 7u,
+                                                                                [&]
+                                                                                {
+                                                                                    ifThen(sel29.get() < 6u,
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause16();
+                                                                                        },
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause17();
+                                                                                        });
+                                                                                },
+                                                                                [&]
+                                                                                {
+                                                                                    ifThen(sel29.get() < 8u,
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause18();
+                                                                                        },
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause19();
+                                                                                        });
+                                                                                });
+                                                                        });
+                                                                },
+                                                                [&]
+                                                                {
+                                                                    ifThen(sel29.get() < 13u,
+                                                                        [&]
+                                                                        {
+                                                                            ifThen(sel29.get() < 11u,
+                                                                                [&]
+                                                                                {
+                                                                                    ifThen(sel29.get() < 10u,
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause20();
+                                                                                        },
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause21();
+                                                                                        });
+                                                                                },
+                                                                                [&]
+                                                                                {
+                                                                                    ifThen(sel29.get() < 12u,
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause22();
+                                                                                        },
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause23();
+                                                                                        });
+                                                                                });
+                                                                        },
+                                                                        [&]
+                                                                        {
+                                                                            ifThen(sel29.get() < 15u,
+                                                                                [&]
+                                                                                {
+                                                                                    ifThen(sel29.get() < 14u,
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause24();
+                                                                                        },
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause25();
+                                                                                        });
+                                                                                },
+                                                                                [&]
+                                                                                {
+                                                                                    ifThen(sel29.get() < 16u,
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause26();
+                                                                                        },
+                                                                                        [&]
+                                                                                        {
+                                                                                            clause27();
+                                                                                        });
+                                                                                });
+                                                                        });
+                                                                });
+                                                        }
+                                                        else
+                                                        {
+                                                            {
+                                                                auto cases28 = SwitchCases {};
+                                                                cases28.add(caseOf(0, [&] { clause13(); }));
+                                                                cases28.add(caseOf({1, 2, 3}, [&] { clause14(); }));
+                                                                cases28.add(caseOf(4, [&] { clause15(); }));
+                                                                cases28.add(caseOf(5, [&] { clause16(); }));
+                                                                cases28.add(caseOf(6, [&] { clause17(); }));
+                                                                cases28.add(caseOf(7, [&] { clause18(); }));
+                                                                cases28.add(caseOf(8, [&] { clause19(); }));
+                                                                cases28.add(caseOf(9, [&] { clause20(); }));
+                                                                cases28.add(caseOf(10, [&] { clause21(); }));
+                                                                cases28.add(caseOf(11, [&] { clause22(); }));
+                                                                cases28.add(caseOf(12, [&] { clause23(); }));
+                                                                cases28.add(caseOf(13, [&] { clause24(); }));
+                                                                cases28.add(caseOf(14, [&] { clause25(); }));
+                                                                cases28.add(caseOf(15, [&] { clause26(); }));
+                                                                cases28.add(defaultCase([&] { clause27(); }));
+                                                                switchOn(rop, cases28);
+                                                            }
+                                                        }
                                                     }
                                                     ifThen(exit_reason.get() != 0u,
                                                         [&]

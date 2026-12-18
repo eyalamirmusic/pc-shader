@@ -314,6 +314,7 @@ void dumpShaders(const std::string& directory, const eacp::GPU::ShaderGraph& gra
 //      ALU steps with their own constants: same work per iteration whatever
 //      `cases` is, but `cases` times the code.
 //   3: the cases of 2 behind a balanced tree of ifs instead of a switch.
+//   4: the cases of 2 as a two-level switch, on the high then the low bits.
 struct MicroKernel final : ComputeProgram
 {
     MicroKernel(int casesToUse, int workToUse)
@@ -401,6 +402,41 @@ struct MicroKernel final : ComputeProgram
                             i += 1u;
                         });
                });
+        // 4: the same cases as 2, as a switch on the selector's high bits
+        // whose clauses switch on its low bits (16 x 16 for 256 cases).
+        ifThen(mode == 4u,
+               [&]
+               {
+                   loop(i.get() < n,
+                        [&]
+                        {
+                            auto lowBits = caseBits() / 2;
+                            auto lowCount = 1 << lowBits;
+                            auto sel = var((i.get() * 2654435761u) >> (32u - (unsigned) caseBits())).get();
+                            auto outer = SwitchCases {};
+                            for (auto hi = 0; hi * lowCount < cases; ++hi)
+                                outer.add(caseOf(hi,
+                                                 std::function<void()>(
+                                                     [&, hi]
+                                                     {
+                                                         auto inner = SwitchCases {};
+                                                         for (auto lo = 0; lo < lowCount && hi * lowCount + lo < cases; ++lo)
+                                                             inner.add(caseOf(lo,
+                                                                              std::function<void()>(
+                                                                                  [&, c = hi * lowCount + lo]
+                                                                                  {
+                                                                                      for (auto w = 0; w < work; ++w)
+                                                                                      {
+                                                                                          auto k = (unsigned) (c * 7919 + w * 104729 + 1);
+                                                                                          x = (x.get() ^ k) * (k | 1u) + (k >> 3u);
+                                                                                      }
+                                                                                  })));
+                                                         switchOn(sel & (unsigned) (lowCount - 1), inner);
+                                                     })));
+                            switchOn(sel >> (unsigned) lowBits, outer);
+                            i += 1u;
+                        });
+               });
 
         write(out, unsignedInteger(0u), x.get());
     }
@@ -464,6 +500,8 @@ int runMicro()
         {"if-tree 256 cases x 64 ops", 256, 64, 3, 64},
         {"if-tree 256 cases x 1 op", 256, 1, 3, 64},
         {"if-tree 4 cases x 64 ops", 4, 64, 3, 64},
+        {"2-level switch 256 x 64 ops", 256, 64, 4, 64},
+        {"2-level switch 256 x 1 op", 256, 1, 4, 64},
     };
 
     auto outInit = std::vector<std::uint32_t>(4, 0);
@@ -536,9 +574,11 @@ int runGenerated(const Options& options)
 
     auto recordStart = Clock::now();
     auto cpu = Gen::PcCpu {Gen::PcCpu::Entry::Main};
-    std::printf("Generated PcCpu: recorded + emitted in %.1f ms, native source %zu bytes\n",
+    std::printf("Generated PcCpu: recorded + emitted in %.1f ms, native source %zu bytes, "
+                "switches over %u case values as if-trees (WGSL2EDSL_SWITCH_TREE)\n",
                 millisecondsSince(recordStart),
-                cpu.source().source.size());
+                cpu.source().source.size(),
+                PcShader::Wgsl::switchTreeMinimum());
 
     if (!options.dumpShaders.empty())
         dumpShaders(options.dumpShaders, cpu.graph(), "pc_cpu_generated");
