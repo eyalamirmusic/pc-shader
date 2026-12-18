@@ -234,6 +234,8 @@ private:
     // The report cold_finish would leave: no translator request, one-chunk
     // 800-sample packets at `cyclesPerSample`. Written when the clock
     // changes; the host reads it back after each single-chunk packet.
+    // Staged, so it lands in order with the packets in flight (GpuCore
+    // copies it in at the start of the next one) instead of waiting for them.
     void writeReport(std::uint32_t cyclesPerSample)
     {
         if (cyclesPerSample == reportedClock)
@@ -245,7 +247,7 @@ private:
         report.slots = jitSlots;
         report.clock = cyclesPerSample;
         report.samples = packetSamples;
-        buffers->upload(BufferId::IndCompFin, reportOffset, bytesOf(report));
+        buffers->stage(BufferId::IndCompFin, reportOffset, bytesOf(report));
         reportedClock = cyclesPerSample;
     }
 
@@ -265,5 +267,11 @@ private:
 std::unique_ptr<InterpreterKernels> makeInterpreterKernels()
 {
     return std::make_unique<EdslInterpreterKernels>();
+}
+
+void addInterpreterKernels(eacp::GPU::ShaderWarmUp& warmUp)
+{
+    // Constructed as prepare() constructs them, so the sources match.
+    warmUp.addNamed<PcCpuKernel>("PcCpuKernel").addNamed<PcIngestKernel>("PcIngestKernel");
 }
 } // namespace PcShader

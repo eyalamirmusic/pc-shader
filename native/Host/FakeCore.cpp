@@ -70,7 +70,27 @@ void FakeCore::submit(const PacketRequest& request, PacketDone done)
     if (!request.captureAudio)
         result.pcm.clear();
 
-    done(std::move(result));
+    if (deferred)
+        heldCompletions.emplace_back(std::move(done), std::move(result));
+    else
+        done(std::move(result));
+}
+
+void FakeCore::poll()
+{
+    if (deferred)
+        complete(std::min(heldCompletions.size(), pollLimit));
+}
+
+void FakeCore::complete(std::size_t count)
+{
+    // Taken off the queue before each call: a completion may submit again.
+    for (std::size_t i = 0; i < count && !heldCompletions.empty(); ++i)
+    {
+        auto next = std::move(heldCompletions.front());
+        heldCompletions.pop_front();
+        next.first(std::move(next.second));
+    }
 }
 
 void FakeCore::runChunk(const InputPacket& packet, std::vector<float>& pcm)

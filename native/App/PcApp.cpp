@@ -5,7 +5,15 @@
 #include <eacp/Core/App/AppEnvironment.h>
 
 #if PCSHADER_HAS_KERNELS
+#include "KernelLoader.h"
 #include <Gpu/GpuCore.h>
+#else
+namespace PcShader
+{
+class KernelLoader
+{
+};
+} // namespace PcShader
 #endif
 
 #include <cstdio>
@@ -45,19 +53,15 @@ std::vector<Clip> loadEffects()
     return clips;
 }
 
-// The GPU core when the EDSL kernels are linked and come up; FakeCore otherwise.
+// With the EDSL kernels, the loading screen until KernelLoader brings the
+// GPU core up; FakeCore otherwise.
 std::unique_ptr<EmulatorCore> makeCore()
 {
 #if PCSHADER_HAS_KERNELS
-    auto gpu = std::make_unique<GpuCore>(makeInterpreterKernels(), GPU::Device::shared());
-    auto error = std::string {};
-
-    if (gpu->prepare(error))
-        return gpu;
-
-    std::fprintf(stderr, "pc-shader: GPU core unavailable (%s), running FakeCore\n", error.c_str());
-#endif
+    return std::make_unique<LoadingCore>();
+#else
     return std::make_unique<FakeCore>();
+#endif
 }
 } // namespace
 
@@ -98,11 +102,6 @@ PcApp::PcApp()
     , view(machine, audio.get())
     , window(windowOptions())
 {
-#if PCSHADER_HAS_KERNELS
-    if (auto* gpu = dynamic_cast<GpuCore*>(core.get()))
-        view.setGpuCore(gpu);
-#endif
-
     boot();
 
     if (audio && !audio->start())
@@ -123,20 +122,73 @@ PcApp::PcApp()
     view.onButton = [this](CrtButton button) { bezelButton(button); };
     view.onKeySound = [this](int material, bool released) { pressButton(material, released); };
 
-    if (options.smokeFrames > 0)
-        view.quitAfter(options.smokeFrames);
-
-    if (!options.snapshotPath.empty())
-        view.snapshotAfter(options.snapshotFrames, options.snapshotPath);
-
     buildMenus();
     view.focus();
+    startKernels();
 }
 
 PcApp::~PcApp()
 {
     if (audio)
         audio->stop();
+}
+
+void PcApp::armTestModes()
+{
+    if (options.smokeFrames > 0)
+        view.quitAfter(options.smokeFrames);
+
+    if (!options.snapshotPath.empty())
+        view.snapshotAfter(options.snapshotFrames, options.snapshotPath);
+}
+
+void PcApp::startKernels()
+{
+#if PCSHADER_HAS_KERNELS
+    auto* loading = static_cast<LoadingCore*>(core.get());
+    loader = std::make_unique<KernelLoader>();
+
+    loader->onProgress = [this, loading](const KernelLoader::Progress& progress)
+    {
+        loading->setProgress(progress.fraction);
+        view.setLoadingStatus(progress.stage + (progress.fraction >= 0.f
+                                                    ? " " + std::to_string(int(progress.fraction * 100.f)) + "%"
+                                                    : std::string("...")));
+    };
+
+    loader->onDone = [this](std::unique_ptr<GpuCore> gpu, const std::string& error)
+    {
+        view.setLoadingStatus({});
+
+        if (!gpu)
+        {
+            std::fprintf(stderr, "pc-shader: GPU core unavailable (%s), running FakeCore\n", error.c_str());
+            useCore(std::make_unique<FakeCore>(), nullptr);
+            return;
+        }
+
+        auto* raw = gpu.get();
+        useCore(std::move(gpu), raw);
+    };
+
+    loader->start();
+#else
+    armTestModes();
+#endif
+}
+
+// The new core starts from power-on: the BIOS and the disks go in again.
+void PcApp::useCore(std::unique_ptr<EmulatorCore> next, GpuCore* gpu)
+{
+    machine.setCore(*next);
+#if PCSHADER_HAS_KERNELS
+    view.setGpuCore(gpu);
+#else
+    (void) gpu;
+#endif
+    core = std::move(next);
+    boot();
+    armTestModes();
 }
 
 void PcApp::boot()

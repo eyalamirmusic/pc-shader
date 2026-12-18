@@ -148,7 +148,43 @@ VSync polls and keyboard waits in O(1), which the hand-written port does not.
 
 ## The app (`PcShader --smoke`)
 
-Runs over ssh on the Studio (it opens its window on the logged-in desktop): the GPU core comes
-up with the EDSL kernels ("core GpuCore (EDSL kernels)"). 600 refreshes in 10.2 s, but only 25
-packets (21600 samples) were submitted in that time, with 2 audio underruns; the host's pacing
-issues far fewer packets than the frame rate, which needs looking at on the host side.
+Runs over ssh on the Studio (it opens its window on the logged-in desktop). orch/async-dxc,
+2026-12-17:
+
+| | before (61937a2, synchronous packets) | after (asynchronous packets) |
+|---|---|---|
+| `--smoke 600` | 600 refreshes in 39.1 s (15 Hz), 2352 packets, 2 underruns | 600 refreshes in 10.0 s (60 Hz), ~600 packets, 2 underruns |
+
+Each packet is now one command buffer from a ring of four slots (Host/Gpu/GpuCore.h): host
+writes are staged and copied in by the packet's own command buffer, the report and PCM are
+copied into the slot's readback buffer, and completions are delivered in order from the next
+refresh's poll. The guest's speed is the GPU's either way (~0.6 MIPS before orch/perf); the
+window no longer waits for it. The underruns are both in the first second (audio starts before
+the first packet lands).
+
+### Startup (App/KernelLoader.h)
+
+The Split interpreter's pipeline is slow to build on a cold cache, so the window opens on a
+loading screen (LoadingCore: a progress bar on the tube, the stage in the title) while the
+libraries compile on a ShaderWarmUp worker and a worker with its own `GPU::Device` builds the
+pipelines, which leaves the system cache to serve the main thread's `prepare()`.
+
+| | cold | warm (second launch) | window while loading |
+|---|---|---|---|
+| Studio, Metal | 28.4 s, `prepare` 7 ms | 0.0 s | 59.9 Hz |
+| win (D3D12, DXC -O1) | 94.5 s, `prepare` 69 ms | 7.8 s (the DXC compile, which eacp caches in memory only), `prepare` 60 ms | 32 Hz (the session's rate; 32 Hz after too) |
+| linux (Asahi, Vulkan), headless | pipelines 5.4 s | 15 ms | - |
+
+Windows compilers, `--headless --dxc --dxc-args <level>` (libraries on the worker, then
+`prepare` on the main thread, which is where D3D12 builds the pipeline state):
+
+| DXC level | DXC (HLSL to DXIL) | pipeline state (driver) | guest MIPS (1 s run) |
+|---|---|---|---|
+| -O0 | 12.4 s | 122.4 s | 0.09 |
+| -O1 (eacp default) | 16.0 s (20.0 s warm) | 83.2 s cold, 0.37 s cached | 1.4-2.1 |
+| -O3 | 13.4 s | 64.4 s | 0.9 |
+
+FXC: the app before this branch (Workgroup interpreter, no DXC) was still in FXC after 30 min at
+1.3 GB and was stopped; orch/perf saw the same for Split. FXC is not a usable fallback for the
+full interpreter; precompiling DXIL at build time (`eacp_add_precompiled_shaders`, BACKENDS
+dxil) would remove both the download and the per-launch DXC compile.

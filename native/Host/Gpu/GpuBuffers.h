@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace PcShader
@@ -28,10 +29,29 @@ public:
     eacp::GPU::Buffer& operator[](BufferId id) { return *buffers[index(id)]; }
     const eacp::GPU::Buffer& operator[](BufferId id) const { return *buffers[index(id)]; }
 
-    // Host writes, ordered after work already submitted (Buffer::update).
+    // Host writes, ordered after work already submitted (Buffer::update). On
+    // Metal that is a wait for the newest submission, so the packet path
+    // uses stage() instead.
     void upload(BufferId id, std::uint32_t byteOffset, std::span<const std::uint8_t> bytes);
-    void writeInput(const InputPacket& packet);
     void writeViewUniform(const RenderUniform& uniform);
+
+    // A host write that lands in order with the packets, without waiting for
+    // any: queued here, and recorded by GpuCore as a copy at the start of the
+    // next packet's command buffer (before that packet's passes, after every
+    // earlier packet's). For the per-packet words: the input packet and the
+    // report the kernels compute on the host. Offsets and sizes are multiples
+    // of four.
+    struct StagedWrite
+    {
+        BufferId id;
+        std::uint32_t byteOffset = 0;
+        std::vector<std::uint8_t> bytes;
+    };
+
+    void stage(BufferId id, std::uint32_t byteOffset, std::span<const std::uint8_t> bytes);
+    void stageInput(const InputPacket& packet);
+    std::vector<StagedWrite> takeStaged() { return std::exchange(staged, {}); }
+    bool hasStaged() const { return !staged.empty(); }
 
     // Readbacks, waiting for the newest submission (Buffer::read).
     std::vector<std::uint8_t> read(BufferId id, std::uint32_t byteOffset, std::uint32_t bytes) const;
@@ -45,5 +65,6 @@ private:
 
     eacp::GPU::Device& device_;
     std::array<std::unique_ptr<eacp::GPU::Buffer>, bufferCount> buffers;
+    std::vector<StagedWrite> staged;
 };
 } // namespace PcShader
