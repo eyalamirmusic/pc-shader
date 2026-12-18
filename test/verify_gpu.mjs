@@ -1,6 +1,7 @@
 // Automated Real-GPU WebGPU End-to-End Verification Suite (Chrome CDP + Node 24)
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,7 +18,31 @@ const SITE = (() => {
 })();
 const HTTP_PORT = 18086;
 const CDP_PORT = 19223;
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+// Browser: --chrome <path> or CHROME_PATH overrides the per-platform default.
+const CHROME = (() => {
+  const i = process.argv.indexOf('--chrome');
+  if (i > 0) return process.argv[i + 1];
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  if (process.platform === 'win32') {
+    const candidates = [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA]
+      .filter(Boolean)
+      .map((dir) => path.join(dir, 'Google', 'Chrome', 'Application', 'chrome.exe'));
+    return candidates.find((p) => fs.existsSync(p)) || candidates[0];
+  }
+  if (process.platform === 'linux') return 'google-chrome';
+  return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+})();
+// --init-timeout <seconds>: how long to wait for the page's shaders to compile.
+const INIT_TIMEOUT_MS = (() => {
+  const i = process.argv.indexOf('--init-timeout');
+  if (i > 0) return Number(process.argv[i + 1]) * 1000;
+  return EDSL ? 180000 : 20000;
+})();
+// GPU backend flags. macOS: ANGLE on Metal. Windows: Dawn picks D3D12 itself;
+// the ANGLE/GL flags are not needed for WebGPU there.
+const GPU_FLAGS = process.platform === 'darwin'
+  ? ['--use-gl=angle', '--use-angle=metal', '--enable-features=Vulkan,UseSkiaRenderer']
+  : [];
 
 // ASCII char -> XT Set 1 scancode sequence (make + break)
 const CHAR_TO_SC = {
@@ -552,7 +577,7 @@ async function run() {
     });
   await sleep(400);
 
-  const userDataDir = `/tmp/gpu-pc-chrome-${Date.now()}`;
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gpu-pc-chrome-'));
   const chrome = spawn(CHROME, [
     `--remote-debugging-port=${CDP_PORT}`,
     `--user-data-dir=${userDataDir}`,
@@ -560,9 +585,7 @@ async function run() {
     '--mute-audio',
     '--enable-unsafe-webgpu',
     '--autoplay-policy=no-user-gesture-required',
-    '--use-gl=angle',
-    '--use-angle=metal',
-    '--enable-features=Vulkan,UseSkiaRenderer',
+    ...GPU_FLAGS,
     '--no-first-run',
     '--no-default-browser-check',
     '--window-size=1100,900',
@@ -594,7 +617,7 @@ async function run() {
     const t0 = Date.now();
     let status = null;
     // The EDSL build compiles its kernels after the page loads.
-    while (Date.now() - t0 < (EDSL ? 180000 : 20000)) {
+    while (Date.now() - t0 < INIT_TIMEOUT_MS) {
       status = await cdp.eval(`(() => ({
         ready: !!(window.__pcDebug && window.__pcDebug.ready),
         err: ${EDSL
@@ -605,7 +628,22 @@ async function run() {
       if (status.ready || status.err) break;
       await sleep(200);
     }
+    // Requests queue behind the page's own GPU work, so a stuck shader
+    // compile shows up here as a timeout rather than a missing adapter.
+    const adapter = await cdp.eval(`(async () => {
+      if (!navigator.gpu) return 'navigator.gpu missing';
+      const a = await Promise.race([
+        navigator.gpu.requestAdapter({powerPreference: 'high-performance'}),
+        new Promise((r) => setTimeout(() => r('timeout'), 10000)),
+      ]);
+      if (a === 'timeout') return 'requestAdapter() timed out (GPU process busy)';
+      if (!a) return 'requestAdapter() returned null';
+      const i = a.info || {};
+      return [i.vendor, i.architecture, i.device, i.description].filter(Boolean).join(' / ') || 'no adapter info';
+    })()`).catch((e) => 'requestAdapter() threw: ' + e.message);
+    console.log('GPU adapter:', adapter);
     if (status.err) throw new Error('Init/Shader error: ' + status.err);
+    if (!status.ready) console.error('Init status:', JSON.stringify(status));
     assert(status.ready, 'WebGPU shaders compiled & initialized on real GPU');
 
     if (MONITOR) {
@@ -755,9 +793,31 @@ async function run() {
     if (failed > 0) process.exitCode = 1;
   } finally {
     if (cdp) cdp.close();
-    chrome.kill('SIGKILL');
+    // Wait for Chrome to exit so its profile files are released, then remove
+    // the profile; a failed removal is only a warning and never hides results.
+    const exited = chrome.exitCode !== null || chrome.signalCode !== null
+      ? Promise.resolve()
+      : new Promise((resolve) => chrome.once('exit', resolve));
+    if (process.platform === 'win32') {
+      // From an elevated shell Chrome relaunches itself de-elevated outside our
+      // process tree, so kill every chrome.exe using this run's profile dir.
+      try { execFileSync('taskkill', ['/PID', String(chrome.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {}
+      try {
+        execFileSync('powershell', ['-NoProfile', '-Command',
+          `Get-CimInstance Win32_Process -Filter "Name='${path.basename(CHROME)}'" | Where-Object { $_.CommandLine -like '*${path.basename(userDataDir)}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
+        ], { stdio: 'ignore' });
+      } catch {}
+    } else {
+      chrome.kill('SIGKILL');
+    }
     srv.kill('SIGKILL');
-    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 3 });
+    await Promise.race([exited, sleep(5000)]);
+    await sleep(300);
+    try {
+      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch (e) {
+      console.warn(`Warning: could not remove ${userDataDir}: ${e.code || e.message}`);
+    }
   }
 }
 
