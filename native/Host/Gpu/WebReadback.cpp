@@ -5,6 +5,7 @@
 #include <eacp/GPU/WebGPU/WebGPUContext.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 namespace PcShader
@@ -91,10 +92,21 @@ void WebReadback::request(const eacp::GPU::Buffer& source, std::int64_t bytes)
                              0,
                              static_cast<std::size_t>(length),
                              wgpu::CallbackMode::AllowSpontaneous,
-                             [shared, generation](wgpu::MapAsyncStatus status, wgpu::StringView)
+                             [shared, generation](wgpu::MapAsyncStatus status, wgpu::StringView why)
                              {
                                  if (shared->generation != generation)
                                      return;
+
+                                 static auto reported = false;
+
+                                 if (status != wgpu::MapAsyncStatus::Success && !reported)
+                                 {
+                                     reported = true;
+                                     std::fprintf(stderr, "pc-shader: web readback map failed (%d): %.*s\n",
+                                                  static_cast<int>(status),
+                                                  static_cast<int>(why.length == WGPU_STRLEN ? 0 : why.length),
+                                                  why.data ? why.data : "");
+                                 }
 
                                  shared->mapped = status == wgpu::MapAsyncStatus::Success;
                                  shared->done = true;
