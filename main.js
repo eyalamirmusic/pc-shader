@@ -20,6 +20,8 @@ const JIT_SLOTS        = 30;               // Indirect dispatch slots per comput
 const AUDIO_BUF_FLOATS = 4096;
 const AUDIO_LEAD = 2400; // 50 ms including packets still on the GPU
 const INPUT_U32_COUNT  = 64;
+// ?capture starts paused and exposes deterministic packet stepping for test/capture_golden.mjs.
+const CAPTURE = new URLSearchParams(location.search).has('capture');
 
 // Physical key IDs index XT_KEYS in pc_cpu.wgsl. 0..255 are raw test bytes.
 const keyIds = new Map(`
@@ -728,14 +730,13 @@ async function main() {
   }
 
   let autoSlots = JIT_SLOTS, audioPacket = 800, packetOffset = 0;
-  function encodeJitComputePass(enc) {
+  function encodeJitComputePass(enc, slots = speedMode !== 0 ? JIT_SLOTS : autoSlots) {
     const pass = enc.beginComputePass();
     pass.setPipeline(coldInitPipeline);
     pass.setBindGroup(0, coldInitBindGroup);
     pass.dispatchWorkgroups(1, 1, 1);
 
     // Translated packets need fewer trips through the fallback shaders.
-    const slots = speedMode !== 0 ? JIT_SLOTS : autoSlots;
     for (let s = 0; s < slots; s++) {
       pass.setPipeline(compilePipeline);
       pass.setBindGroup(0, compileBindGroup);
@@ -930,7 +931,7 @@ async function main() {
   }
 
   // ---- Pure GPU Inspection Hook (for automated headless GPU testing) ----
-  let autoLoop = true;
+  let autoLoop = !CAPTURE;
   window.__pcDebug = {
     startDisplayTrace() { displayTrace = []; },
     stopDisplayTrace() {
@@ -1059,6 +1060,129 @@ async function main() {
     async displayChanges() { return (await this.readDebugPort())[908]; },
     ready: true,
   };
+
+  if (CAPTURE) window.__pcDebug.capture = createCapture();
+
+  // Golden capture: the harness supplies every input word, so wall-clock time,
+  // host pacing and asynchronous JIT installs cannot change the guest's packet stream.
+  function createCapture() {
+    const FRAME_W = 640, FRAME_H = 480;
+    const RAM_BYTES = 1024 * 1024;
+    const read = (buf, size, offset = 0) => {
+      const stg = device.createBuffer({size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ});
+      const enc = device.createCommandEncoder();
+      enc.copyBufferToBuffer(buf, offset, stg, 0, size);
+      device.queue.submit([enc.finish()]);
+      return stg;
+    };
+    const take = async stg => {
+      await stg.mapAsync(GPUMapMode.READ);
+      const bytes = new Uint8Array(stg.getMappedRange()).slice();
+      stg.destroy();
+      return bytes;
+    };
+    const sha = async bytes => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
+      .map(b => b.toString(16).padStart(2, '0')).join('');
+    const base64 = bytes => {
+      let s = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(s);
+    };
+    const text = vram => {
+      const u = new Uint32Array(vram.buffer, 0, 25 * 80);
+      const lines = [];
+      for (let r = 0; r < 25; r++) {
+        let s = '';
+        for (let c = 0; c < 80; c++) {
+          const ch = u[r * 80 + c] & 0xff;
+          s += ch >= 32 && ch < 127 ? String.fromCharCode(ch) : ' ';
+        }
+        lines.push(s.trimEnd());
+      }
+      return lines;
+    };
+    // The VGA renderer into a fixed-size RGBA target without CRT effects.
+    const framePipeline = device.createRenderPipeline({
+      layout: 'auto',
+      vertex: {module: renderModule, entryPoint: 'vs_main'},
+      fragment: {module: renderModule, entryPoint: 'fs_main', targets: [{format: 'rgba8unorm'}]},
+      primitive: {topology: 'triangle-list'},
+    });
+    const frameView = device.createBuffer({size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
+    const viewWords = new ArrayBuffer(16);
+    new Float32Array(viewWords, 0, 2).set([FRAME_W, FRAME_H]);
+    device.queue.writeBuffer(frameView, 0, viewWords);
+    const frameGroup = device.createBindGroup({
+      layout: framePipeline.getBindGroupLayout(0),
+      entries: [
+        {binding: 0, resource: {buffer: stateBuf}},
+        {binding: 1, resource: {buffer: vgaVramBuf}},
+        {binding: 2, resource: {buffer: frameView}},
+      ],
+    });
+    const frameTex = device.createTexture({size: [FRAME_W, FRAME_H], format: 'rgba8unorm',
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC});
+    async function frame() {
+      const stg = device.createBuffer({size: FRAME_W * FRAME_H * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ});
+      const enc = device.createCommandEncoder();
+      const pass = enc.beginRenderPass({colorAttachments: [{view: frameTex.createView(), loadOp: 'clear',
+        clearValue: {r: 0, g: 0, b: 0, a: 1}, storeOp: 'store'}]});
+      pass.setPipeline(framePipeline);
+      pass.setBindGroup(0, frameGroup);
+      pass.draw(3);
+      pass.end();
+      enc.copyTextureToBuffer({texture: frameTex}, {buffer: stg, bytesPerRow: FRAME_W * 4}, [FRAME_W, FRAME_H]);
+      device.queue.submit([enc.finish()]);
+      return take(stg);
+    }
+    return {
+      // Run one packet from 64 host-supplied input words and hash what it produced.
+      async packet(words, jit = false) {
+        const input = Uint32Array.from(words);
+        if (jit) input[55] = translator.phase;
+        const samples = input[44];
+        if (input[45] || samples < 1 || samples > 2048 || samples * Math.max(20, input[43]) > 1000000) {
+          throw RangeError('Capture packets must fit in one dispatch');
+        }
+        device.queue.writeBuffer(inputBuf, 0, input);
+        const enc = device.createCommandEncoder();
+        encodeJitComputePass(enc, JIT_SLOTS);
+        device.queue.submit([enc.finish()]);
+        const pending = [read(indCompFinBuf, reportBytes, 24), read(audioBuf, samples * 4), read(stateBuf, STATE_BUF_SIZE),
+          read(memBuf, RAM_BYTES), read(vgaVramBuf, VGA_VRAM_SIZE)];
+        const [report, pcm, state, ram, vram] = await Promise.all(pending.map(take));
+        const words32 = new Uint32Array(report.buffer);
+        if (jit) {
+          translator.update(words32[0], words32[1]);
+          // Hold the next packet until a requested compile has installed or failed.
+          while (translator.phase === 2) await new Promise(resolve => setTimeout(resolve, 1));
+        }
+        const [s, r, v, p] = await Promise.all([state, ram, vram, pcm].map(sha));
+        return {
+          phase: input[55], report: [...words32], regs: [...new Uint32Array(state.buffer, 0, 19)],
+          state: s, ram: r, vram: v, pcmHash: p, pcm: base64(pcm), text: text(vram),
+        };
+      },
+      // Full hashes of every guest-visible buffer plus the rendered VGA frame.
+      async snapshot() {
+        const pending = [read(stateBuf, STATE_BUF_SIZE), read(memBuf, MEM_BUF_SIZE), read(vgaVramBuf, VGA_VRAM_SIZE),
+          read(diskBuf, DISK_BUF_SIZE)];
+        const [state, mem, vram, disk] = await Promise.all(pending.map(take));
+        const rgba = await frame();
+        const canvas = new OffscreenCanvas(FRAME_W, FRAME_H);
+        canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer), FRAME_W, FRAME_H), 0, 0);
+        const png = new Uint8Array(await (await canvas.convertToBlob({type: 'image/png'})).arrayBuffer());
+        return {
+          regs: [...new Uint32Array(state.buffer, 0, 19)],
+          state: await sha(state), ram: await sha(mem.subarray(0, RAM_BYTES)), ems: await sha(mem.subarray(RAM_BYTES)),
+          vram: await sha(vram), floppy: await sha(disk.subarray(0, FLOPPY_BUF_SIZE)),
+          hdd: await sha(disk.subarray(HDD_BYTE_OFFSET)), frame: await sha(rgba),
+          png: base64(png), text: text(vram), translated: translator.installed,
+        };
+      },
+      get phase() { return translator.phase; },
+    };
+  }
 
   statusLeft.textContent = 'Running 100% on GPU (WebGPU WGSL)';
   statusLeft.className = 'status-ok';
