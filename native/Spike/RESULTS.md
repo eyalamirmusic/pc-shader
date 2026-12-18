@@ -29,7 +29,7 @@ The fixed cost of a packet round trip is ~0.15 ms, small against a 16.7 ms frame
 | HotState storage | MIPS |
 |---|---|
 | Workgroup memory (default, as the WGSL) | 0.81-0.83 |
-| Private array (`--private-hot`) | did not build: the Metal compiler (AGXMetalG16X) failed with XPC_ERROR_CONNECTION_INTERRUPTED after 178 s and retries |
+| Private array (`--private-hot`) | did not build: the Metal compiler (AGXMetalG16X) failed with XPC_ERROR_CONNECTION_INTERRUPTED after 178 s and retries; reproduced on a second run (194 s) |
 
 At ~0.8 MIPS (about 3.6 cycles per instruction in this mix), the interpreter alone keeps real
 time only up to ~57 cycles per sample (~2.7 MHz emulated): a busy 800-sample packet at main.js's
