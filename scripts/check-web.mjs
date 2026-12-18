@@ -5,6 +5,11 @@
 //
 //   node scripts/check-web.mjs [site dir] [--seconds N] [--shot out.png]
 //                               [--chrome path] [--arg <app argument>]...
+//                               [--wgsl]
+//
+// --wgsl runs the existing WGSL web version (the repo root, serve.mjs)
+// instead, printing its status line ("N Hz · M MHz"): the Phase 6 baseline
+// under the same headless conditions.
 //
 // Exits 0 when the app ran (the title reached "Hz") and the console showed
 // no WebGPU error or abort, 1 otherwise. Chrome and the server are its own
@@ -25,9 +30,11 @@ let chromePath = process.platform === 'darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
   : 'google-chrome';
 const appArgs = [];
+let wgsl = false;
 
 for (let i = 0; i < argv.length; ++i) {
-  if (argv[i] === '--seconds') seconds = Number(argv[++i]);
+  if (argv[i] === '--wgsl') wgsl = true;
+  else if (argv[i] === '--seconds') seconds = Number(argv[++i]);
   else if (argv[i] === '--shot') shot = path.resolve(argv[++i]);
   else if (argv[i] === '--chrome') chromePath = argv[++i];
   else if (argv[i] === '--arg') appArgs.push(argv[++i]);
@@ -96,8 +103,11 @@ class Cdp {
   }
 }
 
-const server = spawn(process.execPath, [path.join(repo, 'scripts', 'serve-web.mjs'), site, '--port', String(httpPort)],
-  { stdio: ['ignore', 'inherit', 'inherit'] });
+const server = wgsl
+  ? spawn(process.execPath, [path.join(repo, 'serve.mjs')],
+    { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, PORT: String(httpPort) } })
+  : spawn(process.execPath, [path.join(repo, 'scripts', 'serve-web.mjs'), site, '--port', String(httpPort)],
+    { stdio: ['ignore', 'inherit', 'inherit'] });
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pcshader-web-chrome-'));
 let chrome = null;
 let ok = false;
@@ -133,7 +143,7 @@ try {
   while (Date.now() - t0 < seconds * 1000) {
     await sleep(1000);
     const state = await cdp.eval(`(() => ({
-      title: document.title,
+      title: ${wgsl ? "document.getElementById('status-left')?.textContent || ''" : 'document.title'},
       isolated: self.crossOriginIsolated,
       message: document.getElementById('message')?.textContent || '',
     }))()`);
