@@ -403,6 +403,7 @@ int runGenerated(const Options& options)
             for (auto word: counters)
                 std::printf(" %x", word);
             std::printf("\n");
+            std::fprintf(stderr, "packet %d: %.2f ms\n", p, ms);
         }
 
         auto inst = ((std::uint64_t) counters[19] << 32u) | counters[18];
