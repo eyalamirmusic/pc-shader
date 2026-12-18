@@ -1368,7 +1368,9 @@ class Translator:
             return SWIZZLE[arg]
         r = self.const_eval(arg, ctx)
         if r is None:
-            raise self.error("dynamic vector component assignment", line)
+            # A dynamic component: the EDSL has no v[i], so it is read with a
+            # select chain and written by rebuilding the vector.
+            return self.index_value(arg, ctx)
         return r.value
 
     def read_place(self, place, ctx):
@@ -1379,6 +1381,8 @@ class Translator:
         if k == "var_member":
             return R(f"{b.cpp}.get().{cpp_ident(place['member'])}", place["ty"])
         if k == "var_component":
+            if isinstance(place["comp"], str):
+                return R(dynamic_component(f"{b.cpp}.get()", place["comp"], b.ty.n), place["ty"])
             return R(f"{b.cpp}.get().{XYZW[place['comp']]}()", place["ty"])
         if k == "parray":
             return R(f"{b.cpp}[{place['index']}]", place["ty"])
@@ -1402,6 +1406,14 @@ class Translator:
         if k == "var_component":
             vt = b.ty
             comps = []
+            if isinstance(place["comp"], str):
+                tmp = self.fresh("component")
+                idx = self.fresh("componentIndex")
+                for i in range(vt.n):
+                    comps.append(f"select({idx} == {i}u, {tmp}, {b.cpp}.get().{XYZW[i]}())")
+                return [f"auto {tmp} = {self.handle(r, ty)};",
+                        f"auto {idx} = UInt({place['comp']});",
+                        f"{b.cpp} = {edsl_ctor(vt)}({', '.join(comps)});"]
             for i in range(vt.n):
                 comps.append(self.handle(r, ty) if i == place["comp"] else f"{b.cpp}.get().{XYZW[i]}()")
             return [f"{b.cpp} = {edsl_ctor(vt)}({', '.join(comps)});"]
@@ -1712,8 +1724,11 @@ class Translator:
                 if isinstance(ty, Vec):
                     i = self.const_eval(arg, ctx)
                     if i is None:
-                        raise self.error("dynamic index into a vector value is not supported by the EDSL", line)
-                    r = R(f"{self.paren(r)}.{XYZW[i.value]}()", ty.elem)
+                        if r.const:
+                            raise self.error("dynamic index into a constant vector", line)
+                        r = R(dynamic_component(self.paren(r), self.index_value(arg, ctx), ty.n), ty.elem)
+                    else:
+                        r = R(f"{self.paren(r)}.{XYZW[i.value]}()", ty.elem)
                 else:
                     raise self.error(f"indexing a {ty} value", line)
         return r
@@ -1845,6 +1860,22 @@ class Translator:
             if isinstance(cty, Scalar) and not (f.const and t.const):
                 return R(f"select({cond}, {self.operand(t, cty)}, {self.operand(f, cty)})", cty)
             return R(f"select({cond}, {self.handle(t, cty)}, {self.handle(f, cty)})", cty)
+        if name in BUILTIN_BOOL and len(args) == 1:
+            inner = args[0]
+            while isinstance(inner, A.Paren):
+                inner = inner.inner
+            if isinstance(inner, A.Binary) and inner.op in ("==", "!=", "<", ">", "<=", ">="):
+                l = self.value(inner.left, ctx, None)
+                r = self.value(inner.right, ctx, None)
+                if isinstance(l.ty, Vec) or isinstance(r.ty, Vec):
+                    # any(a != b) / all(a == b) componentwise: the EDSL has
+                    # no bool vectors.
+                    vty = concrete(self.unify(l.ty, r.ty, line))
+                    lt, rt = self.handle(l, vty), self.handle(r, vty)
+                    parts = [f"({self.paren(R(lt, vty, binary=True))}.{XYZW[i]}() {inner.op} "
+                             f"{self.paren(R(rt, vty, binary=True))}.{XYZW[i]}())" for i in range(vty.n)]
+                    joiner = " || " if name == "any" else " && "
+                    return R(joiner.join(parts), BOOL, binary=True)
         if name in BUILTIN_SAME or name in BUILTIN_SCALAR or name in BUILTIN_BOOL:
             rs = [self.value(a, ctx, want if name in BUILTIN_SAME else None) for a in args]
             ty = rs[0].ty
@@ -2191,6 +2222,15 @@ class Translator:
         lines.append("vertexStage(vertex);")
         lines.append(f"setFragment({f['cpp']}({', '.join(f['args'])}));")
         return lines
+
+
+def dynamic_component(vec, index, n):
+    """vec[index] for a runtime index, as a select chain (index past the end
+    reads the last component, as WGSL's clamped index would)."""
+    text = f"{vec}.{XYZW[n - 1]}()"
+    for i in range(n - 2, -1, -1):
+        text = f"select(({index}) == {i}u, {vec}.{XYZW[i]}(), {text})"
+    return text
 
 
 def has_switch_break(st):

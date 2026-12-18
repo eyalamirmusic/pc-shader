@@ -1,10 +1,14 @@
-// Compile check of the generated pc_cpu kernel (native/Kernels/Generated/PcCpu.h,
-// translated from shaders/pc_cpu.wgsl + speaker.wgsl with --keep-going, so the
-// functions the translator could not handle are stubs). Records every entry
-// point, emits its source for this backend and builds the pipeline. Nothing is
-// dispatched. With PARITY_DUMP_DIR set, each entry's source is written there.
+// Compile check of the generated compute kernels (native/Kernels/Generated):
+// pc_cpu, fast_exec (each with speaker.wgsl appended, as main.js does),
+// uop_compile and translate (its emit("...") calls interned, as translator.js
+// does). Records every entry point, emits its source for this backend and
+// builds the pipeline. Nothing is dispatched. With PARITY_DUMP_DIR set, each
+// entry's source is written there.
 
+#include "FastExec.h"
 #include "PcCpu.h"
+#include "Translate.h"
+#include "UopCompile.h"
 
 #include <eacp/GPU/Dxc/DxcResource.h>
 
@@ -20,7 +24,7 @@ using namespace eacp;
 
 namespace
 {
-using Kernel = PcShader::Generated::PcCpu::PcCpu;
+namespace Gen = PcShader::Generated;
 
 // On Windows, PARITY_DXC=1 compiles through DXC (fetched into eacp's per-user
 // cache) instead of FXC.
@@ -44,7 +48,8 @@ void useDxcIfAsked()
     (void) once;
 }
 
-void compileEntry(Kernel::Entry entry, const char* name)
+template <typename Kernel>
+void compileEntry(typename Kernel::Entry entry, const std::string& name)
 {
     useDxcIfAsked();
 
@@ -57,12 +62,12 @@ void compileEntry(Kernel::Entry entry, const char* name)
     const auto& text = kernel.source().source;
 
     if (auto* dir = std::getenv("PARITY_DUMP_DIR"))
-        std::ofstream(std::string(dir) + "/pc_cpu_" + name + ".txt") << text;
+        std::ofstream(std::string(dir) + "/" + name + ".txt") << text;
 
     kernel.prepare();
 
-    std::printf("pc_cpu %s: %zu bytes of source, pipeline %s\n",
-                name,
+    std::printf("%s: %zu bytes of source, pipeline %s\n",
+                name.c_str(),
                 text.size(),
                 kernel.isValid() ? "valid" : "INVALID");
 
@@ -70,13 +75,35 @@ void compileEntry(Kernel::Entry entry, const char* name)
 }
 } // namespace
 
-auto tMain = test("PcCpuCompile/main") = [] { compileEntry(Kernel::Entry::Main, "main"); };
+auto tMain = test("PcCpuCompile/main") = []
+{ compileEntry<Gen::PcCpu::PcCpu>(Gen::PcCpu::PcCpu::Entry::Main, "pc_cpu_main"); };
 
 auto tColdInit = test("PcCpuCompile/coldInit") = []
-{ compileEntry(Kernel::Entry::ColdInit, "cold_init"); };
+{ compileEntry<Gen::PcCpu::PcCpu>(Gen::PcCpu::PcCpu::Entry::ColdInit, "pc_cpu_cold_init"); };
 
 auto tColdStep = test("PcCpuCompile/coldStep") = []
-{ compileEntry(Kernel::Entry::ColdStep, "cold_step"); };
+{ compileEntry<Gen::PcCpu::PcCpu>(Gen::PcCpu::PcCpu::Entry::ColdStep, "pc_cpu_cold_step"); };
 
 auto tColdFinish = test("PcCpuCompile/coldFinish") = []
-{ compileEntry(Kernel::Entry::ColdFinish, "cold_finish"); };
+{ compileEntry<Gen::PcCpu::PcCpu>(Gen::PcCpu::PcCpu::Entry::ColdFinish, "pc_cpu_cold_finish"); };
+
+auto tFastMain = test("KernelCompile/fastExecMain") = []
+{ compileEntry<Gen::FastExec::FastExec>(Gen::FastExec::FastExec::Entry::FastMain, "fast_exec_main"); };
+
+auto tCompilePage = test("KernelCompile/uopCompilePage") = []
+{
+    compileEntry<Gen::UopCompile::UopCompile>(Gen::UopCompile::UopCompile::Entry::CompilePage,
+                                              "uop_compile_page");
+};
+
+auto tScan = test("KernelCompile/translateScan") = []
+{ compileEntry<Gen::Translate::Translate>(Gen::Translate::Translate::Entry::Scan, "translate_scan"); };
+
+auto tGenerate = test("KernelCompile/translateGenerate") = []
+{
+    compileEntry<Gen::Translate::Translate>(Gen::Translate::Translate::Entry::Generate,
+                                            "translate_generate");
+};
+
+auto tExpand = test("KernelCompile/translateExpand") = []
+{ compileEntry<Gen::Translate::Translate>(Gen::Translate::Translate::Entry::Expand, "translate_expand"); };
