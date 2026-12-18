@@ -11,6 +11,7 @@
 //            [--overhead N] [--private-hot]
 
 #include <PcCpuKernel.h>
+#include <PcReset.h>
 #include <TextModeKernel.h>
 
 #include <eacp/Core/App/App.h>
@@ -92,95 +93,6 @@ std::vector<std::uint8_t> readFile(const std::filesystem::path& path)
 {
     auto file = std::ifstream(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-}
-
-unsigned bcd(unsigned value)
-{
-    return ((value / 10u) << 4u) | (value % 10u);
-}
-
-// pc_reset and ingest_host_input's disk and clock fields, on the host: the
-// spike starts from a reset machine rather than porting the reset kernel.
-std::vector<std::uint32_t> resetState(unsigned floppyBytes)
-{
-    auto st = std::vector<std::uint32_t>((std::size_t) (stateBytes / 4), 0u);
-
-    st[St::sregs + 1] = 0xF000u;
-    st[St::ip] = 0xFFF0u;
-    st[St::flags] = FLAGS_FIXED_ON;
-
-    st[St::picVecBase] = 0x08u;
-    st[St::pic2Imr] = 0xFFu;
-    st[St::pic2VecBase] = 0x70u;
-
-    for (auto c = 0u; c < 3u; ++c)
-    {
-        st[St::pitReload + c] = 65536u;
-        st[St::pitCount + c] = 65536u;
-        st[St::pitMode + c] = 3u;
-        st[St::pitAccess + c] = 3u;
-        st[St::pitOut + c] = 1u;
-    }
-    st[St::pit2Period] = 65536u;
-    st[St::port64Status] = 0x14u;
-    st[St::uartLsr] = 0x60u;
-
-    st[St::floppySectors] = floppyBytes / 512u;
-    st[St::floppyHeads] = 2u;
-    st[St::floppyCyls] = st[St::floppySectors] == 720u ? 40u : 80u;
-    switch (st[St::floppySectors])
-    {
-        case 720u:
-        case 1440u:
-            st[St::floppySpt] = 9u;
-            break;
-        case 2400u:
-            st[St::floppySpt] = 15u;
-            break;
-        case 5760u:
-            st[St::floppySpt] = 36u;
-            break;
-        default:
-            st[St::floppySpt] = 18u;
-    }
-    st[St::bootDrive] = 0u;
-
-    auto now = std::time(nullptr);
-    auto local = *std::localtime(&now);
-    auto year = (unsigned) local.tm_year + 1900u;
-    st[St::rtcYmd] = (bcd(year / 100u) << 24u) | (bcd(year % 100u) << 16u)
-                     | (bcd((unsigned) local.tm_mon + 1u) << 8u)
-                     | bcd((unsigned) local.tm_mday);
-    st[St::rtcHms] = (bcd((unsigned) local.tm_hour) << 16u)
-                     | (bcd((unsigned) local.tm_min) << 8u) | bcd((unsigned) local.tm_sec);
-    st[St::rtcDow] = (unsigned) local.tm_wday + 1u;
-
-    st[St::vgaMiscOut] = 0x67u;
-    st[St::vgaSr + 0] = 0x03u;
-    st[St::vgaSr + 2] = 0x03u;
-    st[St::vgaSr + 4] = 0x02u;
-    st[St::vgaGc + 5] = 0x10u;
-    st[St::vgaGc + 6] = 0x0Eu;
-    st[St::vgaGc + 8] = 0xFFu;
-    st[St::vgaCr + 0x01] = 79u;
-    st[St::vgaCr + 0x07] = 0x1Fu;
-    st[St::vgaCr + 0x09] = 0x4Fu;
-    st[St::vgaCr + 0x0A] = 0x0Du;
-    st[St::vgaCr + 0x0B] = 0x0Eu;
-    st[St::vgaCr + 0x12] = 0x8Fu;
-    st[St::vgaCr + 0x13] = 40u;
-    st[St::vgaCr + 0x17] = 0xA3u;
-    st[St::vgaCr + 0x18] = 0xFFu;
-    for (auto i = 0u; i < 16u; ++i)
-        st[St::vgaAc + i] = i;
-    st[St::vgaAc + 0x10] = 0x0Cu;
-    st[St::vgaAc + 0x12] = 0x0Fu;
-    st[St::vgaDacMask] = 0xFFu;
-    st[St::vgaCgaMode] = 0x29u;
-    st[St::vgaCgaColor] = 0x30u;
-    st[St::vgaStatus1] = 750u;
-
-    return st;
 }
 
 // A boot sector that never stops: ADD/XOR/INC/MOV [mem]/DEC/JNZ/JMP, for a
@@ -377,7 +289,7 @@ int run()
     floppy.resize((floppy.size() + 3) & ~std::size_t(3));
 
     auto bios = readFile(options.root / "bios" / "bios.bin");
-    if (bios.size() != (std::size_t) biosBytes)
+    if (bios.size() != (std::size_t) biosRomBytes)
     {
         std::printf("pc-spike: expected a 64 KB bios/bios.bin under %s\n", options.root.string().c_str());
         return 1;
@@ -385,7 +297,7 @@ int run()
 
     auto memory = std::vector<std::uint8_t>((std::size_t) memBytes, 0);
     std::memcpy(memory.data() + biosAddress, bios.data(), bios.size());
-    auto initialState = resetState((unsigned) floppy.size());
+    auto initialState = resetState(resetConfigNow((unsigned) floppy.size()));
 
     auto stateBuffer = device.makeBuffer(initialState.data(), stateBytes, eacp::GPU::BufferUsage::Storage);
     auto memBuffer = device.makeBuffer(memory.data(), memBytes, eacp::GPU::BufferUsage::Storage);

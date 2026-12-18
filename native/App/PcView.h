@@ -34,7 +34,12 @@ public:
 
 #if PCSHADER_HAS_KERNELS
     // Draw through the GPU core rather than a CPU framebuffer.
-    void setGpuCore(GpuCore* core) { gpuCore = core; }
+    void setGpuCore(GpuCore* core)
+    {
+        gpuCore = core;
+        if (gpuCore)
+            gpuCore->setDisplaySampleCount(sampleCount());
+    }
 #endif
 
     void update(eacp::Threads::FrameTime) override;
