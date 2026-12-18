@@ -64,9 +64,11 @@ static_assert(CompFin::words * 4 == sizeof(CompFinArgs));
 static_assert(CompFin::request * 4 == reportOffset);
 static_assert(CompFin::fin_x * 4 == finishArgsOffset);
 static_assert(State::words * 4 <= stateBufBytes);
-// vga_render and fast_exec read the same PcState as pc_cpu writes.
+// vga_render, fast_exec and uop_compile read the same PcState as pc_cpu
+// writes (theirs are prefixes of it).
 static_assert(Gen::VgaRender::Layout::PcState::vga_cr == State::vga_cr);
-static_assert(Gen::FastExec::Layout::PcState::words == State::words);
+static_assert(Gen::FastExec::Layout::PcState::fs_state == State::fs_state);
+static_assert(Gen::UopCompile::Layout::PcStateHeader::fs_state == State::fs_state);
 
 // What an indirect dispatch's bounds guard compares the thread index with:
 // the grid is decided on the GPU, so this is a capacity that never cuts it.
