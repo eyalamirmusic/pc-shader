@@ -30,6 +30,32 @@ LoadingCore::LoadingCore()
     draw();
 }
 
+void LoadingCore::writeDisk(std::uint32_t byteOffset, std::span<const std::uint8_t> bytes)
+{
+    auto end = std::min<std::size_t>(diskBufBytes, std::size_t(byteOffset) + bytes.size());
+
+    if (byteOffset >= end)
+        return;
+
+    if (disk.size() < end)
+        disk.resize(end, 0);
+
+    std::copy_n(bytes.begin(), end - byteOffset, disk.begin() + byteOffset);
+}
+
+std::vector<std::uint8_t> LoadingCore::readDisk(std::uint32_t byteOffset, std::uint32_t bytes)
+{
+    auto out = std::vector<std::uint8_t>(bytes, 0);
+
+    if (byteOffset < disk.size())
+    {
+        auto n = std::min<std::size_t>(bytes, disk.size() - byteOffset);
+        std::copy_n(disk.begin() + byteOffset, n, out.begin());
+    }
+
+    return out;
+}
+
 void LoadingCore::submit(const PacketRequest& request, PacketDone done)
 {
     auto result = PacketResult {};

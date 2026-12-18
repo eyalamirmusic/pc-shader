@@ -21,6 +21,19 @@ from .types import (AFLOAT, AINT, BOOL, F32, I32, U32, Array, Atomic, Scalar,
                     StructTy, Vec, align_size_words, array_stride_words,
                     concrete, edsl_type, f32_round, struct_offsets)
 
+# eacp's ComputePass::portableBufferSlots: the storage buffers a generated
+# kernel may bind. D3D12's root signature has no register past it (a bind
+# there is dropped and reads zeroes) and it is WebGPU's default limit.
+PORTABLE_BUFFER_SLOTS = 8
+
+
+class SlotLimitError(WgslError):
+    """A kernel binds more storage buffers than every backend has; never
+    stubbed by --keep-going."""
+
+    def __init__(self, message):
+        Exception.__init__(self, message)
+
 CPP_RESERVED = {
     "alignas", "alignof", "and", "asm", "auto", "bool", "break", "case", "catch",
     "char", "class", "const", "constexpr", "continue", "default", "delete", "do",
@@ -569,9 +582,12 @@ class Translator:
         self.collect()
         self.out_structs = []
         self.layouts = {}
-        self.members = []          # (decl text, member name, comment)
-        self.module_decls = []     # lines inside define() before functions
-        self.workgroup_zero = []   # (cpp, word count, element type) of workgroup vars
+        # Each of these is tagged with the WGSL global it belongs to (None:
+        # every entry point has it), so an entry point's kernel declares only
+        # what that entry point uses, as WebGPU's auto layout binds only that.
+        self.members = []          # (decl text, member name, comment, global)
+        self.module_decls = []     # (global, line inside define() before functions)
+        self.workgroup_zero = []   # (cpp, word count, element type, global) of workgroup vars
         self.function_text = {}
         self.need_lengths = set()
         self.varyings = {}
@@ -581,6 +597,7 @@ class Translator:
         if "compute" in kinds and kinds - {"compute"}:
             raise self.error("a module mixing compute and render entry points", entries[0].where)
         self.is_render = bool(kinds) and "compute" not in kinds
+        self.entry_uses = {f.name: self.statically_used(f.name) for f in entries}
 
         for name, (v, t, sym) in self.consts.items():
             self.module_bindings[name] = Binding("const", sym, t, value=v)
@@ -594,7 +611,7 @@ class Translator:
                 r = self.const_eval(d.init, Ctx("<o>", None, "module"))
                 default = ", " + self.lit(r, ty)
             cpp = cpp_ident(name)
-            self.module_decls.append(f"auto {cpp} = overrideConstant<{edsl_type(ty)}>(\"{name}\"{default});")
+            self.module_decls.append((None, f"auto {cpp} = overrideConstant<{edsl_type(ty)}>(\"{name}\"{default});"))
             self.module_bindings[name] = Binding("let", cpp, ty)
 
         order = self.function_order()
@@ -666,6 +683,36 @@ class Translator:
             visit(name)
         return order
 
+    def statically_used(self, entry):
+        """The functions an entry point reaches and the module variables they
+        name: WGSL's statically used set, which is what WebGPU's auto layout
+        binds. A local that shadows a global counts the global too, which only
+        ever binds one buffer more than needed."""
+        functions = set()
+        names = set()
+        todo = [entry]
+        while todo:
+            name = todo.pop()
+            if name in functions:
+                continue
+            functions.add(name)
+            calls = set()
+            self.walk_calls(self.functions[name].body, calls)
+            todo += [c for c in calls if c in self.functions]
+            self.walk_idents(self.functions[name].body, names)
+        return functions, {n for n in names if n in self.globals}
+
+    def walk_idents(self, node, found):
+        if isinstance(node, A.Ident):
+            found.add(node.name)
+        if isinstance(node, A.Node):
+            for v in vars(node).values():
+                if isinstance(v, A.Node):
+                    self.walk_idents(v, found)
+                elif isinstance(v, list):
+                    for x in v:
+                        self.walk_idents(x, found)
+
     def walk_calls(self, node, found):
         if isinstance(node, A.Call):
             found.add(node.name)
@@ -701,11 +748,11 @@ class Translator:
                         raise self.error(f"uniform member {name}.{fname} must be a scalar or vector", g.where)
                     mcpp = f"{name}_{fname}"
                     self.members.append((f"Uniform<{edsl_type(ft)}> {mcpp};", mcpp,
-                                         f"{where} {name}.{fname}"))
+                                         f"{where} {name}.{fname}", name))
                     fields[fname] = (mcpp, ft)
                 self.module_bindings[name] = Binding("uniform_struct", cpp, ty, fields=fields)
             else:
-                self.members.append((f"Uniform<{edsl_type(ty)}> {cpp};", cpp, f"{where} {name}"))
+                self.members.append((f"Uniform<{edsl_type(ty)}> {cpp};", cpp, f"{where} {name}", name))
                 self.module_bindings[name] = Binding("let", cpp, ty)
         elif g.space == "workgroup":
             self.declare_workgroup(name, cpp, ty, g)
@@ -718,11 +765,11 @@ class Translator:
             if isinstance(ty, Array):
                 if not (isinstance(ty.elem, (Scalar, Vec, StructTy))):
                     raise self.error("private arrays of arrays are not supported", g.where)
-                self.module_decls.append(f"auto {cpp} = moduleArray<{edsl_type(ty.elem)}, {ty.count}>();")
+                self.module_decls.append((name, f"auto {cpp} = moduleArray<{edsl_type(ty.elem)}, {ty.count}>();"))
                 self.module_bindings[name] = Binding("parray", cpp, ty)
             else:
                 init_text = self.handle(init, ty) if g.init is not None else self.zero(ty)
-                self.module_decls.append(f"auto {cpp} = moduleVar({init_text});")
+                self.module_decls.append((name, f"auto {cpp} = moduleVar({init_text});"))
                 self.module_bindings[name] = Binding("var", cpp, ty)
         else:
             raise self.error(f"var<{g.space}> is not supported", g.where)
@@ -749,7 +796,7 @@ class Translator:
         elem = ty.elem if isinstance(ty, Array) else None
         if isinstance(elem, Atomic):
             kind = "AtomicBuffer" if elem.elem == U32 else "IntAtomicBuffer"
-            self.members.append((f"Uniform<{kind}> {cpp};", cpp, f"{where} {name}: {ty}"))
+            self.members.append((f"Uniform<{kind}> {cpp};", cpp, f"{where} {name}: {ty}", name))
             self.module_bindings[name] = Binding("atomic_buffer", cpp, ty)
             return
         if self.contains_atomic(ty):
@@ -759,7 +806,7 @@ class Translator:
         kind = f"{prefix}{'Output' if writable else 'Input'}Buffer"
         if self.is_render and writable:
             raise self.error(f"render stages cannot write storage ({name})", self.globals[name].where)
-        self.members.append((f"Uniform<{kind}> {cpp};", cpp, f"{where} {name}: {ty}, {access}"))
+        self.members.append((f"Uniform<{kind}> {cpp};", cpp, f"{where} {name}: {ty}, {access}", name))
         self.module_bindings[name] = Binding("words", cpp, ty, native=native, writable=writable,
                                              space="storage")
         if isinstance(ty, StructTy):
@@ -780,9 +827,9 @@ class Translator:
         if isinstance(ty, Atomic) or (isinstance(ty, Array) and isinstance(ty.elem, Atomic)):
             count = 1 if isinstance(ty, Atomic) else ty.count
             elem = ty.elem if isinstance(ty, Atomic) else ty.elem.elem
-            self.module_decls.append(f"auto {cpp} = sharedAtomic<{edsl_type(elem)}>({count});")
+            self.module_decls.append((name, f"auto {cpp} = sharedAtomic<{edsl_type(elem)}>({count});"))
             self.module_bindings[name] = Binding("shared_atomic", cpp, ty)
-            self.workgroup_zero.append((cpp, str(count), elem))
+            self.workgroup_zero.append((cpp, str(count), elem, name))
             return
         if self.contains_atomic(ty):
             raise self.error("atomics inside a workgroup struct are not supported", g.where)
@@ -793,17 +840,19 @@ class Translator:
             count = f"Layout::{ty.name}::words"
         else:
             count = str(size)
-        self.module_decls.append(f"auto {cpp} = shared<{edsl_type(native)}>({count});")
+        self.module_decls.append((name, f"auto {cpp} = shared<{edsl_type(native)}>({count});"))
         self.module_bindings[name] = Binding("words", cpp, ty, native=native, writable=True,
                                              space="workgroup")
-        self.workgroup_zero.append((cpp, count, native))
+        self.workgroup_zero.append((cpp, count, native, name))
 
-    def zero_workgroup(self, lanes):
+    def zero_workgroup(self, lanes, used):
         """WGSL zero-initialises workgroup memory when a workgroup starts;
-        Vulkan, D3D12 and Metal do not. Each entry point clears it first,
-        the lanes striding over the words, then waits at a barrier."""
+        Vulkan, D3D12 and Metal do not. Each entry point clears what it
+        uses first, the lanes striding over the words, then waits at a barrier."""
         lines = []
-        for cpp, count, elem in self.workgroup_zero:
+        for cpp, count, elem, name in self.workgroup_zero:
+            if name not in used:
+                continue
             zero = self.zero(elem)
             first = "localIndex()" if lanes > 1 else "0u"
             lines += ["{",
@@ -947,7 +996,8 @@ class Translator:
             else:
                 self.bind(ctx, p.name, Binding("builtin_vec", f"uint3({', '.join(comps)})", pt, comps=comps))
         body = self.block_lines(f.body.stmts, ctx)
-        return (dims[0], self.zero_workgroup(dims[0]) + getattr(ctx, "hoisted", []) + body)
+        used = self.entry_uses[f.name][1]
+        return (dims[0], self.zero_workgroup(dims[0], used) + getattr(ctx, "hoisted", []) + body)
 
     def render_entry(self, f, kind):
         ctx = Ctx(f.name, None, kind)
@@ -2115,7 +2165,8 @@ class Translator:
             if member not in self.need_lengths:
                 self.need_lengths.add(member)
                 self.members.append((f"Uniform<UInt> {member};", member,
-                                     f"arrayLength(&{node.name}): the EDSL has no arrayLength, so the host sets it"))
+                                     f"arrayLength(&{node.name}): the EDSL has no arrayLength, so the host sets it",
+                                     node.name))
             return R(member, U32)
         if name in ATOMIC_RMW or name in ("atomicLoad", "atomicStore"):
             target = self.atomic_target(args[0], ctx, line)
@@ -2272,7 +2323,7 @@ class Translator:
             out.append(f"    EACP_SHADER_STRUCT({st.name}, {', '.join(cpp_ident(n) for n, _ in st.members)})")
             out.append("};")
             out.append("")
-        fn_lines = []
+        functions = []   # (name, lines) in definition order
         entry_bodies = {}
         render = {}
         for name, kind, text in bodies:
@@ -2281,20 +2332,21 @@ class Translator:
             elif kind in ("vertex", "fragment"):
                 if isinstance(text, dict):
                     render[kind] = text
-                    fn_lines += text["lines"]
-                    fn_lines.append("")
+                    functions.append((name, text["lines"] + [""]))
                 else:
-                    fn_lines += text
+                    functions.append((name, text))
             else:
-                fn_lines += text
-                fn_lines.append("")
+                functions.append((name, text + [""]))
         cls = camel(self.module_name)
-        define = []
-        define += self.module_decls
-        if self.module_decls:
-            define.append("")
-        define += fn_lines
-        members = self.members
+
+        def define_for(used_functions, used_globals):
+            decls = [line for g, line in self.module_decls if g is None or g in used_globals]
+            lines = decls + ([""] if decls else [])
+            for name, text in functions:
+                if used_functions is None or name in used_functions:
+                    lines += text
+            return lines
+
         if self.is_render:
             out.append(f"struct {cls} final : ShaderProgram")
             out.append("{")
@@ -2302,73 +2354,109 @@ class Translator:
             out.append("")
             out.append("    void define() override")
             out.append("    {")
-            body = list(define)
+            body = define_for(None, set(self.globals))
             body += self.render_wiring(render)
             out += indent(body, 2)
             out.append("    }")
             out.append("")
             out += self.literal_helpers(render=True)
+            out += self.member_lines(cls, self.members)
         else:
+            # One kernel per entry point, declaring only the functions and
+            # module variables that entry point uses, so each binds only its
+            # own buffers. A module with one entry point keeps the module's
+            # name and an Entry enum; with more, each kernel is the module's
+            # name followed by the entry point's.
             names = [f.name for f in entries]
-            out.append(f"struct {cls} final : ComputeProgram")
-            out.append("{")
-            out.append("    enum class Entry")
-            out.append("    {")
-            out += [f"        {camel(n)}," for n in names]
-            out.append("    };")
-            out.append("")
-            out.append(f"    explicit {cls}(Entry entryToUse)")
-            out.append("        : ComputeProgram(groupShapeOf(entryToUse))")
-            out.append("        , entry(entryToUse)")
-            out.append("    {")
-            out.append("        compile();")
-            out.append("    }")
-            out.append("")
-            out.append("    static ThreadGroupShape groupShapeOf(Entry entry)")
-            out.append("    {")
-            out.append("        switch (entry)")
-            out.append("        {")
             for n in names:
-                size = entry_bodies[n][0] if isinstance(entry_bodies.get(n), tuple) else 1
-                out.append(f"            case Entry::{camel(n)}:")
-                out.append(f"                return {{{size}}};")
-            out.append("        }")
-            out.append("        return {1};")
-            out.append("    }")
-            out.append("")
-            out.append("    void define() override")
-            out.append("    {")
-            out.append("        [[maybe_unused]] auto invocation = threadId();")
-            body = list(define)
-            body.append("switch (entry)")
-            body.append("{")
-            for n in names:
+                used_functions, used_globals = self.entry_uses[n]
+                members = [m for m in self.members if m[3] is None or m[3] in used_globals]
                 eb = entry_bodies.get(n)
-                body.append(f"    case Entry::{camel(n)}:")
-                body.append("    {")
-                if isinstance(eb, tuple):
-                    body += indent(eb[1], 2)
+                size = eb[0] if isinstance(eb, tuple) else 1
+                eb_lines = eb[1] if isinstance(eb, tuple) else (eb or [])
+                define = define_for(used_functions - {n}, used_globals)
+                single = len(names) == 1
+                kcls = cls if single else cls + camel(n)
+                if not single:
+                    out.append(f"// WGSL entry point {n}.")
+                out.append(f"struct {kcls} final : ComputeProgram")
+                out.append("{")
+                if single:
+                    out.append("    enum class Entry")
+                    out.append("    {")
+                    out.append(f"        {camel(n)},")
+                    out.append("    };")
+                    out.append("")
+                    out.append(f"    explicit {kcls}(Entry entryToUse)")
+                    out.append("        : ComputeProgram(groupShapeOf(entryToUse))")
+                    out.append("        , entry(entryToUse)")
+                    out.append("    {")
+                    out.append("        compile();")
+                    out.append("    }")
+                    out.append("")
+                    out.append("    static ThreadGroupShape groupShapeOf(Entry entry)")
+                    out.append("    {")
+                    out.append("        switch (entry)")
+                    out.append("        {")
+                    out.append(f"            case Entry::{camel(n)}:")
+                    out.append(f"                return {{{size}}};")
+                    out.append("        }")
+                    out.append("        return {1};")
+                    out.append("    }")
                 else:
-                    body += indent(eb or [], 2)
-                body.append("        break;")
-                body.append("    }")
-            body.append("}")
-            out += indent(body, 2)
-            out.append("    }")
-            out.append("")
-            out.append("    Entry entry;")
-            out.append("")
-            out += self.literal_helpers(render=False)
-        for decl, member, comment in members:
-            out.append(f"    {decl} // {comment.strip()}")
-        out.append("")
-        member_names = [m for _, m, _ in members]
-        out += indent(self.wrap_call("EACP_SHADER(", member_names, ")"), 1)
-        out.append("};")
+                    out.append(f"    {kcls}()")
+                    out.append(f"        : ComputeProgram({{{size}}})")
+                    out.append("    {")
+                    out.append("        compile();")
+                    out.append("    }")
+                out.append("")
+                out.append("    void define() override")
+                out.append("    {")
+                out.append("        [[maybe_unused]] auto invocation = threadId();")
+                body = list(define)
+                if single:
+                    body.append("switch (entry)")
+                    body.append("{")
+                    body.append(f"    case Entry::{camel(n)}:")
+                    body.append("    {")
+                    body += indent(eb_lines, 2)
+                    body.append("        break;")
+                    body.append("    }")
+                    body.append("}")
+                else:
+                    body.append("{")
+                    body += indent(eb_lines, 1)
+                    body.append("}")
+                out += indent(body, 2)
+                out.append("    }")
+                out.append("")
+                if single:
+                    out.append("    Entry entry;")
+                    out.append("")
+                out += self.literal_helpers(render=False)
+                out += self.member_lines(kcls, members)
+                out.append("")
+            if out[-1] == "":
+                out.pop()
         out.append(f"}} // namespace {ns}")
         out.append("")
         text = "\n".join(out)
         return Translation(text, self.coverage, self.errors)
+
+    def member_lines(self, cls, members):
+        buffers = [m for _, m, _, _ in [x for x in members if "Buffer>" in x[0]]]
+        if len(buffers) > PORTABLE_BUFFER_SLOTS:
+            raise SlotLimitError(
+                f"{cls} binds {len(buffers)} storage buffers ({', '.join(buffers)}); a generated "
+                f"kernel may bind ComputePass::portableBufferSlots ({PORTABLE_BUFFER_SLOTS}), "
+                "the most D3D12 and WebGPU's default limits have")
+        out = []
+        for decl, member, comment, _ in members:
+            out.append(f"    {decl} // {comment.strip()}")
+        out.append("")
+        out += indent(self.wrap_call("EACP_SHADER(", [m for _, m, _, _ in members], ")"), 1)
+        out.append("};")
+        return out
 
     def literal_helpers(self, render):
         if render:

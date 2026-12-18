@@ -575,7 +575,7 @@ int runGenerated(const Options& options)
     using eacp::GPU::BufferUsage;
 
     auto recordStart = Clock::now();
-    auto cpu = Gen::PcCpu {Gen::PcCpu::Entry::Main};
+    auto cpu = Gen::PcCpuMain {};
     std::printf("Generated PcCpu: recorded + emitted in %.1f ms, native source %zu bytes, "
                 "switches over %u case values as if-trees (WGSL2EDSL_SWITCH_TREE)\n",
                 millisecondsSince(recordStart),
@@ -597,8 +597,6 @@ int runGenerated(const Options& options)
     std::memcpy(diskInit.data(), floppy.data(), std::min(floppy.size(), diskInit.size()));
     auto vramInit = zeros(256 * 1024);
     auto audioInit = zeros(4096 * 4);
-    auto smallInit = zeros(64);
-
     auto make = [&](std::vector<std::uint8_t>& bytes, std::size_t size)
     { return device.makeBuffer(bytes.data(), (std::int64_t) size, BufferUsage::Storage); };
     auto st = make(stateInit, stateInit.size());
@@ -606,9 +604,6 @@ int runGenerated(const Options& options)
     auto vram = make(vramInit, vramInit.size());
     auto disk = make(diskInit, diskInit.size());
     auto audio = make(audioInit, audioInit.size());
-    auto indCf = make(smallInit, 44);
-    auto indFast = make(smallInit, 16);
-    auto indCold = make(smallInit, 16);
     std::uint32_t in[64] = {};
     auto input = device.makeBuffer(in, sizeof(in), BufferUsage::Storage);
 
@@ -618,9 +613,6 @@ int runGenerated(const Options& options)
     cpu.disk = disk;
     cpu.audio_out = audio;
     cpu.inp = input;
-    cpu.ind_cf = indCf;
-    cpu.ind_fast = indFast;
-    cpu.ind_cold = indCold;
 
     auto prepareStart = Clock::now();
     cpu.prepare();
@@ -745,10 +737,9 @@ int run()
     if (options.generated && options.dumpOnly && !options.dumpShaders.empty())
     {
         namespace Gen = PcShader::Generated;
-        using Cpu = Gen::PcCpu::PcCpu;
-        dumpShaders(options.dumpShaders, Cpu {Cpu::Entry::ColdInit}.graph(), "cold_init");
-        dumpShaders(options.dumpShaders, Cpu {Cpu::Entry::ColdStep}.graph(), "cold_step");
-        dumpShaders(options.dumpShaders, Cpu {Cpu::Entry::ColdFinish}.graph(), "cold_finish");
+        dumpShaders(options.dumpShaders, Gen::PcCpu::PcCpuColdInit {}.graph(), "cold_init");
+        dumpShaders(options.dumpShaders, Gen::PcCpu::PcCpuColdStep {}.graph(), "cold_step");
+        dumpShaders(options.dumpShaders, Gen::PcCpu::PcCpuColdFinish {}.graph(), "cold_finish");
         dumpShaders(options.dumpShaders,
                     Gen::UopCompile::UopCompile {Gen::UopCompile::UopCompile::Entry::CompilePage}.graph(),
                     "compile_page");

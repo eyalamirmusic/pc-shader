@@ -168,6 +168,47 @@ bool matchesGolden(const std::string& name,
 
     return exact;
 }
+
+// The tolerant per-record comparison that follows a hash miss needs the
+// captured output itself, which is not in git (data/golden/ is gitignored).
+// Loads it, or fails with one message saying how to get it.
+bool loadGolden(const std::string& name, std::size_t expectedBytes, Bytes& golden)
+{
+    auto path = dataPath("golden/" + name);
+    auto message = std::string {};
+
+    if (!readFile(path, golden))
+    {
+        message = std::string("Golden file missing: ") + path + "\n"
+                  "  The " + backendName() + " output is not bit-exact with the Metal "
+                  "capture (hash in goldens.txt), and the tolerant per-record comparison "
+                  "needs the captured outputs in native/Parity/data/golden/, which is "
+                  "gitignored (about 73 MB, 17 files) and not in this checkout.\n"
+                  "  To regenerate it: on studio (macOS with Google Chrome, which runs "
+                  "the WGSL on WebGPU), in a checkout of this commit, run\n"
+                  "      node native/Parity/reference/capture.mjs\n"
+                  "  from the repo root. It writes native/Parity/data/golden/*.bin there "
+                  "(and rewrites goldens.txt, which should come out unchanged). Then copy "
+                  "those .bin files into\n"
+                  "      " + dataPath("golden") + "/\n"
+                  "  on this machine, e.g. scp 'studio:<checkout>/native/Parity/data/golden/*.bin' "
+                  + dataPath("golden") + "/";
+    }
+    else if (golden.size() != expectedBytes)
+    {
+        message = "Golden file " + path + " has " + std::to_string(golden.size())
+                  + " bytes, expected " + std::to_string(expectedBytes)
+                  + ": it is from another capture; regenerate data/golden/ on studio with "
+                    "node native/Parity/reference/capture.mjs and copy it here";
+    }
+    else
+    {
+        return true;
+    }
+
+    check(false, message); // NanoTest prints it with the failure
+    return false;
+}
 } // namespace
 
 auto tSpeaker = test("Parity/speakerStepMatchesTheWgsl") = []
@@ -225,11 +266,8 @@ auto tSpeaker = test("Parity/speakerStepMatchesTheWgsl") = []
     // The sample divides floats, which WGSL only bounds to 2.5 ULP, so it may
     // differ from the Metal capture by rounding.
     auto golden = Bytes {};
-    check(readFile(dataPath("golden/speaker_golden.bin"), golden)
-              && golden.size() == result.size(),
-          "copy data/golden/speaker_golden.bin from the capture to compare records");
 
-    if (golden.size() != result.size())
+    if (!loadGolden("speaker_golden.bin", result.size(), golden))
         return;
 
     auto integerDiffers = 0;
@@ -358,8 +396,6 @@ auto tVga = test("Parity/vgaRenderMatchesTheWgsl") = []
         auto visible = 0;
         auto maxError = 0.f;
         auto golden = Bytes {};
-        auto haveGolden = readFile(dataPath("golden/vga_" + s.name + ".golden.bin"), golden)
-                          && golden.size() == pixels.size();
 
         auto describe = [&](int i, const std::uint8_t* got, const std::uint8_t* want)
         {
@@ -373,7 +409,12 @@ auto tVga = test("Parity/vgaRenderMatchesTheWgsl") = []
         auto ok = matchesGolden("vga_" + s.name + ".golden.bin", pixels, 16, describe);
         exact += ok ? 1 : 0;
 
-        if (!ok && haveGolden)
+        if (ok)
+            continue;
+
+        auto haveGolden = loadGolden("vga_" + s.name + ".golden.bin", pixels.size(), golden);
+
+        if (haveGolden)
         {
             for (std::size_t i = 0; i < pixels.size(); i += 4)
             {
@@ -395,12 +436,15 @@ auto tVga = test("Parity/vgaRenderMatchesTheWgsl") = []
         // runs them (the CRT scanlines) matches if it differs from the Metal
         // capture by float rounding only. The others must be bit-exact.
         // A value on an 8-bit rounding edge can still flip a channel at 8 bits.
-        auto withinRounding = !ok && haveGolden && maxError <= 1.0e-6f;
+        if (!haveGolden)
+            continue; // loadGolden already failed the test with how to fix it
+
+        auto withinRounding = maxError <= 1.0e-6f;
 
         if (withinRounding)
             std::printf("  within float rounding of the golden: accepted\n");
 
-        check(ok || withinRounding, s.name);
+        check(withinRounding, s.name);
     }
 
     std::printf("[%s] vga_render: %d of %d scenarios bit-exact\n",

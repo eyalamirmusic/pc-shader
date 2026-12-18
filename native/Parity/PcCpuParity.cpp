@@ -1,4 +1,4 @@
-// Parity of the generated pc_cpu kernel (Generated/PcCpu.h, Entry::Main: the
+// Parity of the generated pc_cpu kernel (Generated/PcCpu.h, PcCpuMain: the
 // interpreter, run_fast_burst and the speaker) against pc_cpu.wgsl's main.
 // reference/reference.mjs ran the WGSL in Chrome on the same input: bios.bin
 // booting into a spin-loop boot sector, a fixed clock, first 1000 packets of
@@ -138,7 +138,7 @@ auto tPcCpuSpin = test("PcCpuParity/biosBootMatchesTheWgsl") = []
     check(bios.size() == 65536, "bios/bios.bin");
 
     auto start = std::chrono::steady_clock::now();
-    auto cpu = Gen::PcCpu {Gen::PcCpu::Entry::Main};
+    auto cpu = Gen::PcCpuMain {};
     cpu.prepare();
     std::printf("[%s] pc_cpu main: pipeline built in %.0f ms\n",
                 backendName(),
@@ -161,7 +161,6 @@ auto tPcCpuSpin = test("PcCpuParity/biosBootMatchesTheWgsl") = []
     diskInit[511] = 0xAA;
     auto vramInit = zeros(256 * 1024);
     auto audioInit = zeros(4096 * 4);
-    auto smallInit = zeros(64);
 
     auto make = [&](Bytes& bytes)
     { return device.makeBuffer(bytes.data(), (std::int64_t) bytes.size(), BufferUsage::Storage); };
@@ -170,9 +169,6 @@ auto tPcCpuSpin = test("PcCpuParity/biosBootMatchesTheWgsl") = []
     auto vram = make(vramInit);
     auto disk = make(diskInit);
     auto audio = make(audioInit);
-    auto indCf = device.makeBuffer(smallInit.data(), 44, BufferUsage::Storage);
-    auto indFast = device.makeBuffer(smallInit.data(), 16, BufferUsage::Storage);
-    auto indCold = device.makeBuffer(smallInit.data(), 16, BufferUsage::Storage);
     std::uint32_t in[64] = {};
     auto input = device.makeBuffer(in, sizeof in, BufferUsage::Storage);
 
@@ -182,9 +178,6 @@ auto tPcCpuSpin = test("PcCpuParity/biosBootMatchesTheWgsl") = []
     cpu.disk = disk;
     cpu.audio_out = audio;
     cpu.inp = input;
-    cpu.ind_cf = indCf;
-    cpu.ind_fast = indFast;
-    cpu.ind_cold = indCold;
 
     auto trace = Bytes((std::size_t) packets * traceWords * 4);
     auto firstDiff = -1;

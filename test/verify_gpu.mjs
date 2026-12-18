@@ -7,6 +7,14 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const MONITOR = process.argv.includes('--monitor');
+// --edsl [--site <dir>]: run against the EDSL web build (scripts/build-web.sh,
+// default site native/build-web/site) through its window.__pcDebug
+// (native/App/Web/DebugHook.js) instead of the WGSL version.
+const EDSL = process.argv.includes('--edsl');
+const SITE = (() => {
+  const i = process.argv.indexOf('--site');
+  return i > 0 ? path.resolve(process.argv[i + 1]) : path.join(ROOT, 'native', 'build-web', 'site');
+})();
 const HTTP_PORT = 18086;
 const CDP_PORT = 19223;
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -304,11 +312,13 @@ async function speakerPulses() {
 async function checkHostInput() {
   const pc = window.__pcDebug;
   const monitor = document.body.dataset.design === 'monitor';
+  // The EDSL build (eacp) listens for keys on its canvas.
+  const keyTarget = pc.edsl ? document.getElementById('canvas') : document.body;
   for (const [sectors, spt, cylinders] of [[720,9,40], [1440,9,80], [2400,15,80], [2880,18,80], [5760,36,80]]) {
     await pc.loadFloppyBytes(new Uint8Array(sectors * 512));
     for (const code of ['KeyA', 'ControlRight', 'Tab']) {
       for (const type of ['keydown', 'keyup']) {
-        const allowed = document.body.dispatchEvent(new KeyboardEvent(type, {code, bubbles: true, cancelable: true}));
+        const allowed = keyTarget.dispatchEvent(new KeyboardEvent(type, {code, bubbles: true, cancelable: true}));
         if (monitor && allowed) throw Error(code + ' escaped the monitor');
       }
     }
@@ -529,11 +539,17 @@ async function benchmarkLoops(cdp, dir, source) {
 }
 
 async function run() {
-  const srv = spawn(process.execPath, ['serve.mjs'], {
-    cwd: ROOT,
-    env: { ...process.env, PORT: String(HTTP_PORT) },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  if (EDSL && MONITOR) throw new Error('--monitor is the WGSL version only');
+  const srv = EDSL
+    ? spawn(process.execPath, [path.join(ROOT, 'scripts', 'serve-web.mjs'), SITE, '--port', String(HTTP_PORT)], {
+      cwd: ROOT,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    : spawn(process.execPath, ['serve.mjs'], {
+      cwd: ROOT,
+      env: { ...process.env, PORT: String(HTTP_PORT) },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
   await sleep(400);
 
   const userDataDir = `/tmp/gpu-pc-chrome-${Date.now()}`;
@@ -550,7 +566,7 @@ async function run() {
     '--no-first-run',
     '--no-default-browser-check',
     '--window-size=1100,900',
-    `http://127.0.0.1:${HTTP_PORT}/${MONITOR ? 'monitor.html' : ''}`,
+    `http://127.0.0.1:${HTTP_PORT}/${EDSL ? '?debug' : MONITOR ? 'monitor.html' : ''}`,
   ], { stdio: ['ignore', 'pipe', 'pipe'] });
 
   let cdp = null;
@@ -577,10 +593,13 @@ async function run() {
     // Wait for WebGPU init
     const t0 = Date.now();
     let status = null;
-    while (Date.now() - t0 < 20000) {
+    // The EDSL build compiles its kernels after the page loads.
+    while (Date.now() - t0 < (EDSL ? 180000 : 20000)) {
       status = await cdp.eval(`(() => ({
         ready: !!(window.__pcDebug && window.__pcDebug.ready),
-        err: document.getElementById('error-box')?.textContent || '',
+        err: ${EDSL
+          ? `(document.getElementById('message')?.textContent || '').match(/stopped|exited|Could not|no WebGPU|not cross-origin/) ? document.getElementById('message').textContent : ''`
+          : `document.getElementById('error-box')?.textContent || ''`},
         status: document.getElementById('status-left')?.textContent || '',
       }))()`);
       if (status.ready || status.err) break;
@@ -645,9 +664,12 @@ async function run() {
 
     // ---- TEST 3: Run PIANO.COM & verify GPU-synthesized PCM PC Speaker audio ----
     console.log('\n[3/5] Running PIANO.COM & verifying GPU PCM PC Speaker waveform...');
-    const pulses = await cdp.eval(`(${speakerPulses})()`);
-    assert([20/24, 15/25, 12/24, 18/25].every((duty, i) => Math.abs(pulses[i] - duty) < 1e-6),
-           'PIT rate generator, odd square wave, pending reload and PWM pulse areas');
+    // A unit test of shaders/speaker.wgsl itself, which the EDSL site does not serve.
+    if (!EDSL) {
+      const pulses = await cdp.eval(`(${speakerPulses})()`);
+      assert([20/24, 15/25, 12/24, 18/25].every((duty, i) => Math.abs(pulses[i] - duty) < 1e-6),
+             'PIT rate generator, odd square wave, pending reload and PWM pulse areas');
+    }
     await typeLine(cdp, 'piano\n');
     await waitForText(cdp, (txt) => txt.includes('PC SPEAKER SYNTHESIZER'), 30, 3, 800);
     // Press 'z' (plays C4 = 261.6 Hz for ~220ms) and sample audioBuf from GPU!

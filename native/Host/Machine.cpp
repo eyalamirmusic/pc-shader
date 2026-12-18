@@ -55,6 +55,17 @@ void Machine::unmount(Drive drive)
 void Machine::setCore(EmulatorCore& core)
 {
     core_->waitIdle();
+
+    // The mounted disks move to the new core as they are now, so a disk
+    // mounted while the loading screen was up survives the swap.
+    for (auto drive: {Drive::A, Drive::C})
+    {
+        auto bytes = (diskBytes(drive) + 3u) / 4u * 4u;
+
+        if (bytes > 0)
+            core.writeDisk(driveOffset(drive), core_->readDisk(driveOffset(drive), bytes));
+    }
+
     core_ = &core;
     reset();
 }
@@ -129,7 +140,7 @@ void Machine::frame(bool audioRunning)
     }
 }
 
-void Machine::submit(std::uint32_t samples, bool capture)
+void Machine::submit(std::uint32_t samples, bool capture, bool paced)
 {
     auto chunks = planChunks(samples, pacer_.cyclesPerSample());
     auto packets = std::vector<InputPacket> {};
@@ -160,7 +171,7 @@ void Machine::submit(std::uint32_t samples, bool capture)
     request.chunks = packets;
     request.slots = pacer_.slots();
     request.totalSamples = samples;
-    request.captureAudio = capture;
+    request.captureAudio = capture || !paced;
     // main.js measures single-dispatch packets only.
     request.measure = packets.size() == 1;
 
@@ -168,8 +179,15 @@ void Machine::submit(std::uint32_t samples, bool capture)
     ++submitted;
 
     core_->submit(request,
-                 [this, submitTime, samples, capture](PacketResult&& result)
+                 [this, submitTime, samples, capture, paced](PacketResult&& result)
                  {
+                     if (!paced)
+                     {
+                         if (capture && result.ok && !result.pcm.empty())
+                             ring.push(result.pcm.data(), static_cast<std::uint32_t>(result.pcm.size()));
+                         return;
+                     }
+
                      if (result.ok && result.hasReport)
                          pacer_.report(result.report);
 

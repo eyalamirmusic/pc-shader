@@ -60,7 +60,7 @@ void WebReadback::setOnReady(std::function<void()> callback)
     state->onReady = std::move(callback);
 }
 
-void WebReadback::request(const eacp::GPU::Buffer& source, std::int64_t bytes)
+void WebReadback::request(const eacp::GPU::Buffer& source, std::int64_t bytes, std::int64_t sourceOffset)
 {
     release();
 
@@ -81,10 +81,15 @@ void WebReadback::request(const eacp::GPU::Buffer& source, std::int64_t bytes)
     if (data == nullptr || data->buffer == nullptr || state->mappable == nullptr || length == 0)
         return;
 
-    length = std::min(length, data->size & ~std::uint64_t {3});
+    auto start = static_cast<std::uint64_t>(std::max<std::int64_t>(sourceOffset, 0)) & ~std::uint64_t {3};
+    auto available = (data->size & ~std::uint64_t {3});
+    length = std::min(length, available > start ? available - start : 0);
+
+    if (length == 0)
+        return;
 
     auto encoder = state->device.CreateCommandEncoder();
-    encoder.CopyBufferToBuffer(data->buffer, 0, state->mappable, 0, length);
+    encoder.CopyBufferToBuffer(data->buffer, start, state->mappable, 0, length);
     auto commands = encoder.Finish();
     state->device.GetQueue().Submit(1, &commands);
 

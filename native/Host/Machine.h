@@ -32,12 +32,21 @@ public:
 
     // Runs on `core` from now on (the GPU core replacing the LoadingCore once
     // its kernels are built). The old core's packets in flight are completed
-    // first, so the Pacer's count stays right; the new core starts from
-    // power-on, so the caller loads the BIOS and mounts the disks again.
+    // first, so the Pacer's count stays right. The mounted disks are copied
+    // across from the old core (including any mounted while the loading
+    // screen was up); the new core starts from power-on, so the caller loads
+    // the BIOS again.
     void setCore(EmulatorCore& core);
 
     // One display refresh. `audioRunning` is the output device playing.
     void frame(bool audioRunning);
+
+    // One packet of `samples` outside the pacer, as main.js's __pcDebug
+    // stepFrames runs stepGpuFrame (tests, with setAutoLoop(false) and a
+    // fixed setSpeed). The pacer neither counts nor times it; its PCM is
+    // always read back (on the web the readback is the completion) and goes
+    // to the output only while audio is enabled.
+    void step(std::uint32_t samples) { submit(samples, audioEnabled, false); }
 
     // Whether submitted PCM goes to the audio output (main.js audioEnabled).
     void setAudioEnabled(bool enabled) { audioEnabled = enabled; }
@@ -67,7 +76,7 @@ public:
 
 private:
     void readAudioStatus(bool playing);
-    void submit(std::uint32_t samples, bool capture);
+    void submit(std::uint32_t samples, bool capture, bool paced = true);
 
     EmulatorCore* core_;
     PcmRing& ring;

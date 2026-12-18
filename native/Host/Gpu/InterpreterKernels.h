@@ -91,4 +91,10 @@ std::unique_ptr<InterpreterKernels> makeInterpreterKernels();
 // worker into the device's ShaderLibraryCache and prepare() finds them there
 // (App/KernelLoader.h). Also defined by pcshader-kernels.
 void addInterpreterKernels(eacp::GPU::ShaderWarmUp& warmUp);
+
+// Whether every compute kernel prepare() builds has D3D12 blobs embedded
+// (Kernels/KernelShaderSet.cpp, compiled at build time on Windows) for the
+// exact source it will ask for, so loading them needs no shader compiler.
+// Always false off Windows. Also defined by pcshader-kernels.
+bool interpreterKernelsPrecompiled();
 } // namespace PcShader

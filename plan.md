@@ -16,8 +16,8 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
   `native/Kernels/Generated`. The app runs the generated kernels in main.js's order:
   cold_init, compile_page, fast_main, cold_step, cold_finish. The hand-written `PcCpuKernel`
   remains only in the spike.
-- Results: replays are bit-exact on Metal and Vulkan. E2E passes on Studio, Linux and
-  Windows. Speed (MIPS, generated kernels): Studio ~1.9-3.1, Linux 0.65-1.16 (after the
+- Results: replays are bit-exact on Metal, Vulkan and D3D12. E2E passes on Studio, Linux
+  and Windows. Windows launches on precompiled DXIL. Speed (MIPS, generated kernels): Studio ~1.9-3.1, Linux 0.65-1.16 (after the
   if-tree switch lowering), Windows 3.9-6, web on Studio ~1.9.
 - Details and numbers: `native/Spike/RESULTS.md`.
 
@@ -104,22 +104,25 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
   - Done (orch/async-dxc): packets are submitted asynchronously, and the app opens on a
     loading screen while the kernels compile off the main thread (`App/KernelLoader.h`;
     numbers in `native/Spike/RESULTS.md`). FXC cannot build the full interpreter in 30
-    minutes, so it is no real fallback. Next: precompile DXIL at build time, since eacp keeps
-    compiled libraries in memory only and every Windows launch pays ~20 s of DXC.
+    minutes, so it is no real fallback. Runtime DXC cost ~20 s per launch, hence the
+    precompiled DXIL below.
 - Status: partial.
   - Done: all six WGSL files, through `wgsl2edsl` rather than by hand. Parity tests. Native
     host with pacing, async packets on a 4-slot ring, GPU-side ingest, pacing and speaker,
     and a headless mode. Loading screen with background kernel compile. Async DXC download.
   - Left: the JIT (`translate.wgsl` to micro-ops to runtime EDSL kernels) is not started.
     It is needed for Wolf3D at 30 fps (now ~22-24 on Studio).
-  - Left: precompiled DXIL at build time. Windows pays ~70 s of DXC per launch, and FXC
-    cannot build the CPU kernel.
-  - Left: on D3D12, fast_main falls back to the cold path early, so Windows is not
-    bit-exact (still correct, but slower). Checking on WARP is next.
-  - Left: the speaker and VGA parity tests regressed on Vulkan and FXC. First suspect is
-    9316fc3 (`let` snapshots); see `native/Spike/RESULTS.md`.
+  - Done: precompiled DXIL at build time. The Windows build embeds the kernels' DXIL, so a
+    launch has its kernels in ~1.1 s instead of 60-85 s, with no DXC download. Runtime
+    DXC remains the fallback when the blobs are missing or stale.
+  - Fixed: the D3D12 divergence. `pc_cpu` bound 9 storage buffers and D3D12's root
+    signature dropped the 9th. `wgsl2edsl` now emits one kernel per entry point, binding
+    only the buffers it uses, and refuses more than 8. Windows replays are bit-exact.
+  - Fixed: the parity "regression" was missing gitignored goldens
+    (`native/Parity/data/golden`, 73 MB, made by `native/Parity/reference/capture.mjs` on
+    the Studio). With them, parity passes on Vulkan and D3D12.
+  - Fixed: disks mounted during the loading screen survive startup.
   - Left: Linux is still 2.4-2.9x slower than Studio.
-  - Left: disks mounted during the loading screen get replaced when the emulator starts.
 
 ## Phase 3: audio and input
 
@@ -148,8 +151,7 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
   underruns.
 - macOS first, then Windows (`win` builds, `win-desktop` tests), then Linux.
 - Status: mostly done. The E2E suite (`native/Tests/E2E`) and the golden replay test pass on
-  Studio and Linux; Windows E2E passes. Left: Wolf3D at 30 fps (needs the JIT), and the
-  parity regression above.
+  Studio, Linux and Windows. Left: Wolf3D at 30 fps (needs the JIT).
 
 ## Phase 6: web version on the EDSL
 
@@ -161,9 +163,11 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
   same tests and match its speed.
 - Remove the old WGSL and JS only once the EDSL web build passes and matches that baseline.
 - Status: partial. `scripts/build-web.sh` builds it, `scripts/serve-web.mjs` serves it and
-  `scripts/check-web.mjs` boots FreeDOS headless in Chrome. Left: it measured about 0.65x
-  the WGSL version's speed before the generated kernels and has not been measured under
-  load since (idle at the DOS prompt both run paced at 3.8 MHz). The old WGSL and JS stay.
+  `scripts/check-web.mjs` boots FreeDOS headless in Chrome, and `test/verify_gpu.mjs
+  --edsl` passes 8/8 through the `window.__pcDebug` hook. Speed against the WGSL version:
+  tight loop 2.2 vs 34 MIPS; Wolf3D under load 8.7 vs 18 MHz (0.48x). Closing the gap needs
+  the JIT. Open: an idle (HLT) guest costs as much GPU time as a running one. The old WGSL
+  and JS stay.
 
 ## Risks
 

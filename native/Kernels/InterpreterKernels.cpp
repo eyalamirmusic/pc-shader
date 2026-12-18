@@ -30,6 +30,9 @@
 #include "Generated/UopCompile.h"
 #include "Generated/VgaRender.h"
 
+#include <eacp/Core/Platform/Platform.h>
+#include <eacp/GPU/Shader/PrecompiledShaders.h>
+
 #include <cstddef>
 
 namespace PcShader
@@ -37,7 +40,9 @@ namespace PcShader
 namespace
 {
 namespace Gen = Generated;
-using Cpu = Gen::PcCpu::PcCpu;
+using ColdInit = Gen::PcCpu::PcCpuColdInit;
+using ColdStep = Gen::PcCpu::PcCpuColdStep;
+using ColdFinish = Gen::PcCpu::PcCpuColdFinish;
 using Fast = Gen::FastExec::FastExec;
 using Compile = Gen::UopCompile::UopCompile;
 using State = Gen::PcCpu::Layout::PcState;
@@ -82,18 +87,30 @@ public:
         buffers = &buffersToUse;
         auto& b = *buffers;
 
-        for (auto* cpu: {&coldInit, &coldStep, &coldFinish})
-        {
-            cpu->st = b[BufferId::State];
-            cpu->mem = b[BufferId::Mem];
-            cpu->vga_vram = b[BufferId::VgaVram];
-            cpu->disk = b[BufferId::Disk];
-            cpu->audio_out = b[BufferId::Audio];
-            cpu->inp = b[BufferId::Input];
-            cpu->ind_cf = b[BufferId::IndCompFin];
-            cpu->ind_fast = b[BufferId::IndFast];
-            cpu->ind_cold = b[BufferId::IndCold];
-        }
+        // Each pc_cpu entry point is its own kernel binding only the buffers
+        // it uses (as WebGPU's auto layout does), which keeps every one
+        // within the eight storage buffers D3D12 has.
+        coldInit.st = b[BufferId::State];
+        coldInit.mem = b[BufferId::Mem];
+        coldInit.vga_vram = b[BufferId::VgaVram];
+        coldInit.inp = b[BufferId::Input];
+        coldInit.ind_cf = b[BufferId::IndCompFin];
+        coldInit.ind_fast = b[BufferId::IndFast];
+        coldInit.ind_cold = b[BufferId::IndCold];
+
+        coldStep.st = b[BufferId::State];
+        coldStep.mem = b[BufferId::Mem];
+        coldStep.vga_vram = b[BufferId::VgaVram];
+        coldStep.disk = b[BufferId::Disk];
+        coldStep.audio_out = b[BufferId::Audio];
+        coldStep.ind_cf = b[BufferId::IndCompFin];
+        coldStep.ind_fast = b[BufferId::IndFast];
+
+        coldFinish.st = b[BufferId::State];
+        coldFinish.mem = b[BufferId::Mem];
+        coldFinish.vga_vram = b[BufferId::VgaVram];
+        coldFinish.disk = b[BufferId::Disk];
+        coldFinish.audio_out = b[BufferId::Audio];
 
         compile.mem = b[BufferId::Mem];
         compile.uops = b[BufferId::Uops];
@@ -218,9 +235,9 @@ public:
 
 private:
     GpuBuffers* buffers = nullptr;
-    Cpu coldInit {Cpu::Entry::ColdInit};
-    Cpu coldStep {Cpu::Entry::ColdStep};
-    Cpu coldFinish {Cpu::Entry::ColdFinish};
+    ColdInit coldInit;
+    ColdStep coldStep;
+    ColdFinish coldFinish;
     Compile compile {Compile::Entry::CompilePage};
     Fast fast {Fast::Entry::FastMain};
     Gen::VgaRender::VgaRender screen;
@@ -238,10 +255,24 @@ std::unique_ptr<InterpreterKernels> makeInterpreterKernels()
 void addInterpreterKernels(eacp::GPU::ShaderWarmUp& warmUp)
 {
     // Constructed as prepare() constructs them, so the sources match.
-    warmUp.addNamed<Cpu>("cold_init", Cpu::Entry::ColdInit)
-        .addNamed<Cpu>("cold_step", Cpu::Entry::ColdStep)
-        .addNamed<Cpu>("cold_finish", Cpu::Entry::ColdFinish)
+    warmUp.addNamed<ColdInit>("cold_init")
+        .addNamed<ColdStep>("cold_step")
+        .addNamed<ColdFinish>("cold_finish")
         .addNamed<Compile>("compile_page", Compile::Entry::CompilePage)
         .addNamed<Fast>("fast_main", Fast::Entry::FastMain);
+}
+
+bool interpreterKernelsPrecompiled()
+{
+    if (!eacp::Platform::isWindows() || eacp::GPU::Precompiled::embeddedCount() == 0)
+        return false;
+
+    // Constructed as prepare() constructs them, so the keys match.
+    return eacp::GPU::Precompiled::hasD3D12Blobs(ColdInit {}.source())
+           && eacp::GPU::Precompiled::hasD3D12Blobs(ColdStep {}.source())
+           && eacp::GPU::Precompiled::hasD3D12Blobs(ColdFinish {}.source())
+           && eacp::GPU::Precompiled::hasD3D12Blobs(
+               Compile {Compile::Entry::CompilePage}.source())
+           && eacp::GPU::Precompiled::hasD3D12Blobs(Fast {Fast::Entry::FastMain}.source());
 }
 } // namespace PcShader

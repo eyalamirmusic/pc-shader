@@ -83,6 +83,8 @@ public:
     void drawScreen(eacp::GPU::RenderPass& pass) { kernels->encodeDisplay(pass); }
 
     GpuBuffers& buffers() { return gpuBuffers; }
+    eacp::GPU::Device& gpuDevice() { return device; }
+    StateLayout stateLayout() const { return kernels->stateLayout(); }
 
 private:
     struct Slot

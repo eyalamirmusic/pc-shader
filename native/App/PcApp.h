@@ -53,6 +53,7 @@ public:
 
 private:
     void boot();
+    void loadBios();
     void buildMenus();
     void chooseDisk(Drive drive);
     void saveDisk(Drive drive);

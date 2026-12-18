@@ -1,6 +1,10 @@
 #include "PcApp.h"
 #include "Assets.h"
 
+#if PCSHADER_WEB_DEBUG_HOOK
+#include "Web/DebugHook.h"
+#endif
+
 #include <eacp/Core/App/App.h>
 #include <eacp/Core/App/AppEnvironment.h>
 
@@ -129,6 +133,10 @@ PcApp::PcApp()
 
 PcApp::~PcApp()
 {
+#if PCSHADER_WEB_DEBUG_HOOK
+    WebDebug::attach(nullptr, nullptr, nullptr);
+#endif
+
     if (audio)
         audio->stop();
 }
@@ -177,7 +185,9 @@ void PcApp::startKernels()
 #endif
 }
 
-// The new core starts from power-on: the BIOS and the disks go in again.
+// The new core starts from power-on: the BIOS goes in again. The disks are
+// carried over by Machine::setCore, so one mounted during the loading screen
+// is not replaced by the defaults.
 void PcApp::useCore(std::unique_ptr<EmulatorCore> next, GpuCore* gpu)
 {
     machine.setCore(*next);
@@ -187,14 +197,22 @@ void PcApp::useCore(std::unique_ptr<EmulatorCore> next, GpuCore* gpu)
     (void) gpu;
 #endif
     core = std::move(next);
-    boot();
+    loadBios();
+#if PCSHADER_WEB_DEBUG_HOOK
+    WebDebug::attach(&machine, gpu, audio.get());
+#endif
     armTestModes();
+}
+
+void PcApp::loadBios()
+{
+    if (!machine.loadBios(Assets::get(Assets::bios)))
+        std::fprintf(stderr, "pc-shader: bios.bin is missing or not 64 KB\n");
 }
 
 void PcApp::boot()
 {
-    if (!machine.loadBios(Assets::get(Assets::bios)))
-        std::fprintf(stderr, "pc-shader: bios.bin is missing or not 64 KB\n");
+    loadBios();
 
     if (auto floppy = Assets::get(Assets::floppy); !floppy.empty())
         machine.mount(floppy, DriveTarget::A, Assets::floppy);

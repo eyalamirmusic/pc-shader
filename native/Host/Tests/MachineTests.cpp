@@ -177,6 +177,40 @@ auto machineSwap = test("Machine/setCoreFinishesTheOldCoreAndResets") = []
     check(ring.written() == 1600);
 };
 
+auto machineSwapDisks = test("Machine/setCoreCarriesTheMountedDisks") = []
+{
+    // The default disks go in at startup; the user mounts another A: while
+    // the loading screen is up; the GPU core must get the user's disk.
+    auto loading = LoadingCore {};
+    auto ring = PcmRing {};
+    auto machine = Machine {loading, ring};
+
+    machine.mount(std::vector<std::uint8_t>(1440 * 1024, 0x11), DriveTarget::A, "default.img");
+    machine.mount(std::vector<std::uint8_t>(10 * 1024 * 1024, 0x22), DriveTarget::C, "hdd.img");
+    machine.mount(std::vector<std::uint8_t>(720 * 1024, 0x33), DriveTarget::A, "mine.img");
+
+    auto next = FakeCore {};
+    machine.setCore(next);
+
+    check(machine.diskName(Drive::A) == "mine.img");
+    check(machine.diskBytes(Drive::A) == 720 * 1024);
+
+    auto a = machine.diskContents(Drive::A);
+    check(a.size() == 720 * 1024);
+    check(a.front() == 0x33 && a.back() == 0x33);
+
+    auto c = machine.diskContents(Drive::C);
+    check(c.size() == 10 * 1024 * 1024);
+    check(c.front() == 0x22 && c.back() == 0x22);
+
+    // An unmounted drive is not carried over.
+    machine.unmount(Drive::C);
+    auto last = FakeCore {};
+    machine.setCore(last);
+    check(last.readDisk(hddByteOffset, 4) == std::vector<std::uint8_t>(4, 0));
+    check(machine.diskContents(Drive::A).front() == 0x33);
+};
+
 auto loadingScreen = test("LoadingCore/silenceAndAProgressBar") = []
 {
     auto core = LoadingCore {};

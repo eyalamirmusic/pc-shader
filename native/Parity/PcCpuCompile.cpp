@@ -48,8 +48,10 @@ void useDxcIfAsked()
     (void) once;
 }
 
-template <typename Kernel>
-void compileEntry(typename Kernel::Entry entry, const std::string& name)
+// Args construct the kernel: an Entry for a module with one entry point;
+// nothing for the per-entry-point kernels of pc_cpu and translate.
+template <typename Kernel, typename... Args>
+void compileEntry(const std::string& name, const Args&... args)
 {
     useDxcIfAsked();
 
@@ -58,7 +60,7 @@ void compileEntry(typename Kernel::Entry entry, const std::string& name)
     if (!device.isValid())
         return;
 
-    auto kernel = Kernel {entry};
+    auto kernel = Kernel {args...};
     const auto& text = kernel.source().source;
 
     if (auto* dir = std::getenv("PARITY_DUMP_DIR"))
@@ -76,34 +78,31 @@ void compileEntry(typename Kernel::Entry entry, const std::string& name)
 } // namespace
 
 auto tMain = test("PcCpuCompile/main") = []
-{ compileEntry<Gen::PcCpu::PcCpu>(Gen::PcCpu::PcCpu::Entry::Main, "pc_cpu_main"); };
+{ compileEntry<Gen::PcCpu::PcCpuMain>("pc_cpu_main"); };
 
 auto tColdInit = test("PcCpuCompile/coldInit") = []
-{ compileEntry<Gen::PcCpu::PcCpu>(Gen::PcCpu::PcCpu::Entry::ColdInit, "pc_cpu_cold_init"); };
+{ compileEntry<Gen::PcCpu::PcCpuColdInit>("pc_cpu_cold_init"); };
 
 auto tColdStep = test("PcCpuCompile/coldStep") = []
-{ compileEntry<Gen::PcCpu::PcCpu>(Gen::PcCpu::PcCpu::Entry::ColdStep, "pc_cpu_cold_step"); };
+{ compileEntry<Gen::PcCpu::PcCpuColdStep>("pc_cpu_cold_step"); };
 
 auto tColdFinish = test("PcCpuCompile/coldFinish") = []
-{ compileEntry<Gen::PcCpu::PcCpu>(Gen::PcCpu::PcCpu::Entry::ColdFinish, "pc_cpu_cold_finish"); };
+{ compileEntry<Gen::PcCpu::PcCpuColdFinish>("pc_cpu_cold_finish"); };
 
 auto tFastMain = test("KernelCompile/fastExecMain") = []
-{ compileEntry<Gen::FastExec::FastExec>(Gen::FastExec::FastExec::Entry::FastMain, "fast_exec_main"); };
+{ compileEntry<Gen::FastExec::FastExec>("fast_exec_main", Gen::FastExec::FastExec::Entry::FastMain); };
 
 auto tCompilePage = test("KernelCompile/uopCompilePage") = []
 {
-    compileEntry<Gen::UopCompile::UopCompile>(Gen::UopCompile::UopCompile::Entry::CompilePage,
-                                              "uop_compile_page");
+    compileEntry<Gen::UopCompile::UopCompile>("uop_compile_page",
+                                              Gen::UopCompile::UopCompile::Entry::CompilePage);
 };
 
 auto tScan = test("KernelCompile/translateScan") = []
-{ compileEntry<Gen::Translate::Translate>(Gen::Translate::Translate::Entry::Scan, "translate_scan"); };
+{ compileEntry<Gen::Translate::TranslateScan>("translate_scan"); };
 
 auto tGenerate = test("KernelCompile/translateGenerate") = []
-{
-    compileEntry<Gen::Translate::Translate>(Gen::Translate::Translate::Entry::Generate,
-                                            "translate_generate");
-};
+{ compileEntry<Gen::Translate::TranslateGenerate>("translate_generate"); };
 
 auto tExpand = test("KernelCompile/translateExpand") = []
-{ compileEntry<Gen::Translate::Translate>(Gen::Translate::Translate::Entry::Expand, "translate_expand"); };
+{ compileEntry<Gen::Translate::TranslateExpand>("translate_expand"); };

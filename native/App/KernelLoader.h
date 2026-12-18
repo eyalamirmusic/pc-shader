@@ -4,6 +4,9 @@
 // long on a cold cache (the Split interpreter: ~24 s for the Metal pipeline;
 // on D3D12 16-20 s of DXC and 83 s of driver compile in the pipeline state),
 // so none of it runs on the main thread:
+//   0. On Windows, a build that embedded every kernel's DXIL
+//      (Kernels/KernelShaderSet.cpp) skips step 1: the blobs load with no
+//      compiler, so only the driver's pipeline-state compile remains.
 //   1. On Windows, Dxc::enableFromOnlineResourceAsync: a DXC already in eacp's
 //      per-user cache is used at once, otherwise it downloads (with progress)
 //      and FXC stays in use only if that fails. FXC cannot build the full

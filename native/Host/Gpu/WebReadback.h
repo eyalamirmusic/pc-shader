@@ -33,10 +33,10 @@ public:
     WebReadback(const WebReadback&) = delete;
     WebReadback& operator=(const WebReadback&) = delete;
 
-    // Copies the first `bytes` of `source` (rounded up to a word) once
-    // everything already on the queue has run, and maps the copy. A mapping
-    // still held from before is released first.
-    void request(const eacp::GPU::Buffer& source, std::int64_t bytes);
+    // Copies `bytes` of `source` from `sourceOffset` (both rounded to words)
+    // once everything already on the queue has run, and maps the copy. A
+    // mapping still held from before is released first.
+    void request(const eacp::GPU::Buffer& source, std::int64_t bytes, std::int64_t sourceOffset = 0);
 
     // Whether the requested copy is mapped (or its map failed: then read()
     // leaves the destination alone). False when nothing was requested.

@@ -20,11 +20,10 @@ public:
 
     std::string name() const override { return "LoadingCore (kernels compiling)"; }
     void loadBios(std::span<const std::uint8_t>) override {}
-    void writeDisk(std::uint32_t, std::span<const std::uint8_t>) override {}
-    std::vector<std::uint8_t> readDisk(std::uint32_t, std::uint32_t bytes) override
-    {
-        return std::vector<std::uint8_t>(bytes, 0);
-    }
+    // The disks mounted meanwhile are kept, for Machine::setCore to hand to
+    // the real core.
+    void writeDisk(std::uint32_t byteOffset, std::span<const std::uint8_t> bytes) override;
+    std::vector<std::uint8_t> readDisk(std::uint32_t byteOffset, std::uint32_t bytes) override;
     void submit(const PacketRequest& request, PacketDone done) override;
     const Framebuffer* framebuffer() const override { return &screen; }
 
@@ -39,5 +38,6 @@ private:
     bool failed = false;
     std::uint64_t packets = 0;
     Framebuffer screen;
+    std::vector<std::uint8_t> disk;
 };
 } // namespace PcShader

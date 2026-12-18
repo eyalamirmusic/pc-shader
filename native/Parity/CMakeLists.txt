@@ -26,6 +26,9 @@ endif ()
 find_package(NanoTest REQUIRED)
 set(NANO_TEST_GROUP_BY PREFIX)
 
+# nano_add_executable discovers the tests for ctest; that needs testing on.
+enable_testing()
+
 nano_add_executable(PcShaderParity
         SOURCES ParityTests.cpp
         TARGETS eacp-gpu eacp-test-support)
@@ -58,4 +61,10 @@ if (PARITY_COMPILE_PC_CPU)
             PARITY_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
             PC_SHADER_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../..")
     set_default_target_setting(PcCpuParity)
+
+    # Generated/PcCpu.h exceeds COFF's default section count.
+    if (MSVC)
+        target_compile_options(PcCpuCompile PRIVATE /bigobj)
+        target_compile_options(PcCpuParity PRIVATE /bigobj)
+    endif ()
 endif ()

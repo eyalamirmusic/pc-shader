@@ -48,6 +48,17 @@ void KernelLoader::start()
         return;
     }
 
+    // The build embedded DXIL for every kernel (Kernels/KernelShaderSet.cpp):
+    // they load with no compiler, so neither DXC nor its download is needed.
+    if (interpreterKernelsPrecompiled())
+    {
+        std::printf("pc-shader: kernels precompiled (DXIL), DXC not needed (%.1f s)\n",
+                    (nowMs() - startMs) / 1000.0);
+        std::fflush(stdout);
+        compile();
+        return;
+    }
+
     onProgress({"Loading the DirectX shader compiler", -1.f});
 
     GPU::Dxc::enableFromOnlineResourceAsync(

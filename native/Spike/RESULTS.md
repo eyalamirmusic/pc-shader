@@ -324,15 +324,35 @@ FXC: the app before this branch (Workgroup interpreter, no DXC) was still in FXC
 full interpreter; precompiling DXIL at build time (`eacp_add_precompiled_shaders`, BACKENDS
 dxil) would remove both the download and the per-launch DXC compile.
 
-## Open: speaker/VGA parity regression (unresolved, investigation stopped early)
+Precompiled DXIL (orch/precompiled-dxil): on Windows, `pcshader-kernels` embeds the DXIL of
+the six generated kernels (`Kernels/KernelShaderSet.cpp`, compiled by the build's DXC at -O1),
+and KernelLoader skips DXC altogether when every kernel's blob is there
+(`interpreterKernelsPrecompiled`). A stale or missing blob falls back to runtime DXC as before.
+PcShader.exe Release on win-desktop (RTX 5070 Ti), "kernels ready" from launch:
+
+| build | launch 1 | launch 2 |
+|---|---|---|
+| precompiled DXIL | 1.3 s (prepare 496 ms) | 1.1 s (prepare 453 ms) |
+| `-DEACP_PRECOMPILE_SHADERS=OFF` (runtime DXC, the fallback) | 58.7 s | 84.2 s |
+
+E2E (`ctest -L e2e -LE slow`, 10 tests) passed with the blobs, 1.2-9 s each against ~10 s
+each before.
+
+With the per-entry-point kernels (orch/integrate), KernelShaderSet.cpp lists PcCpuColdInit,
+ColdStep and ColdFinish; Release on win-desktop: "kernels precompiled (DXIL), DXC not
+needed", kernels ready in 1.1 s on both of two launches (prepare 440-445 ms). MSVC builds
+`pcshader-kernels` with /bigobj (Generated/PcCpu.h exceeds the default COFF section count).
+
+## Speaker/VGA parity "regression": missing goldens (resolved)
 
 Reported: Parity/speakerStepMatchesTheWgsl and the text80_crt VGA scenario fail on Vulkan and
-Windows FXC at 0f7bcd1, though they passed at the 4b65283 merge. Not yet reproduced. What is known:
-goldens.txt and data/*.bin for speaker/VGA are unchanged since 4b65283 (bad4f1d only added the
-pc_cpu trace), but Generated/SpeakerProbe.h and VgaRender.h did change, in 9316fc3 (`let` over
-mutable state snapshotted into `var`, e.g. `auto s = var(speaker_step(...))`, `duty = var(...)`).
-First suspect: 9316fc3. Next step: run PcShaderParity at 9316fc3^ and 9316fc3 on linux (Vulkan)
-and win (FXC/DXC) and diff the outputs.
+Windows FXC at 0f7bcd1, though they passed at the 4b65283 merge. Cause: the checkouts that
+failed had no `native/Parity/data/golden/*.bin`. Those files are gitignored (73 MB; only
+their hashes, `goldens.txt`, are committed) and are made by
+`node native/Parity/reference/capture.mjs` on the Studio (headless Chrome, WebGPU on Metal).
+With them copied in, PcShaderParity passes on Vulkan and D3D12. 9316fc3 was not the cause.
+Now a missing golden folder fails with a message saying how to regenerate it, and `ctest` runs
+the test (Parity/CMakeLists.txt enables testing).
 
 ## The app on the generated kernels (orch/gen-switch, 2026-12-17)
 
@@ -351,7 +371,29 @@ and Vulkan (Asahi), bios (30 packets) and dos (402 packets, CPUTEST 10/10, piano
 instructions and cold_step stops being dispatched (bisected with per-slot state dumps; uops
 from compile_page are identical, the cold-only path matches Metal). Same with DXC -Od and
 with fast_main dispatched directly. Programs still run correctly (CPUTEST 10/10, E2E passes)
-on the slower cold path. Open: test on WARP, then eacp D3D12 vs driver.
+on the slower cold path.
+
+Fixed (orch/buffer-slots): the cause was the 9th storage buffer. The one `pc_cpu` kernel
+declared all nine buffers its entry points use between them, and the D3D12 root signature
+holds eight, so the 9th was silently dropped. `wgsl2edsl` now splits a multi-entry module
+into one kernel per entry point (PcCpuMain, PcCpuColdInit/ColdStep/ColdFinish,
+TranslateScan/Generate/Expand), each binding only the buffers it uses, as WebGPU's auto
+layout does, and fails generation for a kernel with more than eight. The golden replays
+(bios, dos) are now bit-exact on D3D12 as well.
 
 Studio (Metal): headless 900 packets in 6.8 s (2.2x real time); `--smoke` 1200 refreshes in
 20.0 s, 1207 packets, 3 underruns; Wolfenstein 3D 24 fps (hand-written: ~5).
+
+Disk mount (orch/disk-mount): a disk mounted during the loading screen was replaced by the
+default disks when the GPU core took over. Machine::setCore now carries the mounted disks
+over and the new core only reloads the BIOS (MachineTests covers it).
+
+## The EDSL web build under test (orch/web-debug, 2026-12-17)
+
+`window.__pcDebug` (App/Web/DebugHook.*, `?debug`) exposes the machine to the same checks
+the WGSL page offers, so `node test/verify_gpu.mjs --edsl` runs against the EDSL build:
+**8/8 pass** on Studio (Chrome, WebGPU on Metal), CPUTEST 10/10 included.
+
+Speed against the WGSL web version (Studio): tight loop 2.2 MIPS vs 34; Wolfenstein 3D under
+load 8.7 MHz vs 18 (0.48x). Closing the gap needs the JIT. Open: an idle guest (HLT at the DOS prompt) costs as much GPU time per packet
+as a running one on the EDSL web build.

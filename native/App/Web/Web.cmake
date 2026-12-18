@@ -19,6 +19,18 @@ target_link_options(PcShader PRIVATE
         -sINITIAL_MEMORY=256MB
         -sMAXIMUM_MEMORY=2GB)
 
+# The test hook (DebugHook.h): window.__pcDebug for test/verify_gpu.mjs
+# --edsl, installed only on index.html?debug.
+if (PCSHADER_HAS_KERNELS)
+    target_sources(PcShader PRIVATE
+            "${CMAKE_CURRENT_LIST_DIR}/DebugHook.h"
+            "${CMAKE_CURRENT_LIST_DIR}/DebugHook.cpp")
+    target_compile_definitions(PcShader PRIVATE PCSHADER_WEB_DEBUG_HOOK=1)
+    target_link_options(PcShader PRIVATE
+            "SHELL:--post-js \"${CMAKE_CURRENT_LIST_DIR}/DebugHook.js\"")
+    set_property(TARGET PcShader APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/DebugHook.js")
+endif ()
+
 # The site: <build>/site holds what a static server serves - the page
 # (Web/index.html), PcShader.js, PcShader.wasm.
 set(PCSHADER_WEB_SITE_DIR "${CMAKE_BINARY_DIR}/site" CACHE INTERNAL "")

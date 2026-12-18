@@ -11,7 +11,7 @@ import sys
 
 from .parser import WgslError
 from .support import SUPPORT_HEADER
-from .translate import translate
+from .translate import SlotLimitError, translate
 
 
 def intern_emit(source):
@@ -57,6 +57,10 @@ def main(argv=None):
     try:
         result = translate(sources, module, keep_going=args.keep_going, robust=args.robust,
                            switch_tree_floor=args.switch_tree_floor)
+    except SlotLimitError as err:
+        # Exit status 3, which generate.sh does not let --keep-going hide.
+        print(f"error: {err}", file=sys.stderr)
+        return 3
     except WgslError as err:
         print(f"error: {err}", file=sys.stderr)
         return 1

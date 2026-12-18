@@ -14,34 +14,60 @@ constexpr unsigned HEAT = 0xC0000u;
 constexpr unsigned META = 0x1C0000u;
 constexpr unsigned MAX_OPS = 0x2C0u;
 
-struct Translate final : ComputeProgram
+// WGSL entry point scan.
+struct TranslateScan final : ComputeProgram
 {
-    enum class Entry
-    {
-        Scan,
-        Generate,
-        Expand,
-    };
-
-    explicit Translate(Entry entryToUse)
-        : ComputeProgram(groupShapeOf(entryToUse))
-        , entry(entryToUse)
+    TranslateScan()
+        : ComputeProgram({64})
     {
         compile();
     }
 
-    static ThreadGroupShape groupShapeOf(Entry entry)
+    void define() override
     {
-        switch (entry)
+        [[maybe_unused]] auto invocation = threadId();
         {
-            case Entry::Scan:
-                return {64};
-            case Entry::Generate:
-                return {1};
-            case Entry::Expand:
-                return {128};
+            auto mask = var(0u);
+            auto threshold = max(unsignedInteger(16u), wgslDiv(ram[1835008u], select(ram[1835009u] == 1u, unsignedInteger(0x898u), unsignedInteger(0x1388u))));
+            {
+                auto i = var(0u);
+                forLoop(i.get() < 32u,
+                    [&]
+                    {
+                        i = i.get() + 1u;
+                    },
+                    [&]
+                    {
+                        auto pc = var((32u * threadId()) + i.get());
+                        ifThen((ram[(HEAT + pc.get())] & 0xFFFFFFu) >= threshold,
+                            [&]
+                            {
+                                mask = mask.get() | wgslShl(unsignedInteger(1u), i.get());
+                            });
+                    });
+            }
+            write(masks, threadId(), mask.get());
         }
-        return {1};
+    }
+
+    // WGSL literals where the EDSL wants a handle: ComputeKernel has
+    // unsignedInteger() and constant() but no signed or boolean twin.
+    Int wgslInt(int value) { return toInt(unsignedInteger((unsigned) value)); }
+    Bool wgslBool(bool value) { return unsignedInteger(value ? 1u : 0u) == 1u; }
+
+    Uniform<UIntInputBuffer> ram; // @binding(0) ram: array<u32>, read
+    Uniform<UIntOutputBuffer> masks; // @binding(3) masks: array<u32>, read_write
+
+    EACP_SHADER(ram, masks)
+};
+
+// WGSL entry point generate.
+struct TranslateGenerate final : ComputeProgram
+{
+    TranslateGenerate()
+        : ComputeProgram({1})
+    {
+        compile();
     }
 
     void define() override
@@ -76,7 +102,6 @@ struct Translate final : ComputeProgram
         auto canRead = moduleVar(wgslBool(false));
         auto spans = shared<UInt>(2816);
         auto seen = shared<UInt>(1024);
-        auto offsets = shared<UInt>(128);
 
         auto put = function<void(UInt)>(
             "put",
@@ -2117,6 +2142,132 @@ struct Translate final : ComputeProgram
                 return best.get();
             });
 
+        {
+            {
+                auto z = var(0u);
+                forLoop(z.get() < unsignedInteger(2816u),
+                    [&]
+                    {
+                        z = z.get() + 1u;
+                    },
+                    [&]
+                    {
+                        write(spans, z.get(), unsignedInteger(0u));
+                    });
+            }
+            {
+                auto z = var(0u);
+                forLoop(z.get() < unsignedInteger(1024u),
+                    [&]
+                    {
+                        z = z.get() + 1u;
+                    },
+                    [&]
+                    {
+                        write(seen, z.get(), unsignedInteger(0u));
+                    });
+            }
+            write(out_, 0u, unsignedInteger(0u));
+            write(out_, 1u, unsignedInteger(0u));
+            write(out_, 2u, unsignedInteger(0u));
+            write(out_, 3u, unsignedInteger(0u));
+            compact = ram[1835009u] == 1u;
+            ifThen(ram[1835008u] < 0x4000u,
+                [&]
+                {
+                    returnEarly();
+                });
+            ifThen(ram[1835009u] != 3u,
+                [&]
+                {
+                    write(out_, 2u, find_pipeline());
+                });
+            ifThen((out_[2u] != 0u) || (ram[1835008u] < select(compact.get(), unsignedInteger(0x7D00u), unsignedInteger(0x186A0u))),
+                [&]
+                {
+                    returnEarly();
+                });
+            cursor = out_Length / 2u;
+            {
+                auto i = var(48u);
+                forLoop((i.get() < 0x5000u) && (nops.get() < MAX_OPS),
+                    [&]
+                    {
+                        i = i.get() + 1u;
+                    },
+                    [&]
+                    {
+                        auto mask = var(masks[i.get()]);
+                        loop((mask.get() != 0u) && (nops.get() < MAX_OPS),
+                            [&]
+                            {
+                                auto pc = var((i.get() << 5u) + firstTrailingBit(mask.get()));
+                                mask = mask.get() & (mask.get() - 1u);
+                                ifThen(!block(pc.get()),
+                                    [&]
+                                    {
+                                        continueLoop();
+                                    });
+                                ifThen(compact.get() && (nops.get() > 100u),
+                                    [&]
+                                    {
+                                        returnEarly();
+                                    });
+                                mask = masks[i.get()] & wgslShl(unsignedInteger(0xFFFFFFFFu), pc.get() & 31u);
+                            });
+                    });
+            }
+            auto useful = var((nops.get() >= 8u) && ((hits.get() * 100u) >= (ram[1835008u] * select(compact.get(), unsignedInteger(70u), unsignedInteger(55u)))));
+            write(out_, 3u, select(compact.get(), 1u, 0u));
+            ifThen(!useful.get() || (cursor.get() > out_Length),
+                [&]
+                {
+                    returnEarly();
+                });
+            dispatch();
+            ifThen(cursor.get() > (out_Length / 2u),
+                [&]
+                {
+                    returnEarly();
+                });
+            auto last = tablesLength - 1u;
+            auto capacity = last / 0xDC4u;
+            write(out_, 2u, 1u + wgslMod(tables[last], capacity));
+            write(out_, 0u, nops.get());
+            write(out_, 1u, cursor.get());
+        }
+    }
+
+    // WGSL literals where the EDSL wants a handle: ComputeKernel has
+    // unsignedInteger() and constant() but no signed or boolean twin.
+    Int wgslInt(int value) { return toInt(unsignedInteger((unsigned) value)); }
+    Bool wgslBool(bool value) { return unsignedInteger(value ? 1u : 0u) == 1u; }
+
+    Uniform<UIntInputBuffer> ram; // @binding(0) ram: array<u32>, read
+    Uniform<UIntInputBuffer> code; // @binding(1) code: array<vec4<u32>>, read
+    Uniform<UIntOutputBuffer> out_; // @binding(2) out: array<u32>, read_write
+    Uniform<UIntOutputBuffer> masks; // @binding(3) masks: array<u32>, read_write
+    Uniform<UIntInputBuffer> tables; // @binding(4) tables: array<u32>, read
+    Uniform<UInt> tablesLength; // arrayLength(&tables): the EDSL has no arrayLength, so the host sets it
+    Uniform<UInt> out_Length; // arrayLength(&out): the EDSL has no arrayLength, so the host sets it
+
+    EACP_SHADER(ram, code, out_, masks, tables, tablesLength, out_Length)
+};
+
+// WGSL entry point expand.
+struct TranslateExpand final : ComputeProgram
+{
+    TranslateExpand()
+        : ComputeProgram({128})
+    {
+        compile();
+    }
+
+    void define() override
+    {
+        [[maybe_unused]] auto invocation = threadId();
+        auto offsets = shared<UInt>(128);
+
         auto token_length = function<UInt(UInt)>(
             "token_length",
             [&](UInt token) -> UInt
@@ -2144,332 +2295,127 @@ struct Translate final : ComputeProgram
                 atomicOr(text, (pos >> 2u), wgslShl(ch, (pos & 3u) * 8u));
             });
 
-        switch (entry)
         {
-            case Entry::Scan:
             {
-                {
-                    auto z = var(localIndex());
-                    forLoop(z.get() < unsignedInteger(2816u),
-                        [&]
-                        {
-                            z = z.get() + 64u;
-                        },
-                        [&]
-                        {
-                            write(spans, z.get(), unsignedInteger(0u));
-                        });
-                }
-                {
-                    auto z = var(localIndex());
-                    forLoop(z.get() < unsignedInteger(1024u),
-                        [&]
-                        {
-                            z = z.get() + 64u;
-                        },
-                        [&]
-                        {
-                            write(seen, z.get(), unsignedInteger(0u));
-                        });
-                }
-                {
-                    auto z = var(localIndex());
-                    forLoop(z.get() < unsignedInteger(128u),
-                        [&]
-                        {
-                            z = z.get() + 64u;
-                        },
-                        [&]
-                        {
-                            write(offsets, z.get(), unsignedInteger(0u));
-                        });
-                }
-                barrier();
-                auto mask = var(0u);
-                auto threshold = max(unsignedInteger(16u), wgslDiv(ram[1835008u], select(ram[1835009u] == 1u, unsignedInteger(0x898u), unsignedInteger(0x1388u))));
-                {
-                    auto i = var(0u);
-                    forLoop(i.get() < 32u,
-                        [&]
-                        {
-                            i = i.get() + 1u;
-                        },
-                        [&]
-                        {
-                            auto pc = var((32u * threadId()) + i.get());
-                            ifThen((ram[(HEAT + pc.get())] & 0xFFFFFFu) >= threshold,
-                                [&]
-                                {
-                                    mask = mask.get() | wgslShl(unsignedInteger(1u), i.get());
-                                });
-                        });
-                }
-                write(masks, threadId(), mask.get());
-                break;
+                auto z = var(localIndex());
+                forLoop(z.get() < unsignedInteger(128u),
+                    [&]
+                    {
+                        z = z.get() + 128u;
+                    },
+                    [&]
+                    {
+                        write(offsets, z.get(), unsignedInteger(0u));
+                    });
             }
-            case Entry::Generate:
+            barrier();
+            auto end = var(select((out_[0u] != 0u) && (out_[1u] <= out_Length), out_[1u], 0xDC4u));
+            auto span = ((end.get() - 0xDC4u) + 127u) / 128u;
+            auto start = 0xDC4u + (localIndex() * span);
+            auto stop = min(start + span, end.get());
+            auto bytes = var(0u);
             {
-                {
-                    auto z = var(0u);
-                    forLoop(z.get() < unsignedInteger(2816u),
-                        [&]
-                        {
-                            z = z.get() + 1u;
-                        },
-                        [&]
-                        {
-                            write(spans, z.get(), unsignedInteger(0u));
-                        });
-                }
-                {
-                    auto z = var(0u);
-                    forLoop(z.get() < unsignedInteger(1024u),
-                        [&]
-                        {
-                            z = z.get() + 1u;
-                        },
-                        [&]
-                        {
-                            write(seen, z.get(), unsignedInteger(0u));
-                        });
-                }
-                {
-                    auto z = var(0u);
-                    forLoop(z.get() < unsignedInteger(128u),
-                        [&]
-                        {
-                            z = z.get() + 1u;
-                        },
-                        [&]
-                        {
-                            write(offsets, z.get(), unsignedInteger(0u));
-                        });
-                }
-                write(out_, 0u, unsignedInteger(0u));
-                write(out_, 1u, unsignedInteger(0u));
-                write(out_, 2u, unsignedInteger(0u));
-                write(out_, 3u, unsignedInteger(0u));
-                compact = ram[1835009u] == 1u;
-                ifThen(ram[1835008u] < 0x4000u,
+                auto i = var(start);
+                forLoop(i.get() < stop,
                     [&]
                     {
-                        returnEarly();
-                    });
-                ifThen(ram[1835009u] != 3u,
+                        i = i.get() + 1u;
+                    },
                     [&]
                     {
-                        write(out_, 2u, find_pipeline());
+                        bytes = bytes.get() + token_length(out_[i.get()]);
                     });
-                ifThen((out_[2u] != 0u) || (ram[1835008u] < select(compact.get(), unsignedInteger(0x7D00u), unsignedInteger(0x186A0u))),
-                    [&]
-                    {
-                        returnEarly();
-                    });
-                cursor = out_Length / 2u;
+            }
+            write(offsets, localIndex(), bytes.get());
+            barrier();
+            ifThen(localIndex() == 0u,
+                [&]
                 {
-                    auto i = var(48u);
-                    forLoop((i.get() < 0x5000u) && (nops.get() < MAX_OPS),
-                        [&]
-                        {
-                            i = i.get() + 1u;
-                        },
-                        [&]
-                        {
-                            auto mask = var(masks[i.get()]);
-                            loop((mask.get() != 0u) && (nops.get() < MAX_OPS),
-                                [&]
+                    auto pos = var(4u);
+                    {
+                        auto i = var(0u);
+                        forLoop(i.get() < 128u,
+                            [&]
+                            {
+                                i = i.get() + 1u;
+                            },
+                            [&]
+                            {
+                                auto n = var(offsets[i.get()]);
+                                write(offsets, i.get(), pos.get());
+                                pos = pos.get() + n.get();
+                            });
+                    }
+                    write(text, 0u, (pos.get() - 4u));
+                });
+            barrier();
+            auto pos = var(offsets[localIndex()]);
+            ifThen((pos.get() + bytes.get()) > (textLength * 4u),
+                [&]
+                {
+                    returnEarly();
+                });
+            {
+                auto i = var(start);
+                forLoop(i.get() < stop,
+                    [&]
+                    {
+                        i = i.get() + 1u;
+                    },
+                    [&]
+                    {
+                        auto token = var(out_[i.get()]);
+                        ifThen(token.get() < 0x80000000u,
+                            [&]
+                            {
                                 {
-                                    auto pc = var((i.get() << 5u) + firstTrailingBit(mask.get()));
-                                    mask = mask.get() & (mask.get() - 1u);
-                                    ifThen(!block(pc.get()),
+                                    auto j = var(dictionary[token.get()]);
+                                    forLoop(j.get() < dictionary[(token.get() + 1u)],
                                         [&]
                                         {
-                                            continueLoop();
-                                        });
-                                    ifThen(compact.get() && (nops.get() > 100u),
+                                            j = j.get() + 1u;
+                                        },
                                         [&]
                                         {
-                                            returnEarly();
+                                            write_char(pos.get(), dictionary[j.get()]);
+                                            pos = pos.get() + 1u;
                                         });
-                                    mask = masks[i.get()] & wgslShl(unsignedInteger(0xFFFFFFFFu), pc.get() & 31u);
-                                });
-                        });
-                }
-                auto useful = var((nops.get() >= 8u) && ((hits.get() * 100u) >= (ram[1835008u] * select(compact.get(), unsignedInteger(70u), unsignedInteger(55u)))));
-                write(out_, 3u, select(compact.get(), 1u, 0u));
-                ifThen(!useful.get() || (cursor.get() > out_Length),
-                    [&]
-                    {
-                        returnEarly();
-                    });
-                dispatch();
-                ifThen(cursor.get() > (out_Length / 2u),
-                    [&]
-                    {
-                        returnEarly();
-                    });
-                auto last = tablesLength - 1u;
-                auto capacity = last / 0xDC4u;
-                write(out_, 2u, 1u + wgslMod(tables[last], capacity));
-                write(out_, 0u, nops.get());
-                write(out_, 1u, cursor.get());
-                break;
-            }
-            case Entry::Expand:
-            {
-                {
-                    auto z = var(localIndex());
-                    forLoop(z.get() < unsignedInteger(2816u),
-                        [&]
-                        {
-                            z = z.get() + 128u;
-                        },
-                        [&]
-                        {
-                            write(spans, z.get(), unsignedInteger(0u));
-                        });
-                }
-                {
-                    auto z = var(localIndex());
-                    forLoop(z.get() < unsignedInteger(1024u),
-                        [&]
-                        {
-                            z = z.get() + 128u;
-                        },
-                        [&]
-                        {
-                            write(seen, z.get(), unsignedInteger(0u));
-                        });
-                }
-                {
-                    auto z = var(localIndex());
-                    forLoop(z.get() < unsignedInteger(128u),
-                        [&]
-                        {
-                            z = z.get() + 128u;
-                        },
-                        [&]
-                        {
-                            write(offsets, z.get(), unsignedInteger(0u));
-                        });
-                }
-                barrier();
-                auto end = var(select((out_[0u] != 0u) && (out_[1u] <= out_Length), out_[1u], 0xDC4u));
-                auto span = ((end.get() - 0xDC4u) + 127u) / 128u;
-                auto start = 0xDC4u + (localIndex() * span);
-                auto stop = min(start + span, end.get());
-                auto bytes = var(0u);
-                {
-                    auto i = var(start);
-                    forLoop(i.get() < stop,
-                        [&]
-                        {
-                            i = i.get() + 1u;
-                        },
-                        [&]
-                        {
-                            bytes = bytes.get() + token_length(out_[i.get()]);
-                        });
-                }
-                write(offsets, localIndex(), bytes.get());
-                barrier();
-                ifThen(localIndex() == 0u,
-                    [&]
-                    {
-                        auto pos = var(4u);
-                        {
-                            auto i = var(0u);
-                            forLoop(i.get() < 128u,
-                                [&]
-                                {
-                                    i = i.get() + 1u;
-                                },
-                                [&]
-                                {
-                                    auto n = var(offsets[i.get()]);
-                                    write(offsets, i.get(), pos.get());
-                                    pos = pos.get() + n.get();
-                                });
-                        }
-                        write(text, 0u, (pos.get() - 4u));
-                    });
-                barrier();
-                auto pos = var(offsets[localIndex()]);
-                ifThen((pos.get() + bytes.get()) > (textLength * 4u),
-                    [&]
-                    {
-                        returnEarly();
-                    });
-                {
-                    auto i = var(start);
-                    forLoop(i.get() < stop,
-                        [&]
-                        {
-                            i = i.get() + 1u;
-                        },
-                        [&]
-                        {
-                            auto token = var(out_[i.get()]);
-                            ifThen(token.get() < 0x80000000u,
-                                [&]
-                                {
+                                }
+                            },
+                            [&]
+                            {
+                                auto value = var(token.get() & 0x7FFFFFFFu);
+                                pos = pos.get() + token_length(token.get());
+                                auto digit = var(pos.get());
+                                loop(wgslBool(true),
+                                    [&]
                                     {
-                                        auto j = var(dictionary[token.get()]);
-                                        forLoop(j.get() < dictionary[(token.get() + 1u)],
+                                        digit = digit.get() - 1u;
+                                        write_char(digit.get(), 48u + (value.get() % 10u));
+                                        value = value.get() / 10u;
+                                        ifThen(value.get() == 0u,
                                             [&]
                                             {
-                                                j = j.get() + 1u;
-                                            },
-                                            [&]
-                                            {
-                                                write_char(pos.get(), dictionary[j.get()]);
-                                                pos = pos.get() + 1u;
+                                                breakLoop();
                                             });
-                                    }
-                                },
-                                [&]
-                                {
-                                    auto value = var(token.get() & 0x7FFFFFFFu);
-                                    pos = pos.get() + token_length(token.get());
-                                    auto digit = var(pos.get());
-                                    loop(wgslBool(true),
-                                        [&]
-                                        {
-                                            digit = digit.get() - 1u;
-                                            write_char(digit.get(), 48u + (value.get() % 10u));
-                                            value = value.get() / 10u;
-                                            ifThen(value.get() == 0u,
-                                                [&]
-                                                {
-                                                    breakLoop();
-                                                });
-                                        });
-                                });
-                        });
-                }
-                break;
+                                    });
+                            });
+                    });
             }
         }
     }
-
-    Entry entry;
 
     // WGSL literals where the EDSL wants a handle: ComputeKernel has
     // unsignedInteger() and constant() but no signed or boolean twin.
     Int wgslInt(int value) { return toInt(unsignedInteger((unsigned) value)); }
     Bool wgslBool(bool value) { return unsignedInteger(value ? 1u : 0u) == 1u; }
 
-    Uniform<UIntInputBuffer> ram; // @binding(0) ram: array<u32>, read
-    Uniform<UIntInputBuffer> code; // @binding(1) code: array<vec4<u32>>, read
     Uniform<UIntOutputBuffer> out_; // @binding(2) out: array<u32>, read_write
-    Uniform<UIntOutputBuffer> masks; // @binding(3) masks: array<u32>, read_write
-    Uniform<UIntInputBuffer> tables; // @binding(4) tables: array<u32>, read
     Uniform<UIntInputBuffer> dictionary; // @binding(5) dictionary: array<u32>, read
     Uniform<AtomicBuffer> text; // @binding(6) text: array<atomic<u32>>
-    Uniform<UInt> tablesLength; // arrayLength(&tables): the EDSL has no arrayLength, so the host sets it
     Uniform<UInt> out_Length; // arrayLength(&out): the EDSL has no arrayLength, so the host sets it
     Uniform<UInt> textLength; // arrayLength(&text): the EDSL has no arrayLength, so the host sets it
 
-    EACP_SHADER(ram, code, out_, masks, tables, dictionary, text, tablesLength, out_Length, textLength)
+    EACP_SHADER(out_, dictionary, text, out_Length, textLength)
 };
 } // namespace PcShader::Generated::Translate
