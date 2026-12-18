@@ -10,7 +10,7 @@ using namespace nano;
 using namespace PcShader;
 namespace KC = eacp::Graphics::KeyCode;
 
-auto tCount = test("KeyMap/listMatchesXtKeys") = []
+auto keymapCount = test("KeyMap/listMatchesXtKeys") = []
 {
     check(Keys::keyCodeNames().size() == Keys::physicalKeyCount);
     check(Keys::idForCodeName("AltLeft") == 256u);
@@ -20,7 +20,7 @@ auto tCount = test("KeyMap/listMatchesXtKeys") = []
     check(!Keys::idForCodeName("MetaLeft"));
 };
 
-auto tPositions = test("KeyMap/eacpKeysMapByPosition") = []
+auto keymapPositions = test("KeyMap/eacpKeysMapByPosition") = []
 {
     check(Keys::idForKeyCode(KC::A) == Keys::idForCodeName("KeyA"));
     check(Keys::idForKeyCode(KC::Delete) == Keys::idForCodeName("Backspace"));
@@ -34,7 +34,7 @@ auto tPositions = test("KeyMap/eacpKeysMapByPosition") = []
     check(!Keys::idForKeyCode(KC::Unknown));
 };
 
-auto tDistinct = test("KeyMap/noTwoKeysShareAnId") = []
+auto keymapDistinct = test("KeyMap/noTwoKeysShareAnId") = []
 {
     // Every emulator key but Scroll Lock is reachable, each from one KeyCode.
     auto ids = std::set<std::uint32_t> {};
@@ -51,7 +51,7 @@ auto tDistinct = test("KeyMap/noTwoKeysShareAnId") = []
     check(!ids.contains(*Keys::idForCodeName("ScrollLock")));
 };
 
-auto tEvent = test("KeyMap/releaseSetsBit512") = []
+auto keymapEvent = test("KeyMap/releaseSetsBit512") = []
 {
     check(Keys::event(300, false) == 300u);
     check(Keys::event(300, true) == 812u);

@@ -5,7 +5,7 @@
 using namespace nano;
 using namespace PcShader;
 
-auto tFloppy = test("Disk/floppyKeepsItsLengthPaddedToWords") = []
+auto diskimageFloppy = test("Disk/floppyKeepsItsLengthPaddedToWords") = []
 {
     auto raw = std::vector<std::uint8_t>(1474561, 7);
     auto image = prepareImage(raw, DriveTarget::A);
@@ -16,7 +16,7 @@ auto tFloppy = test("Disk/floppyKeepsItsLengthPaddedToWords") = []
     check(image.reportedBytes == 1474561);
 };
 
-auto tAuto = test("Disk/largeDropsGoToC") = []
+auto diskimageAuto = test("Disk/largeDropsGoToC") = []
 {
     auto raw = std::vector<std::uint8_t>(floppyBufBytes + 1, 1);
     auto image = prepareImage(raw, DriveTarget::Auto);
@@ -28,7 +28,7 @@ auto tAuto = test("Disk/largeDropsGoToC") = []
     check(prepareImage(small, DriveTarget::Auto).drive == Drive::A);
 };
 
-auto tCaps = test("Disk/imagesAreCappedToTheirBuffers") = []
+auto diskimageCaps = test("Disk/imagesAreCappedToTheirBuffers") = []
 {
     auto raw = std::vector<std::uint8_t>(hddBufBytes + 4096, 1);
     auto image = prepareImage(raw, DriveTarget::C);
@@ -40,7 +40,7 @@ auto tCaps = test("Disk/imagesAreCappedToTheirBuffers") = []
     check(floppy.reportedBytes == floppyBufBytes);
 };
 
-auto tSave = test("Disk/savesWholeSectorsOnly") = []
+auto diskimageSave = test("Disk/savesWholeSectorsOnly") = []
 {
     check(savableBytes(1474560) == 1474560);
     check(savableBytes(1000) == 512);

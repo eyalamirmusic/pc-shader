@@ -5,7 +5,7 @@
 using namespace nano;
 using namespace PcShader;
 
-auto tQueue = test("Input/firstDispatchTakesUpTo32Keys") = []
+auto inputstateQueue = test("Input/firstDispatchTakesUpTo32Keys") = []
 {
     auto input = InputState {};
 
@@ -25,7 +25,7 @@ auto tQueue = test("Input/firstDispatchTakesUpTo32Keys") = []
     check(input.queuedEvents() == 8);
 };
 
-auto tRelease = test("Input/focusLossReleasesHeldKeysOnce") = []
+auto inputstateRelease = test("Input/focusLossReleasesHeldKeysOnce") = []
 {
     auto input = InputState {};
     input.keyDown(300);
@@ -46,7 +46,7 @@ auto tRelease = test("Input/focusLossReleasesHeldKeysOnce") = []
     check(packet.mouseDx == 0);
 };
 
-auto tMouse = test("Input/movementAccumulatesAndCarriesFractions") = []
+auto inputstateMouse = test("Input/movementAccumulatesAndCarriesFractions") = []
 {
     auto input = InputState {};
     input.setPointerLocked(true);
@@ -64,7 +64,7 @@ auto tMouse = test("Input/movementAccumulatesAndCarriesFractions") = []
     check(packet.mouseDy == -1);
 };
 
-auto tAbsolute = test("Input/absolutePositionScalesTo16Bits") = []
+auto inputstateAbsolute = test("Input/absolutePositionScalesTo16Bits") = []
 {
     auto input = InputState {};
     auto packet = buildPacket(input, {});
@@ -79,7 +79,7 @@ auto tAbsolute = test("Input/absolutePositionScalesTo16Bits") = []
     check(buildPacket(input, {}).mouseHasMove == 0);
 };
 
-auto tContext = test("Input/contextFillsClockAndDisks") = []
+auto inputstateContext = test("Input/contextFillsClockAndDisks") = []
 {
     auto input = InputState {};
     auto context = DispatchContext {};

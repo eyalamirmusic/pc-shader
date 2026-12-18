@@ -19,7 +19,7 @@ std::vector<float> ramp(std::uint32_t n, float start = 0.f)
 }
 } // namespace
 
-auto tPreRoll = test("PcmRing/silentUntilPreRoll") = []
+auto pcmringPreRoll = test("PcmRing/silentUntilPreRoll") = []
 {
     auto ring = PcmRing {};
     ring.setGain(1.f);
@@ -37,7 +37,7 @@ auto tPreRoll = test("PcmRing/silentUntilPreRoll") = []
     check(out[127] == 0.5f);
 };
 
-auto tPlayed = test("PcmRing/reportsPlayedIn256s") = []
+auto pcmringPlayed = test("PcmRing/reportsPlayedIn256s") = []
 {
     auto ring = PcmRing {};
     auto data = ramp(4000);
@@ -50,7 +50,7 @@ auto tPlayed = test("PcmRing/reportsPlayedIn256s") = []
     check(ring.status().played == 256);
 };
 
-auto tInterpolates = test("PcmRing/resamplesToTheDeviceRate") = []
+auto pcmringInterpolates = test("PcmRing/resamplesToTheDeviceRate") = []
 {
     auto ring = PcmRing {};
     ring.setGain(1.f);
@@ -66,7 +66,7 @@ auto tInterpolates = test("PcmRing/resamplesToTheDeviceRate") = []
     check(out[3] == 1.5f);
 };
 
-auto tUnderrun = test("PcmRing/underrunStopsAndFades") = []
+auto pcmringUnderrun = test("PcmRing/underrunStopsAndFades") = []
 {
     auto ring = PcmRing {};
     ring.setGain(1.f);
@@ -90,7 +90,7 @@ auto tUnderrun = test("PcmRing/underrunStopsAndFades") = []
     check(out[0] == 1.f);
 };
 
-auto tOverflow = test("PcmRing/overflowDropsTheBacklog") = []
+auto pcmringOverflow = test("PcmRing/overflowDropsTheBacklog") = []
 {
     auto ring = PcmRing {};
     ring.setGain(1.f);
@@ -105,7 +105,7 @@ auto tOverflow = test("PcmRing/overflowDropsTheBacklog") = []
     check(out[0] == 2.f);
 };
 
-auto tMute = test("PcmRing/muteSilencesButKeepsTheClock") = []
+auto pcmringMute = test("PcmRing/muteSilencesButKeepsTheClock") = []
 {
     auto ring = PcmRing {};
     ring.setMuted(true);

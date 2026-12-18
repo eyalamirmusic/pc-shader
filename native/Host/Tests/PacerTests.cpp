@@ -5,7 +5,7 @@
 using namespace nano;
 using namespace PcShader;
 
-auto tChunks = test("Pacer/smallPacketsAreOneDispatch") = []
+auto pacerChunks = test("Pacer/smallPacketsAreOneDispatch") = []
 {
     auto chunks = planChunks(800, 80);
     check(chunks.size() == 1);
@@ -13,7 +13,7 @@ auto tChunks = test("Pacer/smallPacketsAreOneDispatch") = []
     check(planChunks(0, 80).empty());
 };
 
-auto tSplit = test("Pacer/largeCycleBudgetsSplit") = []
+auto pacerSplit = test("Pacer/largeCycleBudgetsSplit") = []
 {
     // 4096 samples at 400 cycles: 1.6M cycles, chunks of at most 2000 samples.
     auto chunks = planChunks(4096, 400);
@@ -26,7 +26,7 @@ auto tSplit = test("Pacer/largeCycleBudgetsSplit") = []
     check(total == 4096);
 };
 
-auto tWallClock = test("Pacer/withoutAudioFollowsTheWallClock") = []
+auto pacerWallClock = test("Pacer/withoutAudioFollowsTheWallClock") = []
 {
     auto pacer = Pacer {};
 
@@ -41,7 +41,7 @@ auto tWallClock = test("Pacer/withoutAudioFollowsTheWallClock") = []
     check(plan.count == 1);
 };
 
-auto tInFlight = test("Pacer/capsPacketsInFlight") = []
+auto pacerInFlight = test("Pacer/capsPacketsInFlight") = []
 {
     auto pacer = Pacer {};
     auto submitted = 0;
@@ -53,7 +53,7 @@ auto tInFlight = test("Pacer/capsPacketsInFlight") = []
     check(submitted == Pacer::maxInFlight);
 };
 
-auto tAudioClock = test("Pacer/audioPlayedDrivesSubmission") = []
+auto pacerAudioClock = test("Pacer/audioPlayedDrivesSubmission") = []
 {
     auto pacer = Pacer {};
 
@@ -75,7 +75,7 @@ auto tAudioClock = test("Pacer/audioPlayedDrivesSubmission") = []
     check(plan.count == 1);
 };
 
-auto tReport = test("Pacer/reportSetsClockSlotsAndPacketSize") = []
+auto pacerReport = test("Pacer/reportSetsClockSlotsAndPacketSize") = []
 {
     auto pacer = Pacer {};
     pacer.report({0, 0, 12, 150, 640});
@@ -89,7 +89,7 @@ auto tReport = test("Pacer/reportSetsClockSlotsAndPacketSize") = []
     check(pacer.slots() == jitSlots);      // and runs every slot
 };
 
-auto tFill = test("Pacer/fillSendsAndClearsTheAccumulators") = []
+auto pacerFill = test("Pacer/fillSendsAndClearsTheAccumulators") = []
 {
     auto pacer = Pacer {};
     pacer.setSpeed(0);
@@ -120,7 +120,7 @@ auto tFill = test("Pacer/fillSendsAndClearsTheAccumulators") = []
     check(next.lowAudio == 0);
 };
 
-auto tOffset = test("Pacer/640SamplePacketsFinishThePartialFrame") = []
+auto pacerOffset = test("Pacer/640SamplePacketsFinishThePartialFrame") = []
 {
     auto pacer = Pacer {};
     pacer.report({0, 0, 30, 80, 640});

@@ -8,7 +8,7 @@
 using namespace nano;
 using namespace PcShader;
 
-auto tDegauss = test("Effects/degaussIsShapedIntoThreeSeconds") = []
+auto soundeffectDegauss = test("Effects/degaussIsShapedIntoThreeSeconds") = []
 {
     // A constant full-scale recording as long as degauss.bin (76800 samples).
     auto bin = std::vector<std::uint8_t>(153600);
@@ -27,7 +27,7 @@ auto tDegauss = test("Effects/degaussIsShapedIntoThreeSeconds") = []
     check(clip.samples[139200 + 100] > 0.f);             // the relay at 2.9 s
 };
 
-auto tButtons = test("Effects/buttonsSplitIntoClips") = []
+auto soundeffectButtons = test("Effects/buttonsSplitIntoClips") = []
 {
     auto floats = std::vector<float>(6 * 4096, 0.25f);
     auto bin = std::vector<std::uint8_t>(floats.size() * 4);
@@ -41,7 +41,7 @@ auto tButtons = test("Effects/buttonsSplitIntoClips") = []
     check(buttonVoice(4, true) == 3);
 };
 
-auto tMixer = test("Effects/mixerAddsAndEnds") = []
+auto soundeffectMixer = test("Effects/mixerAddsAndEnds") = []
 {
     auto clips = std::vector<Clip> {{{1.f, 1.f, 1.f, 1.f}, 48000}};
     auto mixer = EffectMixer {clips};

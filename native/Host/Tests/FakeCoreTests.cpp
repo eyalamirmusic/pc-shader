@@ -23,7 +23,7 @@ PacketResult run(FakeCore& core, const InputPacket& packet, std::uint32_t sample
 }
 } // namespace
 
-auto tReport = test("FakeCore/reportsAnIdleGuest") = []
+auto fakecoreReport = test("FakeCore/reportsAnIdleGuest") = []
 {
     auto core = FakeCore {};
     auto packet = InputPacket {};
@@ -37,7 +37,7 @@ auto tReport = test("FakeCore/reportsAnIdleGuest") = []
     check(result.pcm[400] == 0.f);
 };
 
-auto tBeep = test("FakeCore/keyPressBeeps") = []
+auto fakecoreBeep = test("FakeCore/keyPressBeeps") = []
 {
     auto core = FakeCore {};
     auto input = InputState {};
@@ -52,7 +52,7 @@ auto tBeep = test("FakeCore/keyPressBeeps") = []
     check(loud > 700);
 };
 
-auto tDisk = test("FakeCore/disksRoundTrip") = []
+auto fakecoreDisk = test("FakeCore/disksRoundTrip") = []
 {
     auto core = FakeCore {};
     auto bytes = std::vector<std::uint8_t> {1, 2, 3, 4};
@@ -61,7 +61,7 @@ auto tDisk = test("FakeCore/disksRoundTrip") = []
     check(core.readDisk(0, 2) == std::vector<std::uint8_t>(2, 0));
 };
 
-auto tScreen = test("FakeCore/drawsEveryPacket") = []
+auto fakecoreScreen = test("FakeCore/drawsEveryPacket") = []
 {
     auto core = FakeCore {};
     auto before = core.framebuffer()->version;

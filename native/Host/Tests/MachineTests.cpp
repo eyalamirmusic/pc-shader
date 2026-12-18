@@ -19,7 +19,7 @@ struct Rig
 };
 } // namespace
 
-auto tBoot = test("Machine/firstFrameResetsAndRuns") = []
+auto machineBoot = test("Machine/firstFrameResetsAndRuns") = []
 {
     auto rig = Rig {};
     check(!rig.machine.loadBios(std::vector<std::uint8_t>(100)));
@@ -32,7 +32,7 @@ auto tBoot = test("Machine/firstFrameResetsAndRuns") = []
     check(rig.machine.pacer().inFlight() == 0);
 };
 
-auto tWallClock = test("Machine/withoutAudioRunsAt60Hz") = []
+auto machineWallClock = test("Machine/withoutAudioRunsAt60Hz") = []
 {
     auto rig = Rig {};
 
@@ -46,7 +46,7 @@ auto tWallClock = test("Machine/withoutAudioRunsAt60Hz") = []
     check(rig.machine.packetsSubmitted() <= 61);
 };
 
-auto tAudioPaced = test("Machine/audioConsumptionPacesPackets") = []
+auto machineAudioPaced = test("Machine/audioConsumptionPacesPackets") = []
 {
     auto rig = Rig {};
     float out[480];
@@ -65,7 +65,7 @@ auto tAudioPaced = test("Machine/audioConsumptionPacesPackets") = []
     check(rig.ring.status().underruns == 0);
 };
 
-auto tKeys = test("Machine/keysReachTheCoreAndTheSpeaker") = []
+auto machineKeys = test("Machine/keysReachTheCoreAndTheSpeaker") = []
 {
     auto rig = Rig {};
     rig.machine.frame(false);
@@ -76,7 +76,7 @@ auto tKeys = test("Machine/keysReachTheCoreAndTheSpeaker") = []
     check(rig.ring.written() == 1600);
 };
 
-auto tDisks = test("Machine/mountAndSave") = []
+auto machineDisks = test("Machine/mountAndSave") = []
 {
     auto rig = Rig {};
     auto image = std::vector<std::uint8_t>(1000, 9);

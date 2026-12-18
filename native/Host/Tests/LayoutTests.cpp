@@ -7,7 +7,7 @@
 using namespace nano;
 using namespace PcShader;
 
-auto tPacketWords = test("Layout/packetFieldsSitAtMainJsWords") = []
+auto layoutPacketWords = test("Layout/packetFieldsSitAtMainJsWords") = []
 {
     auto packet = InputPacket {};
     packet.kbdCount = 3;
@@ -31,7 +31,7 @@ auto tPacketWords = test("Layout/packetFieldsSitAtMainJsWords") = []
     check(backlog == 1.5f);
 };
 
-auto tDefaultsZero = test("Layout/aFreshPacketIsAllZeros") = []
+auto layoutDefaultsZero = test("Layout/aFreshPacketIsAllZeros") = []
 {
     auto packet = InputPacket {};
     std::uint32_t words[64];
@@ -41,7 +41,7 @@ auto tDefaultsZero = test("Layout/aFreshPacketIsAllZeros") = []
         check(word == 0);
 };
 
-auto tReport = test("Layout/reportIsReadAt24") = []
+auto layoutReport = test("Layout/reportIsReadAt24") = []
 {
     std::uint32_t raw[11] = {1, 1, 1, 2, 2, 2, 4, 1, 12, 95, 640};
     CompFinArgs args;
@@ -55,7 +55,7 @@ auto tReport = test("Layout/reportIsReadAt24") = []
     check(finishArgsOffset == 12);
 };
 
-auto tBuffers = test("Layout/bufferSizesMatchMainJs") = []
+auto layoutBuffers = test("Layout/bufferSizesMatchMainJs") = []
 {
     check(bufferBytes[static_cast<int>(BufferId::Disk)] == 19u * 1024u * 1024u);
     check(bufferBytes[static_cast<int>(BufferId::IndCompFin)] == 24u + 20u);
