@@ -30,6 +30,12 @@ public:
     void writeDisk(std::uint32_t byteOffset, std::span<const std::uint8_t> bytes) override;
     std::vector<std::uint8_t> readDisk(std::uint32_t byteOffset, std::uint32_t bytes) override;
     void submit(const PacketRequest& request, PacketDone done) override;
+    std::optional<GuestStatus> guestStatus() override;
+
+    // The guest's text-mode screen as plain text (25 rows, trailing blanks
+    // trimmed), read back from VRAM at the CRTC's start address: for
+    // headless runs and tests. Waits for the work already submitted.
+    std::string textScreen();
 
     // The render uniform; written before the frame's pass opens.
     void setView(const RenderUniform& view) { gpuBuffers.writeViewUniform(view); }

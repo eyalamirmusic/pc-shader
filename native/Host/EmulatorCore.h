@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -52,6 +53,17 @@ struct Framebuffer
     std::uint64_t version = 0; // bumped on every change
 };
 
+// What the guest CPU has done, read from the core's machine state (for the
+// GPU core, at the words the kernels' own layout names: see
+// Gpu/InterpreterKernels.h StateLayout). Counters are the low 32 bits.
+struct GuestStatus
+{
+    std::uint64_t instructions = 0;
+    std::uint32_t cycles = 0;
+    bool halted = false;
+    std::uint16_t cs = 0, ip = 0;
+};
+
 class EmulatorCore
 {
 public:
@@ -75,6 +87,11 @@ public:
     // Called once per display refresh, so an asynchronous core can deliver
     // completed readbacks. Optional.
     virtual void poll() {}
+
+    // The guest CPU's counters, for diagnostics (--smoke, --headless). A
+    // readback: it waits for the work already submitted. nullopt for a core
+    // that runs no x86 code.
+    virtual std::optional<GuestStatus> guestStatus() { return std::nullopt; }
 
     // nullptr for a core that draws the screen on the GPU (Gpu/GpuCore.h).
     virtual const Framebuffer* framebuffer() const { return nullptr; }

@@ -1,40 +1,71 @@
 // makeInterpreterKernels(): the EDSL kernels behind the app's GPU core
 // (Host/Gpu/InterpreterKernels.h).
 //
-// What runs today is the spike's subset, not main.js's pipeline set:
-//   - encodePacket dispatches PcCpuKernel once (the pure interpreter loop of
-//     pc_cpu.wgsl `main`) instead of cold_init / compile_page / fast_main /
-//     cold_step / cold_finish; `slots` is ignored.
+// What runs today is the spike's subset, not main.js's pipeline set. Per
+// dispatch chunk, encodePacket records:
+//   - on a reset request, a copy of the power-on state (PcReset.h, uploaded
+//     once by prepare) over the state buffer: pc_reset, done on the GPU so
+//     the host never has to touch the state between packets;
+//   - one compute pass of PcIngestKernel (pc_cpu.wgsl ingest_host_input:
+//     RTC, disk geometry, boot drive, key events; first dispatch only) and
+//     then PcCpuKernel (the pure interpreter loop of pc_cpu.wgsl `main`),
+//     instead of cold_init / compile_page / fast_main / cold_step /
+//     cold_finish. `slots` is ignored.
+// The packet comes from the host (GpuCore passes it in), so nothing reads the
+// input buffer back.
+//
+// Still missing:
+//   - pace_packet / auto_clock run on the host (Host/AutoClock.h) from each
+//     first-dispatch packet's pacing words: the clock goes into the packet
+//     before upload and into the report, which the host writes;
+//   - there is no speaker kernel: the PCM is silence;
+//   - the mouse is not ingested (no UART, serial mouse or INT 33h yet);
 //   - encodeDisplay draws VGA text mode only (TextModeScreen), stretched over
 //     the CRT scene's 640 x 480 vga target (opaque, so the tube shows all its
 //     rows); the tube itself is the scene's (App/CrtScene.h).
-//   - PcCpuKernel has no reset kernel and no input ingest, so the adapter
-//     uploads the reset state from the host (PcReset.h) before the first
-//     packet and on a reset request; keys, mouse and the RTC beyond reset are
-//     not delivered yet.
-//   - There is no speaker kernel: the PCM is silence, and the pacing report is
-//     a fixed one written once (the kernel's own report lives in PcState).
-//   - The kernel's PcState layout (PcLayout.h St::) is its own, not the web
-//     version's, so Layouts.h StateWords do not apply to it.
+// The state's word layout is PcLayout.h St::, reported to the host through
+// stateLayout().
 
+#include <AutoClock.h>
 #include <Gpu/InterpreterKernels.h>
 
 #include "PcCpuKernel.h"
+#include "PcIngestKernel.h"
 #include "PcReset.h"
 #include "TextModeKernel.h"
 
-#include <cstring>
+#include <cstddef>
+#include <optional>
 
 namespace PcShader
 {
 namespace
 {
-// The cycles per sample the kernel runs at when the host leaves the clock to
-// the GPU (auto pacing sends 0): main.js's cold_finish picks it from the
-// packet timings; until that is ported, main.js's starting clock (80, 3.84 MHz
-// emulated). The interpreter alone sustains about 100 on an M4 Max
-// (Spike/RESULTS.md), so a faster fixed clock falls behind real time.
-constexpr std::uint32_t fixedAutoClock = autoStartCyclesPerSample;
+// The kernels' view of the packet must match the host's InputPacket.
+static_assert(In::cyclesPerSample * 4 == offsetof(InputPacket, cyclesPerSample));
+static_assert(In::dispatchSamples * 4 == offsetof(InputPacket, dispatchSamples));
+static_assert(InWord::kbdCount * 4 == offsetof(InputPacket, kbdCount));
+static_assert(InWord::keys * 4 == offsetof(InputPacket, keys));
+static_assert(InWord::maxKeys == maxKeysPerPacket);
+static_assert(InWord::year * 4 == offsetof(InputPacket, year));
+static_assert(InWord::month * 4 == offsetof(InputPacket, month));
+static_assert(InWord::day * 4 == offsetof(InputPacket, day));
+static_assert(InWord::weekday * 4 == offsetof(InputPacket, weekday));
+static_assert(InWord::isFirstDispatch * 4 == offsetof(InputPacket, isFirstDispatch));
+static_assert(InWord::bootDrive * 4 == offsetof(InputPacket, bootDrive));
+static_assert(InWord::floppyBytes * 4 == offsetof(InputPacket, floppyBytes));
+static_assert(InWord::hddBytes * 4 == offsetof(InputPacket, hddBytes));
+static_assert(InWord::hour * 4 == offsetof(InputPacket, hour));
+static_assert(InWord::minute * 4 == offsetof(InputPacket, minute));
+static_assert(InWord::second * 4 == offsetof(InputPacket, second));
+static_assert(St::words * 4 <= stateBufBytes);
+static_assert(St::reportWords == 5);
+
+template <typename T>
+std::span<const std::uint8_t> bytesOf(const T& value)
+{
+    return {reinterpret_cast<const std::uint8_t*>(&value), sizeof(value)};
+}
 
 class EdslInterpreterKernels final : public InterpreterKernels
 {
@@ -43,6 +74,7 @@ public:
     {
         buffers = &buffersToUse;
         auto& b = *buffers;
+        auto& device = b.device();
 
         cpu.st = b[BufferId::State];
         cpu.mem = b[BufferId::Mem];
@@ -57,75 +89,89 @@ public:
             return false;
         }
 
+        // The power-on state, and the XT key table, uploaded once.
+        auto reset = resetState(ResetConfig {});
+        resetImage.emplace(device.makeBuffer(static_cast<std::int64_t>(stateBufBytes),
+                                             eacp::GPU::BufferUsage::Storage));
+        resetImage->update(reset.data(), static_cast<std::int64_t>(reset.size() * 4));
+
+        auto& table = xtKeyTable();
+        keyTable.emplace(device.makeBuffer(static_cast<std::int64_t>(table.size() * 4),
+                                           eacp::GPU::BufferUsage::Storage));
+        keyTable->update(table.data(), static_cast<std::int64_t>(table.size() * 4));
+
+        ingest.st = b[BufferId::State];
+        ingest.input = b[BufferId::Input];
+        ingest.keyTable = *keyTable;
+        ingest.prepare();
+
+        if (!ingest.isValid())
+        {
+            error = "PcIngestKernel did not build";
+            return false;
+        }
+
         screen.st = b[BufferId::State];
         screen.vram = b[BufferId::VgaVram];
         screen.setVertices(textModeQuad);
 
-        // Silence, and a report that keeps the pacer on one-chunk 800-sample
-        // packets at the fixed clock.
-        auto silence = std::vector<std::uint8_t>(audioBufBytes, 0);
-        b.upload(BufferId::Audio, 0, silence);
+        // A fresh buffer's contents are unspecified on some backends:
+        // conventional memory and VRAM start at zero, as the spike's do, and
+        // the audio is silence.
+        auto zeros = std::vector<std::uint8_t>(vgaVramBytes, 0);
+        b.upload(BufferId::VgaVram, 0, zeros);
+        zeros.assign(0xA0000, 0);
+        b.upload(BufferId::Mem, 0, zeros);
+        zeros.assign(audioBufBytes, 0);
+        b.upload(BufferId::Audio, 0, zeros);
 
-        auto report = Report {};
-        report.request = 0;
-        report.confirmed = 0;
-        report.slots = jitSlots;
-        report.clock = fixedAutoClock;
-        report.samples = packetSamples;
-        b.upload(BufferId::IndCompFin,
-                 reportOffset,
-                 {reinterpret_cast<const std::uint8_t*>(&report), sizeof(report)});
+        writeReport(autoStartCyclesPerSample);
         return true;
     }
 
-    void encodePacket(eacp::GPU::ComputePass& pass, std::uint32_t) override
+    StateLayout stateLayout() const override
     {
-        // The packet the host just wrote. GpuCore waits for every packet
-        // already, so this readback costs no extra pipelining.
-        auto packet = InputPacket {};
-        auto bytes = buffers->read(BufferId::Input, 0, sizeof(packet));
-        std::memcpy(&packet, bytes.data(), sizeof(packet));
+        auto layout = StateLayout {};
+        layout.guestReport = St::report;
+        layout.vgaCrtc = St::vgaCr;
+        layout.words = St::words;
+        return layout;
+    }
 
-        if (!booted || packet.resetRequest != 0)
+    void beginPacket(InputPacket& packet) override
+    {
+        auto paced = packet.isFirstDispatch != 0
+                     && packet.phase != static_cast<std::uint32_t>(TranslatorPhase::Manual);
+
+        if (packet.cyclesPerSample != 0)
         {
-            auto config = ResetConfig {};
-            config.floppyBytes = packet.floppyBytes;
-            config.hddBytes = packet.hddBytes;
-            config.bootDrive = packet.bootDrive;
-            if (packet.year != 0)
-            {
-                config.year = packet.year;
-                config.month = packet.month;
-                config.day = packet.day;
-                config.weekday = packet.weekday;
-                config.hour = packet.hour;
-                config.minute = packet.minute;
-                config.second = packet.second;
-            }
-
-            // A fresh buffer's contents are unspecified on some backends:
-            // conventional memory and VRAM start at zero, as the spike's do.
-            if (!booted)
-            {
-                auto zeros = std::vector<std::uint8_t>(vgaVramBytes, 0);
-                buffers->upload(BufferId::VgaVram, 0, zeros);
-                zeros.assign(0xA0000, 0);
-                buffers->upload(BufferId::Mem, 0, zeros);
-            }
-
-            auto state = resetState(config);
-            buffers->upload(BufferId::State,
-                            0,
-                            {reinterpret_cast<const std::uint8_t*>(state.data()),
-                             state.size() * sizeof(std::uint32_t)});
-            booted = true;
+            if (paced)
+                writeReport(packet.cyclesPerSample);
+            return;
         }
 
-        if (packet.cyclesPerSample == 0)
-        {
-            packet.cyclesPerSample = fixedAutoClock;
-            buffers->writeInput(packet);
-        }
+        // Auto pacing: cold_init's pace_packet, on the host for now.
+        if (paced || clock.clock() == 0)
+            writeReport(clock.next(packet));
+
+        packet.cyclesPerSample = clock.clock();
+    }
+
+    void encodePacket(eacp::GPU::CommandBuffer& commands,
+                      const InputPacket& packet,
+                      std::uint32_t) override
+    {
+        if (packet.resetRequest != 0)
+            commands.copy(*resetImage,
+                          (*buffers)[BufferId::State],
+                          0,
+                          0,
+                          static_cast<std::int64_t>(St::words * 4));
+
+        auto pass = commands.beginCompute();
+
+        if (packet.isFirstDispatch != 0)
+            pass.dispatch(ingest, 1);
 
         pass.dispatch(cpu, 1);
     }
@@ -154,13 +200,34 @@ public:
     }
 
 private:
+    // The report cold_finish would leave: no translator request, one-chunk
+    // 800-sample packets at `cyclesPerSample`. Written when the clock
+    // changes; the host reads it back after each single-chunk packet.
+    void writeReport(std::uint32_t cyclesPerSample)
+    {
+        if (cyclesPerSample == reportedClock)
+            return;
+
+        auto report = Report {};
+        report.request = 0;
+        report.confirmed = 0;
+        report.slots = jitSlots;
+        report.clock = cyclesPerSample;
+        report.samples = packetSamples;
+        buffers->upload(BufferId::IndCompFin, reportOffset, bytesOf(report));
+        reportedClock = cyclesPerSample;
+    }
+
     GpuBuffers* buffers = nullptr;
     PcCpuKernel cpu;
+    PcIngestKernel ingest;
     TextModeScreen screen;
+    std::optional<eacp::GPU::Buffer> resetImage, keyTable;
+    AutoClock clock;
+    std::uint32_t reportedClock = 0;
     bool prepared = false;
     eacp::GPU::TextureFormat preparedFormat = eacp::GPU::TextureFormat::RGBA8Unorm;
     int preparedSampleCount = 1;
-    bool booted = false;
 };
 } // namespace
 

@@ -116,6 +116,15 @@ void PcView::update(Threads::FrameTime)
                     machine.core().name().c_str(),
                     audio && audio->isRunning() ? "running" : "off",
                     pacer.guestMHz());
+
+        if (auto status = machine.core().guestStatus())
+            std::printf("pc-shader smoke: guest %llu instructions, %u cycles, %s at %04X:%04X\n",
+                        static_cast<unsigned long long>(status->instructions),
+                        status->cycles,
+                        status->halted ? "halted" : "running",
+                        status->cs,
+                        status->ip);
+
         std::fflush(stdout);
         smokeFrames = -1;
         Apps::quit(machine.packetsSubmitted() > 0 ? 0 : 1);
