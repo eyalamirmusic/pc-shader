@@ -292,19 +292,19 @@ struct FastExec final : ComputeProgram
             "update_vga_fast_mode",
             [&]()
             {
-                auto sr4 = st[Layout::PcState::vga_sr + 4u];
-                auto gc5 = st[Layout::PcState::vga_gc + 5u];
-                auto mm = st[Layout::PcState::vga_sr + 2u] & 15u;
-                w_pit.set(&PitState::vga_mm32, plane_mask(mm));
-                auto map_sel = (st[Layout::PcState::vga_gc + 6u] >> 2u) & 3u;
+                auto sr4 = var(st[Layout::PcState::vga_sr + 4u]);
+                auto gc5 = var(st[Layout::PcState::vga_gc + 5u]);
+                auto mm = var(st[Layout::PcState::vga_sr + 2u] & 15u);
+                w_pit.set(&PitState::vga_mm32, plane_mask(mm.get()));
+                auto map_sel = var((st[Layout::PcState::vga_gc + 6u] >> 2u) & 3u);
                 auto m = var(0u);
-                ifThen(map_sel <= 1u,
+                ifThen(map_sel.get() <= 1u,
                     [&]
                     {
-                        ifThen((sr4 & 8u) != 0u,
+                        ifThen((sr4.get() & 8u) != 0u,
                             [&]
                             {
-                                ifThen(mm == 15u,
+                                ifThen(mm.get() == 15u,
                                     [&]
                                     {
                                         m = 1u;
@@ -312,10 +312,10 @@ struct FastExec final : ComputeProgram
                             },
                             [&]
                             {
-                                ifThen(((gc5 & 16u) == 0u) && ((sr4 & 4u) != 0u),
+                                ifThen(((gc5.get() & 16u) == 0u) && ((sr4.get() & 4u) != 0u),
                                     [&]
                                     {
-                                        auto wm = gc5 & 3u;
+                                        auto wm = gc5.get() & 3u;
                                         ifThen(wm == 1u,
                                             [&]
                                             {
@@ -331,7 +331,7 @@ struct FastExec final : ComputeProgram
                     },
                     [&]
                     {
-                        ifThen((((map_sel == 3u) && ((sr4 & 8u) == 0u)) && (((gc5 & 16u) != 0u) || ((sr4 & 4u) == 0u))) && ((mm & 3u) == 3u),
+                        ifThen((((map_sel.get() == 3u) && ((sr4.get() & 8u) == 0u)) && (((gc5.get() & 16u) != 0u) || ((sr4.get() & 4u) == 0u))) && ((mm.get() & 3u) == 3u),
                             [&]
                             {
                                 m = 4u;
@@ -474,39 +474,39 @@ struct FastExec final : ComputeProgram
             "planar_pixel",
             [&](UInt src, UInt dst, UInt base, UInt offset, UInt mask) -> UInt3
             {
-                auto byte = m_r8(src + ((base + sxt8_16(offset & 255u)) & 0xFFFFu));
+                auto byte = var(m_r8(src + ((base + sxt8_16(offset & 255u)) & 0xFFFFu)));
                 auto p = dst & 0xFFFFu;
-                return uint3(p, ((vga_vram[p] & ~mask) | ((byte * 0x1010101u) & mask)), byte);
+                return uint3(p, ((vga_vram[p] & ~mask) | ((byte.get() * 0x1010101u) & mask)), byte.get());
             });
 
         auto planar_seven = function<UInt(UInt, UInt, UInt, UInt, UInt, UInt)>(
             "planar_seven",
             [&](UInt src, UInt d, UInt stride, UInt base, UInt packed_, UInt mask) -> UInt
             {
-                auto p0 = planar_pixel(src, d, base, packed_, mask);
-                auto p1 = planar_pixel(src, d + stride, base, packed_ + ((packed_ >> 8u) & 15u), mask);
-                auto p2 = planar_pixel(src, d + (stride * 2u), base, packed_ + ((packed_ >> 12u) & 15u), mask);
-                auto p3 = planar_pixel(src, d + (stride * 3u), base, packed_ + ((packed_ >> 16u) & 15u), mask);
-                auto p4 = planar_pixel(src, d + (stride * 4u), base, packed_ + ((packed_ >> 20u) & 15u), mask);
-                auto p5 = planar_pixel(src, d + (stride * 5u), base, packed_ + ((packed_ >> 24u) & 15u), mask);
-                auto p6 = planar_pixel(src, d + (stride * 6u), base, packed_ + ((packed_ >> 28u) & 15u), mask);
-                write(vga_vram, p0.x(), p0.y());
-                write(vga_vram, p1.x(), p1.y());
-                write(vga_vram, p2.x(), p2.y());
-                write(vga_vram, p3.x(), p3.y());
-                write(vga_vram, p4.x(), p4.y());
-                write(vga_vram, p5.x(), p5.y());
-                write(vga_vram, p6.x(), p6.y());
-                return p6.z();
+                auto p0 = var(planar_pixel(src, d, base, packed_, mask));
+                auto p1 = var(planar_pixel(src, d + stride, base, packed_ + ((packed_ >> 8u) & 15u), mask));
+                auto p2 = var(planar_pixel(src, d + (stride * 2u), base, packed_ + ((packed_ >> 12u) & 15u), mask));
+                auto p3 = var(planar_pixel(src, d + (stride * 3u), base, packed_ + ((packed_ >> 16u) & 15u), mask));
+                auto p4 = var(planar_pixel(src, d + (stride * 4u), base, packed_ + ((packed_ >> 20u) & 15u), mask));
+                auto p5 = var(planar_pixel(src, d + (stride * 5u), base, packed_ + ((packed_ >> 24u) & 15u), mask));
+                auto p6 = var(planar_pixel(src, d + (stride * 6u), base, packed_ + ((packed_ >> 28u) & 15u), mask));
+                write(vga_vram, p0.get().x(), p0.get().y());
+                write(vga_vram, p1.get().x(), p1.get().y());
+                write(vga_vram, p2.get().x(), p2.get().y());
+                write(vga_vram, p3.get().x(), p3.get().y());
+                write(vga_vram, p4.get().x(), p4.get().y());
+                write(vga_vram, p5.get().x(), p5.get().y());
+                write(vga_vram, p6.get().x(), p6.get().y());
+                return p6.get().z();
             });
 
         auto vga_latch_copy = function<UInt(UInt, UInt, UInt)>(
             "vga_latch_copy",
             [&](UInt src, UInt dst, UInt mask) -> UInt
             {
-                auto latch = vga_vram[src];
-                write(vga_vram, dst, (vga_vram[dst] & ~mask) | (latch & mask));
-                return latch;
+                auto latch = var(vga_vram[src]);
+                write(vga_vram, dst, (vga_vram[dst] & ~mask) | (latch.get() & mask));
+                return latch.get();
             });
 
         auto vga13_w8 = function<void(UInt, UInt)>(
@@ -682,8 +682,8 @@ struct FastExec final : ComputeProgram
                         next_period = max(unsignedInteger(1u), reload);
                         low_ticks = select(mode == 2u, 1u, (next_period.get() >> 1u));
                         auto rest = ticks - count;
-                        auto duty = next_period.get() - low_ticks.get();
-                        high = high.get() + ((wgslDiv(rest, next_period.get()) * duty) + min(wgslMod(rest, next_period.get()), duty));
+                        auto duty = var(next_period.get() - low_ticks.get());
+                        high = high.get() + ((wgslDiv(rest, next_period.get()) * duty.get()) + min(wgslMod(rest, next_period.get()), duty.get()));
                         remaining = next_period.get() - wgslMod(rest, next_period.get());
                     });
                 return SpeakerStep {remaining.get(), next_period.get(), select(remaining.get() > low_ticks.get(), unsignedInteger(1u), unsignedInteger(0u)), select(enabled, (toFloat(high.get()) / toFloat(ticks)), 0.5f)};
@@ -693,15 +693,15 @@ struct FastExec final : ComputeProgram
             "pit_step_one",
             [&]() -> Float
             {
-                auto a1 = w_pit.get().acc + 0xA0DEu;
-                auto carry = a1 >= 0xBB80u;
-                w_pit.set(&PitState::acc, a1 - select(carry, unsignedInteger(0xBB80u), unsignedInteger(0u)));
+                auto a1 = var(w_pit.get().acc + 0xA0DEu);
+                auto carry = a1.get() >= 0xBB80u;
+                w_pit.set(&PitState::acc, a1.get() - select(carry, unsignedInteger(0xBB80u), unsignedInteger(0u)));
                 auto pit_ticks = select(carry, unsignedInteger(25u), unsignedInteger(24u));
                 ifThen(w_pit.get().c0 <= pit_ticks,
                     [&]
                     {
-                        auto r0 = max(w_pit.get().r0, 1u);
-                        w_pit.set(&PitState::c0, r0 - wgslMod(pit_ticks - w_pit.get().c0, r0));
+                        auto r0 = var(max(w_pit.get().r0, 1u));
+                        w_pit.set(&PitState::c0, r0.get() - wgslMod(pit_ticks - w_pit.get().c0, r0.get()));
                         w_pit.set(&PitState::pic_irr, w_pit.get().pic_irr | 1u);
                     },
                     [&]
@@ -711,25 +711,25 @@ struct FastExec final : ComputeProgram
                 ifThen(w_pit.get().c1 <= pit_ticks,
                     [&]
                     {
-                        auto r1 = max(w_pit.get().r1, 1u);
-                        w_pit.set(&PitState::c1, r1 - wgslMod(pit_ticks - w_pit.get().c1, r1));
+                        auto r1 = var(max(w_pit.get().r1, 1u));
+                        w_pit.set(&PitState::c1, r1.get() - wgslMod(pit_ticks - w_pit.get().c1, r1.get()));
                     },
                     [&]
                     {
                         w_pit.set(&PitState::c1, w_pit.get().c1 - pit_ticks);
                     });
-                auto pulse = speaker_step(pit_ticks, w_pit.get().port61, w_pit.get().m2, w_pit.get().r2, w_pit.get().c2, w_pit.get().period, w_pit.get().o2);
-                w_pit.set(&PitState::c2, pulse.count);
-                w_pit.set(&PitState::period, pulse.period);
-                w_pit.set(&PitState::o2, pulse.level);
-                auto raw_sample = pulse.sample_;
+                auto pulse = var(speaker_step(pit_ticks, w_pit.get().port61, w_pit.get().m2, w_pit.get().r2, w_pit.get().c2, w_pit.get().period, w_pit.get().o2));
+                w_pit.set(&PitState::c2, pulse.get().count);
+                w_pit.set(&PitState::period, pulse.get().period);
+                w_pit.set(&PitState::o2, pulse.get().level);
+                auto raw_sample = pulse.get().sample_;
                 auto centered = (raw_sample - 0.5f) * 0.65f;
-                auto hp = (centered - w_pit.get().spk_hp_x) + (0.996f * w_pit.get().spk_hp_y);
+                auto hp = var((centered - w_pit.get().spk_hp_x) + (0.996f * w_pit.get().spk_hp_y));
                 w_pit.set(&PitState::spk_hp_x, centered);
-                w_pit.set(&PitState::spk_hp_y, hp);
-                auto lp = w_pit.get().spk_lp + (0.35f * (hp - w_pit.get().spk_lp));
-                w_pit.set(&PitState::spk_lp, lp);
-                return clamp(lp, constant(-0.95f), constant(0.95f));
+                w_pit.set(&PitState::spk_hp_y, hp.get());
+                auto lp = var(w_pit.get().spk_lp + (0.35f * (hp.get() - w_pit.get().spk_lp)));
+                w_pit.set(&PitState::spk_lp, lp.get());
+                return clamp(lp.get(), constant(-0.95f), constant(0.95f));
             });
 
         auto block_slot = function<UInt(UInt)>(
@@ -760,20 +760,20 @@ struct FastExec final : ComputeProgram
                         },
                         [&]
                         {
-                            auto i = 0x1C0014u + (5u * k.get());
-                            auto pc = mem[i] & 0xFFFFFu;
-                            auto u = uops.read4(pc);
-                            auto x = mem[(i + 1u)];
-                            auto z = mem[(i + 3u)];
-                            auto dynamic = ((x & 0x80080000u) == 0x80000u) && (((z & 0x20000000u) != 0u) || ((x & 0x7000Fu) == 7u));
+                            auto i = var(0x1C0014u + (5u * k.get()));
+                            auto pc = var(mem[i.get()] & 0xFFFFFu);
+                            auto u = uops.read4(pc.get());
+                            auto x = var(mem[(i.get() + 1u)]);
+                            auto z = var(mem[(i.get() + 3u)]);
+                            auto dynamic = ((x.get() & 0x80080000u) == 0x80000u) && (((z.get() & 0x20000000u) != 0u) || ((x.get() & 0x7000Fu) == 7u));
                             auto delta = select(dynamic, unsignedInteger(0xF00000u), unsignedInteger(0u));
-                            auto pg = pc >> 12u;
+                            auto pg = pc.get() >> 12u;
                             atomicOr(block_pages, (pg >> 5u), wgslShl(unsignedInteger(1u), pg & 31u));
-                            ifThen((((((wgslShr(st[(pg >> 5u) + Layout::PcState::page_valid], pg & 31u) & 1u) == 0u) || (((u.x() ^ x) & ~delta) != 0u)) || (u.y() != mem[(i + 2u)])) || (((u.z() ^ z) & ~select(dynamic, unsignedInteger(0x20000000u), unsignedInteger(0u))) != 0u)) || (u.w() != mem[(i + 4u)]),
+                            ifThen((((((wgslShr(st[(pg >> 5u) + Layout::PcState::page_valid], pg & 31u) & 1u) == 0u) || (((u.x() ^ x.get()) & ~delta) != 0u)) || (u.y() != mem[(i.get() + 2u)])) || (((u.z() ^ z.get()) & ~select(dynamic, unsignedInteger(0x20000000u), unsignedInteger(0u))) != 0u)) || (u.w() != mem[(i.get() + 4u)]),
                                 [&]
                                 {
-                                    auto entry_ = mem[i] >> 20u;
-                                    atomicOr(mismatch, (entry_ >> 5u), wgslShl(unsignedInteger(1u), entry_ & 31u));
+                                    auto entry_ = var(mem[i.get()] >> 20u);
+                                    atomicOr(mismatch, (entry_.get() >> 5u), wgslShl(unsignedInteger(1u), entry_.get() & 31u));
                                 });
                         });
                 }
@@ -783,40 +783,40 @@ struct FastExec final : ComputeProgram
             "stream_hint",
             [&](UInt pc) -> UInt4
             {
-                auto load = m_r16(pc);
-                ifThen((load & 255u) == 203u,
+                auto load = var(m_r16(pc));
+                ifThen((load.get() & 255u) == 203u,
                     [&]
                     {
                         returnEarly(uint4(unsignedInteger(0x80000017u), 0u, 0x611000u, 0u));
                     });
-                ifThen(load == 0x8826u,
+                ifThen(load.get() == 0x8826u,
                     [&]
                     {
-                        auto m = m_r8(pc + 2u);
-                        auto rm = m & 7u;
-                        auto mode = m >> 6u;
+                        auto m = var(m_r8(pc + 2u));
+                        auto rm = m.get() & 7u;
+                        auto mode = m.get() >> 6u;
                         ifThen(((mode == 3u) || (rm < 4u)) || (rm == 6u),
                             [&]
                             {
                                 returnEarly(uint4(unsignedInteger(0u), 0u, 0u, 0u));
                             });
                         auto base = select(rm == 7u, 3u, (rm + 2u));
-                        auto disp = select(mode == 2u, m_r16(pc + 3u), select(mode == 1u, sxt8_16(m_r8(pc + 3u)), 0u));
-                        returnEarly(uint4((0x80000020u | (((m >> 3u) & 7u) << 8u)) | (base << 12u), disp, (0x410000u | ((mode + 3u) << 12u)), 0u));
+                        auto disp = var(select(mode == 2u, m_r16(pc + 3u), select(mode == 1u, sxt8_16(m_r8(pc + 3u)), 0u)));
+                        returnEarly(uint4((0x80000020u | (((m.get() >> 3u) & 7u) << 8u)) | (base << 12u), disp.get(), (0x410000u | ((mode + 3u) << 12u)), 0u));
                     });
-                auto src = (load >> 8u) & 7u;
-                auto reg = (load >> 11u) & 7u;
-                auto pos = (pc + 2u) + (load >> 14u);
-                auto modrm = m_r8(pos + 2u);
-                auto dst = modrm & 7u;
-                ifThen((((((((((load & 0x80FFu) != 138u) || (m_r16(pos) != 0x8826u)) || ((modrm & 192u) == 192u)) || (((modrm >> 3u) & 7u) != reg)) || (src < 4u)) || (dst < 4u)) || (src == 6u)) || (dst == 6u)) || (((reg & 3u) == 3u) && ((src == 7u) || (dst == 7u))),
+                auto src = (load.get() >> 8u) & 7u;
+                auto reg = (load.get() >> 11u) & 7u;
+                auto pos = (pc + 2u) + (load.get() >> 14u);
+                auto modrm = var(m_r8(pos + 2u));
+                auto dst = modrm.get() & 7u;
+                ifThen((((((((((load.get() & 0x80FFu) != 138u) || (m_r16(pos) != 0x8826u)) || ((modrm.get() & 192u) == 192u)) || (((modrm.get() >> 3u) & 7u) != reg)) || (src < 4u)) || (dst < 4u)) || (src == 6u)) || (dst == 6u)) || (((reg & 3u) == 3u) && ((src == 7u) || (dst == 7u))),
                     [&]
                     {
                         returnEarly(uint4(unsignedInteger(0u), 0u, 0u, 0u));
                     });
                 auto si = select(src == 7u, 3u, (src + 2u));
                 auto di = select(dst == 7u, 3u, (dst + 2u));
-                return uint4(unsignedInteger(0x80000010u), load, (si | (di << 4u)), (0x8826u | (modrm << 16u)));
+                return uint4(unsignedInteger(0x80000010u), load.get(), (si | (di << 4u)), (0x8826u | (modrm.get() << 16u)));
             });
 
         auto claim_segment = function<Bool(UInt, UInt)>(
@@ -831,9 +831,9 @@ struct FastExec final : ComputeProgram
                 auto first = (seg >> 8u) - 1u;
                 auto word = first >> 5u;
                 auto shift = first & 31u;
-                auto low = wgslShr(st[word + Layout::PcState::page_valid], shift);
-                auto high = select(shift == 0u, 0u, wgslShl(st[(word + 1u) + Layout::PcState::page_valid], 32u - shift));
-                auto pages = (low | high) & 0x3FFFFu;
+                auto low = var(wgslShr(st[word + Layout::PcState::page_valid], shift));
+                auto high = var(select(shift == 0u, 0u, wgslShl(st[(word + 1u) + Layout::PcState::page_valid], 32u - shift)));
+                auto pages = (low.get() | high.get()) & 0x3FFFFu;
                 ifThen(pages != 0u,
                     [&]
                     {
@@ -875,7 +875,7 @@ struct FastExec final : ComputeProgram
                 auto r9 = var(0u);
                 auto s0 = var(st[Layout::PcState::sregs] & 0xFFFFu);
                 auto s1 = var(st[Layout::PcState::sregs + 1u] & 0xFFFFu);
-                auto s2 = st[Layout::PcState::sregs + 2u] & 0xFFFFu;
+                auto s2 = var(st[Layout::PcState::sregs + 2u] & 0xFFFFu);
                 auto s3 = var(st[Layout::PcState::sregs + 3u] & 0xFFFFu);
                 update_vga_fast_mode();
                 w_pit.set(&PitState::vga_hb, unsignedInteger(0u));
@@ -883,10 +883,10 @@ struct FastExec final : ComputeProgram
                 auto ip = var(st[Layout::PcState::ip]);
                 auto flags = var(st[Layout::PcState::flags]);
                 auto cs_base = var(s1.get() << 4u);
-                auto ss_base = s2 << 4u;
-                auto bitbang = (st[Layout::PcState::port61] & 3u) == 2u;
-                auto irq_ready = ((st[Layout::PcState::pic_irr] & (~(st[Layout::PcState::pic_imr] & 255u) & 255u)) != 0u) && ((flags.get() & F_IF) != 0u);
-                auto has_io_q = ((st[Layout::PcState::kbd_delay] > 0u) || (st[Layout::PcState::kbd_tail] != st[Layout::PcState::kbd_head])) || (((st[Layout::PcState::uart_lsr] & 1u) == 0u) && (st[Layout::PcState::uart_rx_tail] != st[Layout::PcState::uart_rx_head]));
+                auto ss_base = s2.get() << 4u;
+                auto bitbang = var((st[Layout::PcState::port61] & 3u) == 2u);
+                auto irq_ready = var(((st[Layout::PcState::pic_irr] & (~(st[Layout::PcState::pic_imr] & 255u) & 255u)) != 0u) && ((flags.get() & F_IF) != 0u));
+                auto has_io_q = var(((st[Layout::PcState::kbd_delay] > 0u) || (st[Layout::PcState::kbd_tail] != st[Layout::PcState::kbd_head])) || (((st[Layout::PcState::uart_lsr] & 1u) == 0u) && (st[Layout::PcState::uart_rx_tail] != st[Layout::PcState::uart_rx_head])));
                 auto exit_reason = var(0u);
                 auto need_comp_pg = var(0u);
                 auto tot_insts = var(0u);
@@ -894,40 +894,40 @@ struct FastExec final : ComputeProgram
                 auto blk_cyc = var(0u);
                 auto excluded_cycles = var(0u);
                 auto tgt_cyc = var(0u);
-                ifThen((((((st[Layout::PcState::halted] != 0u) || (st[Layout::PcState::inhibit_irq] != 0u)) || ((flags.get() & F_TF) != 0u)) || bitbang) || has_io_q) || irq_ready,
+                ifThen((((((st[Layout::PcState::halted] != 0u) || (st[Layout::PcState::inhibit_irq] != 0u)) || ((flags.get() & F_TF) != 0u)) || bitbang.get()) || has_io_q.get()) || irq_ready.get(),
                     [&]
                     {
                         exit_reason = 2u;
                     },
                     [&]
                     {
-                        auto rem = st[Layout::PcState::fs_num_samples] - st[Layout::PcState::fs_s];
-                        auto need_num = st[Layout::PcState::pit_count] * 0xBB80u;
-                        auto rem_num = select(need_num > st[Layout::PcState::pit_acc], (need_num - st[Layout::PcState::pit_acc]), 0u);
-                        auto to_irq0 = max(unsignedInteger(1u), ((rem_num + 0x1234DDu) / 0x1234DEu));
-                        auto full_blk = min(rem, select(((flags.get() & F_IF) != 0u) && ((st[Layout::PcState::pic_imr] & 1u) == 0u), to_irq0, rem));
+                        auto rem = var(st[Layout::PcState::fs_num_samples] - st[Layout::PcState::fs_s]);
+                        auto need_num = var(st[Layout::PcState::pit_count] * 0xBB80u);
+                        auto rem_num = var(select(need_num.get() > st[Layout::PcState::pit_acc], (need_num.get() - st[Layout::PcState::pit_acc]), 0u));
+                        auto to_irq0 = max(unsignedInteger(1u), ((rem_num.get() + 0x1234DDu) / 0x1234DEu));
+                        auto full_blk = var(min(rem.get(), select(((flags.get() & F_IF) != 0u) && ((st[Layout::PcState::pic_imr] & 1u) == 0u), to_irq0, rem.get())));
                         ifThen(st[Layout::PcState::fs_block_rem_cyc] > 0u,
                             [&]
                             {
-                                auto b0 = st[Layout::PcState::fs_block_samples];
+                                auto b0 = var(st[Layout::PcState::fs_block_samples]);
                                 blk_cyc = st[Layout::PcState::fs_block_cyc_done];
-                                auto extra = select(full_blk > b0, (full_blk - b0), 0u);
-                                block = b0 + extra;
+                                auto extra = select(full_blk.get() > b0.get(), (full_blk.get() - b0.get()), 0u);
+                                block = b0.get() + extra;
                                 tgt_cyc = (blk_cyc.get() + st[Layout::PcState::fs_block_rem_cyc]) + (extra * st[Layout::PcState::fs_cps]);
                                 write(st, Layout::PcState::fs_block_rem_cyc, unsignedInteger(0u));
                             },
                             [&]
                             {
-                                block = full_blk;
+                                block = full_blk.get();
                                 tgt_cyc = block.get() * st[Layout::PcState::fs_cps];
                             });
                         excluded_cycles = blk_cyc.get();
-                        auto sp0_pg = ((ss_base + ((r4.get() - 2u) & 0xFFFFu)) & 0xFFFFFu) >> 12u;
-                        auto sp0_prev = sp0_pg - select(sp0_pg > 0u, unsignedInteger(1u), unsignedInteger(0u));
-                        auto sp0_prev_code = (sp0_pg > 0u) && ((wgslShr(st[(sp0_prev >> 5u) + Layout::PcState::page_valid], sp0_prev & 31u) & 1u) != 0u);
-                        auto decoded = (st[(sp0_pg >> 5u) + Layout::PcState::page_valid] & wgslShl(unsignedInteger(1u), sp0_pg & 31u)) != 0u;
-                        auto safe_stk_pg = select(sp0_pg < 160u, sp0_pg, 0xFFFFFFFFu);
-                        auto safe_stk_min = select(decoded, st[sp0_pg + Layout::PcState::code_end], select(sp0_prev_code, unsignedInteger(16u), unsignedInteger(0u)));
+                        auto sp0_pg = var(((ss_base + ((r4.get() - 2u) & 0xFFFFu)) & 0xFFFFFu) >> 12u);
+                        auto sp0_prev = sp0_pg.get() - select(sp0_pg.get() > 0u, unsignedInteger(1u), unsignedInteger(0u));
+                        auto sp0_prev_code = var((sp0_pg.get() > 0u) && ((wgslShr(st[(sp0_prev >> 5u) + Layout::PcState::page_valid], sp0_prev & 31u) & 1u) != 0u));
+                        auto decoded = var((st[(sp0_pg.get() >> 5u) + Layout::PcState::page_valid] & wgslShl(unsignedInteger(1u), sp0_pg.get() & 31u)) != 0u);
+                        auto safe_stk_pg = select(sp0_pg.get() < 160u, sp0_pg.get(), 0xFFFFFFFFu);
+                        auto safe_stk_min = var(select(decoded.get(), st[sp0_pg.get() + Layout::PcState::code_end], select(sp0_prev_code.get(), unsignedInteger(16u), unsignedInteger(0u))));
                         auto cur_pg0 = var(0xFFFFFFFFu);
                         auto cur_pg1 = var(0xFFFFFFFFu);
                         auto cur_pg2 = var(0xFFFFFFFFu);
@@ -936,13 +936,13 @@ struct FastExec final : ComputeProgram
                         auto safe_wr_min0 = var(0u);
                         auto safe_wr_min1 = var(0u);
                         auto patch_addr = var(st[Layout::PcState::smc_addr]);
-                        auto eligible = valid.get();
-                        auto can_run = var(eligible && ((patch_addr.get() == 0xFFFFFFFFu) || !patch_hits_block(patch_addr.get())));
+                        auto eligible = var(valid.get());
+                        auto can_run = var(eligible.get() && ((patch_addr.get() == 0xFFFFFFFFu) || !patch_hits_block(patch_addr.get())));
                         auto spin_ip = var(0xFFFFFFFFu);
                         auto spin_h = var(0u);
                         auto spin_cnt = var(0u);
-                        auto mode = mem[1835009u];
-                        auto profiling = mode == 1u;
+                        auto mode = var(mem[1835009u]);
+                        auto profiling = mode.get() == 1u;
                         auto expected = var(0xFFFFFFFFu);
                         auto previous = var(0u);
                         auto samples = var(0u);
@@ -953,7 +953,7 @@ struct FastExec final : ComputeProgram
                                 ifThen(can_run.get(),
                                     [&]
                                     {
-                                        auto before = tot_insts.get();
+                                        auto before = var(tot_insts.get());
                                         loop(wgslBool(true),
                                             [&]
                                             {
@@ -962,19 +962,19 @@ struct FastExec final : ComputeProgram
                                                     {
                                                         breakLoop();
                                                     });
-                                                auto key = cs_base.get() + ip.get();
-                                                auto slot = block_slot(key);
-                                                auto hit = heads.load(slot);
-                                                auto tag = select((hit & 0xFFFFFu) == key, hit, extra.load((key & 0x3FFu)));
-                                                ifThen((tag == 0u) || ((tag & 0xFFFFFu) != key),
+                                                auto key = var(cs_base.get() + ip.get());
+                                                auto slot = var(block_slot(key.get()));
+                                                auto hit = var(heads.load(slot.get()));
+                                                auto tag = var(select((hit.get() & 0xFFFFFu) == key.get(), hit.get(), extra.load((key.get() & 0x3FFu))));
+                                                ifThen((tag.get() == 0u) || ((tag.get() & 0xFFFFFu) != key.get()),
                                                     [&]
                                                     {
                                                         breakLoop();
                                                     });
                                                 breakLoop();
                                             });
-                                        translated = translated.get() + (tot_insts.get() - before);
-                                        ifThen(tot_insts.get() != before,
+                                        translated = translated.get() + (tot_insts.get() - before.get());
+                                        ifThen(tot_insts.get() != before.get(),
                                             [&]
                                             {
                                                 spin_ip = 0xFFFFFFFFu;
@@ -992,65 +992,65 @@ struct FastExec final : ComputeProgram
                                     {
                                         breakLoop();
                                     });
-                                auto pc = (cs_base.get() + ip.get()) & 0xFFFFFu;
-                                auto pg = pc >> 12u;
-                                auto u = uops.read4(pc);
+                                auto pc = var((cs_base.get() + ip.get()) & 0xFFFFFu);
+                                auto pg = pc.get() >> 12u;
+                                auto u = uops.read4(pc.get());
                                 auto ux = u.x();
                                 auto uy = u.y();
                                 auto uz = u.z();
                                 auto uw = u.w();
-                                ifThen((profiling && (pc >= 0x600u)) && (pc < 0xA0000u),
+                                ifThen((profiling && (pc.get() >= 0x600u)) && (pc.get() < 0xA0000u),
                                     [&]
                                     {
-                                        ifThen((expected.get() != pc) && (previous.get() != 0u),
+                                        ifThen((expected.get() != pc.get()) && (previous.get() != 0u),
                                             [&]
                                             {
-                                                write(mem, (0x160000u + (previous.get() & 0x1FFFFu)), pc);
+                                                write(mem, (0x160000u + (previous.get() & 0x1FFFFu)), pc.get());
                                             });
-                                        previous = pc;
-                                        auto prev = mem[(HEAT + pc)];
-                                        write(mem, (HEAT + pc), (prev + 1u) + select((expected.get() != pc) && (prev < 0xFF000000u), unsignedInteger(0x1000000u), unsignedInteger(0u)));
-                                        expected = pc + ((uz >> 12u) & 15u);
+                                        previous = pc.get();
+                                        auto prev = var(mem[(HEAT + pc.get())]);
+                                        write(mem, (HEAT + pc.get()), (prev.get() + 1u) + select((expected.get() != pc.get()) && (prev.get() < 0xFF000000u), unsignedInteger(0x1000000u), unsignedInteger(0u)));
+                                        expected = pc.get() + ((uz >> 12u) & 15u);
                                         samples = samples.get() + 1u;
                                     });
                                 auto is_rare = (ux & 0x80000000u) != 0u;
-                                auto overlap = (patch_addr.get() - pc) < 15u;
-                                auto pg_bad = ((pg != cur_pg0.get()) && (wgslBool(TRANSLATED) || ((pg != cur_pg1.get()) && (pg != cur_pg2.get())))) || (pc < 0x600u);
+                                auto overlap = var((patch_addr.get() - pc.get()) < 15u);
+                                auto pg_bad = var(((pg != cur_pg0.get()) && (wgslBool(TRANSLATED) || ((pg != cur_pg1.get()) && (pg != cur_pg2.get())))) || (pc.get() < 0x600u));
                                 auto is8 = (ux & 0x40000000u) != 0u;
                                 auto br = (ux >> 28u) & 3u;
                                 auto ir = uz & 3u;
-                                auto bv = select(br == 2u, r5.get(), select(br == 1u, r3.get(), 0u));
-                                auto iv = select(ir == 2u, r7.get(), select(ir == 1u, r6.get(), 0u));
+                                auto bv = var(select(br == 2u, r5.get(), select(br == 1u, r3.get(), 0u)));
+                                auto iv = var(select(ir == 2u, r7.get(), select(ir == 1u, r6.get(), 0u)));
                                 auto sr = (ux >> 26u) & 3u;
-                                auto sv = select((sr & 2u) != 0u, select((sr & 1u) != 0u, s3.get(), s2), select((sr & 1u) != 0u, s1.get(), s0.get()));
-                                auto ea = ((bv + iv) + (uy & 0xFFFFu)) & 0xFFFFu;
-                                auto p = ((sv << 4u) + ea) & 0xFFFFFu;
+                                auto sv = var(select((sr & 2u) != 0u, select((sr & 1u) != 0u, s3.get(), s2.get()), select((sr & 1u) != 0u, s1.get(), s0.get())));
+                                auto ea = ((bv.get() + iv.get()) + (uy & 0xFFFFu)) & 0xFFFFu;
+                                auto p = ((sv.get() << 4u) + ea) & 0xFFFFFu;
                                 auto spg = p >> 12u;
                                 auto poff = p & 0xFFFu;
-                                auto cached = ((spg == safe_wr_pg0.get()) && (poff >= safe_wr_min0.get())) || ((spg == safe_wr_pg1.get()) && (poff >= safe_wr_min1.get()));
-                                auto pg_ok = cached || ((spg == safe_stk_pg) && (poff >= safe_stk_min));
+                                auto cached = var(((spg == safe_wr_pg0.get()) && (poff >= safe_wr_min0.get())) || ((spg == safe_wr_pg1.get()) && (poff >= safe_wr_min1.get())));
+                                auto pg_ok = var(cached.get() || ((spg == safe_stk_pg) && (poff >= safe_stk_min.get())));
                                 auto aop0 = ux & 15u;
                                 auto video = (p - 0xA0000u) < 0x20000u;
                                 auto split = !is8 && (((p & 3u) == 3u) || (ea == 0xFFFFu));
                                 auto video_value = var(0u);
                                 auto bad_ld = ((ux & 0x20000u) != 0u) && (video || split);
-                                auto bad_st = ((ux & 0x40000u) != 0u) && (split || !pg_ok);
-                                auto bad_sh = ((ux & 0x1000Eu) == 10u) && ((r1.get() & 31u) >= select(is8, unsignedInteger(8u), unsignedInteger(16u)));
+                                auto bad_st = ((ux & 0x40000u) != 0u) && (split || !pg_ok.get());
+                                auto bad_sh = var(((ux & 0x1000Eu) == 10u) && ((r1.get() & 31u) >= select(is8, unsignedInteger(8u), unsignedInteger(16u))));
                                 { // folded: the condition is constant
-                                    ifThen(((((pg_bad || is_rare) || overlap) || bad_ld) || bad_st) || bad_sh,
+                                    ifThen(((((pg_bad.get() || is_rare) || overlap.get()) || bad_ld) || bad_st) || bad_sh.get(),
                                         [&]
                                         {
                                             auto rare = var(u);
-                                            ifThen(overlap && (ux != 0x80000010u),
+                                            ifThen(overlap.get() && (ux != 0x80000010u),
                                                 [&]
                                                 {
                                                     exit_reason = 2u;
                                                     breakLoop();
                                                 });
-                                            ifThen(pg_bad,
+                                            ifThen(pg_bad.get(),
                                                 [&]
                                                 {
-                                                    ifThen(((pc < 0x600u) || ((pc >= 0x9FFF8u) && (pc < 0xC0000u))) || (pc >= 0xFFFF8u),
+                                                    ifThen(((pc.get() < 0x600u) || ((pc.get() >= 0x9FFF8u) && (pc.get() < 0xC0000u))) || (pc.get() >= 0xFFFF8u),
                                                         [&]
                                                         {
                                                             exit_reason = 2u;
@@ -1059,8 +1059,8 @@ struct FastExec final : ComputeProgram
                                                     ifThen((wgslShr(st[(pg >> 5u) + Layout::PcState::page_valid], pg & 31u) & 1u) == 0u,
                                                         [&]
                                                         {
-                                                            auto overlaps_ss = valid.get() && ((pg - ((s2 >> 8u) - 1u)) < 18u);
-                                                            ifThen(wgslBool(true) || ((mem[(HEAT + pc)] != 0u) && !(overlaps_ss && (ux == 0x80000010u))),
+                                                            auto overlaps_ss = var(valid.get() && ((pg - ((s2.get() >> 8u) - 1u)) < 18u));
+                                                            ifThen(wgslBool(true) || ((mem[(HEAT + pc.get())] != 0u) && !(overlaps_ss.get() && (ux == 0x80000010u))),
                                                                 [&]
                                                                 {
                                                                     need_comp_pg = pg;
@@ -1070,7 +1070,7 @@ struct FastExec final : ComputeProgram
                                                             ifThen(ux != 0x80000010u,
                                                                 [&]
                                                                 {
-                                                                    rare = stream_hint(pc);
+                                                                    rare = stream_hint(pc.get());
                                                                     ifThen(rare.get().x() == 0u,
                                                                         [&]
                                                                         {
@@ -1090,17 +1090,17 @@ struct FastExec final : ComputeProgram
                                             ifThen((rare.get().x() & 0x80000000u) != 0u,
                                                 [&]
                                                 {
-                                                    auto ux = rare.get().x();
-                                                    auto uy = rare.get().y();
-                                                    auto uz = rare.get().z();
-                                                    auto uw = rare.get().w();
-                                                    auto rop = ux & 15u;
-                                                    auto ilen = (uz >> 12u) & 15u;
-                                                    auto icnt = var((uz >> 16u) & 15u);
-                                                    auto cyc = var((uz >> 20u) & 63u);
-                                                    auto f4 = (ux >> 4u) & 15u;
-                                                    auto f8 = (ux >> 8u) & 15u;
-                                                    auto f12 = (ux >> 12u) & 15u;
+                                                    auto ux = var(rare.get().x());
+                                                    auto uy = var(rare.get().y());
+                                                    auto uz = var(rare.get().z());
+                                                    auto uw = var(rare.get().w());
+                                                    auto rop = ux.get() & 15u;
+                                                    auto ilen = (uz.get() >> 12u) & 15u;
+                                                    auto icnt = var((uz.get() >> 16u) & 15u);
+                                                    auto cyc = var((uz.get() >> 20u) & 63u);
+                                                    auto f4 = (ux.get() >> 4u) & 15u;
+                                                    auto f8 = (ux.get() >> 8u) & 15u;
+                                                    auto f12 = (ux.get() >> 12u) & 15u;
                                                     {
                                                         auto cases2 = SwitchCases {};
                                                         cases2.add(caseOf(0, [&]
@@ -1109,8 +1109,8 @@ struct FastExec final : ComputeProgram
                                                             ifThen(f4 == 1u,
                                                                 [&]
                                                                 {
-                                                                    auto vm = w_pit.get().vga_mode;
-                                                                    ifThen((((vm != 1u) && (vm != 2u)) || (s0.get() != 0xA000u)) || ((s3.get() > 0x9000u) && ((s3.get() < 0xC000u) || (s3.get() > 0xF000u))),
+                                                                    auto vm = var(w_pit.get().vga_mode);
+                                                                    ifThen((((vm.get() != 1u) && (vm.get() != 2u)) || (s0.get() != 0xA000u)) || ((s3.get() > 0x9000u) && ((s3.get() < 0xC000u) || (s3.get() > 0xF000u))),
                                                                         [&]
                                                                         {
                                                                             exit_reason = 2u;
@@ -1119,19 +1119,19 @@ struct FastExec final : ComputeProgram
                                                                     ifThen(!wgsl2edsl_brk1.get(),
                                                                         [&]
                                                                         {
-                                                                            auto mm = w_pit.get().vga_mm32;
-                                                                            auto load_op = uy;
-                                                                            auto store_op = uw;
+                                                                            auto mm = var(w_pit.get().vga_mm32);
+                                                                            auto load_op = uy.get();
+                                                                            auto store_op = uw.get();
                                                                             auto src_mode = load_op >> 14u;
                                                                             auto load_len = 2u + src_mode;
                                                                             auto dst_mode = store_op >> 22u;
                                                                             auto store_len = 3u + dst_mode;
                                                                             auto reg = (load_op >> 11u) & 7u;
-                                                                            auto src_base = g9(uz & 7u, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get());
-                                                                            auto dst_base = g9((uz >> 4u) & 7u, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get());
+                                                                            auto src_base = var(g9(uz.get() & 7u, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
+                                                                            auto dst_base = var(g9((uz.get() >> 4u) & 7u, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
                                                                             auto shift = load_len * 8u;
                                                                             auto value = var(0u);
-                                                                            auto cursor = var(pc);
+                                                                            auto cursor = var(pc.get());
                                                                             {
                                                                                 auto i = var(0u);
                                                                                 forLoop(i.get() < 0x100u,
@@ -1146,21 +1146,21 @@ struct FastExec final : ComputeProgram
                                                                                             {
                                                                                                 breakLoop();
                                                                                             });
-                                                                                        auto page = cursor.get() >> 12u;
-                                                                                        auto v = uops.read4((0x100000u + cursor.get()));
-                                                                                        auto groupLen = v.x() & 255u;
-                                                                                        ifThen((((((((v.x() >> 16u) == load_op) && ((patch_addr.get() - cursor.get()) >= groupLen)) && (uops[cursor.get() * 4u + 3u] == store_op)) && (vm == 2u)) && ((st[(page >> 5u) + Layout::PcState::page_valid] & wgslShl(unsignedInteger(1u), page & 31u)) != 0u)) && ((ip.get() + 112u) < 0xFFF8u)) && (((blk_cyc.get() + cyc.get()) + 98u) <= tgt_cyc.get()),
+                                                                                        auto page = var(cursor.get() >> 12u);
+                                                                                        auto v = var(uops.read4((0x100000u + cursor.get())));
+                                                                                        auto groupLen = v.get().x() & 255u;
+                                                                                        ifThen((((((((v.get().x() >> 16u) == load_op) && ((patch_addr.get() - cursor.get()) >= groupLen)) && (uops[cursor.get() * 4u + 3u] == store_op)) && (vm.get() == 2u)) && ((st[(page.get() >> 5u) + Layout::PcState::page_valid] & wgslShl(unsignedInteger(1u), page.get() & 31u)) != 0u)) && ((ip.get() + 112u) < 0xFFF8u)) && (((blk_cyc.get() + cyc.get()) + 98u) <= tgt_cyc.get()),
                                                                                             [&]
                                                                                             {
-                                                                                                auto d = dst_base + (v.y() & 0xFFFFu);
-                                                                                                auto stride = v.y() >> 16u;
-                                                                                                auto src = s3.get() << 4u;
-                                                                                                auto n = (v.x() >> 12u) & 15u;
+                                                                                                auto d = dst_base.get() + (v.get().y() & 0xFFFFu);
+                                                                                                auto stride = v.get().y() >> 16u;
+                                                                                                auto src = var(s3.get() << 4u);
+                                                                                                auto n = (v.get().x() >> 12u) & 15u;
                                                                                                 ifThen(n == 14u,
                                                                                                     [&]
                                                                                                     {
-                                                                                                        planar_seven(src, d, stride, src_base, v.z(), mm);
-                                                                                                        value = planar_seven(src, d + (stride * 7u), stride, src_base, v.w(), mm);
+                                                                                                        planar_seven(src.get(), d, stride, src_base.get(), v.get().z(), mm.get());
+                                                                                                        value = planar_seven(src.get(), d + (stride * 7u), stride, src_base.get(), v.get().w(), mm.get());
                                                                                                     },
                                                                                                     [&]
                                                                                                     {
@@ -1173,29 +1173,29 @@ struct FastExec final : ComputeProgram
                                                                                                                 },
                                                                                                                 [&]
                                                                                                                 {
-                                                                                                                    auto packed_ = select(j.get() >= 7u, v.w(), v.z());
-                                                                                                                    auto i = j.get() % 7u;
-                                                                                                                    auto delta = select(i == 0u, 0u, (wgslShr(packed_, 4u + (4u * i)) & 15u));
-                                                                                                                    auto pixel = planar_pixel(src, d + (stride * j.get()), src_base, packed_ + delta, mm);
-                                                                                                                    write(vga_vram, pixel.x(), pixel.y());
-                                                                                                                    value = pixel.z();
+                                                                                                                    auto packed_ = var(select(j.get() >= 7u, v.get().w(), v.get().z()));
+                                                                                                                    auto i = var(j.get() % 7u);
+                                                                                                                    auto delta = select(i.get() == 0u, 0u, (wgslShr(packed_.get(), 4u + (4u * i.get())) & 15u));
+                                                                                                                    auto pixel = var(planar_pixel(src.get(), d + (stride * j.get()), src_base.get(), packed_.get() + delta, mm.get()));
+                                                                                                                    write(vga_vram, pixel.get().x(), pixel.get().y());
+                                                                                                                    value = pixel.get().z();
                                                                                                                 });
                                                                                                         }
                                                                                                     });
                                                                                                 ip = ip.get() + groupLen;
                                                                                                 cursor = cursor.get() + groupLen;
-                                                                                                auto loads = (v.x() >> 8u) & 15u;
+                                                                                                auto loads = (v.get().x() >> 8u) & 15u;
                                                                                                 icnt = icnt.get() + (n + loads);
                                                                                                 cyc = cyc.get() + ((4u * n) + (3u * loads));
                                                                                                 continueLoop();
                                                                                             });
-                                                                                        auto w = cursor.get() >> 2u;
-                                                                                        auto sh = (cursor.get() & 3u) * 8u;
-                                                                                        auto a = mem[w];
-                                                                                        auto b = mem[(w + 1u)];
-                                                                                        auto c = mem[(w + 2u)];
-                                                                                        auto lo = select(sh == 0u, a, (wgslShr(a, sh) | wgslShl(b, 32u - sh)));
-                                                                                        auto hi = select(sh == 0u, b, (wgslShr(b, sh) | wgslShl(c, 32u - sh)));
+                                                                                        auto w = var(cursor.get() >> 2u);
+                                                                                        auto sh = var((cursor.get() & 3u) * 8u);
+                                                                                        auto a = var(mem[w.get()]);
+                                                                                        auto b = var(mem[(w.get() + 1u)]);
+                                                                                        auto c = var(mem[(w.get() + 2u)]);
+                                                                                        auto lo = select(sh.get() == 0u, a.get(), (wgslShr(a.get(), sh.get()) | wgslShl(b.get(), 32u - sh.get())));
+                                                                                        auto hi = select(sh.get() == 0u, b.get(), (wgslShr(b.get(), sh.get()) | wgslShl(c.get(), 32u - sh.get())));
                                                                                         auto pair = (lo & 0xFFFFu) == load_op;
                                                                                         auto store = select(pair, (wgslShr(lo, shift) | wgslShl(hi, 32u - shift)), lo);
                                                                                         ifThen(((store & 0xFFFFFFu) != store_op) || (!pair && (icnt.get() == 0u)),
@@ -1204,12 +1204,12 @@ struct FastExec final : ComputeProgram
                                                                                                 ifThen(((lo & 255u) == 203u) && (icnt.get() > 0u),
                                                                                                     [&]
                                                                                                     {
-                                                                                                        auto sp = (ss_base + r4.get()) & 0xFFFFFu;
-                                                                                                        ifThen(((r4.get() <= 0xFFFCu) && ((sp & 1u) == 0u)) && (sp <= 0x9FFFCu),
+                                                                                                        auto sp = var((ss_base + r4.get()) & 0xFFFFFu);
+                                                                                                        ifThen(((r4.get() <= 0xFFFCu) && ((sp.get() & 1u) == 0u)) && (sp.get() <= 0x9FFFCu),
                                                                                                             [&]
                                                                                                             {
-                                                                                                                ip = m_r16a(sp);
-                                                                                                                s1 = m_r16a(sp + 2u);
+                                                                                                                ip = m_r16a(sp.get());
+                                                                                                                s1 = m_r16a(sp.get() + 2u);
                                                                                                                 cs_base = s1.get() << 4u;
                                                                                                                 r4 = (r4.get() + 4u) & 0xFFFFu;
                                                                                                                 icnt = icnt.get() + 1u;
@@ -1221,20 +1221,20 @@ struct FastExec final : ComputeProgram
                                                                                         ifThen(pair,
                                                                                             [&]
                                                                                             {
-                                                                                                auto d = select(src_mode == 1u, sxt8_16((lo >> 16u) & 255u), 0u);
-                                                                                                value = m_r8((s3.get() << 4u) + ((src_base + d) & 0xFFFFu));
+                                                                                                auto d = var(select(src_mode == 1u, sxt8_16((lo >> 16u) & 255u), 0u));
+                                                                                                value = m_r8((s3.get() << 4u) + ((src_base.get() + d.get()) & 0xFFFFu));
                                                                                             });
                                                                                         auto disp = select(pair, wgslShr(hi, shift - 8u), ((lo >> 24u) | (hi << 8u)));
-                                                                                        auto d = select(dst_mode == 2u, disp, select(dst_mode == 1u, sxt8_16(disp & 255u), 0u));
-                                                                                        auto offset = (dst_base + d) & 0xFFFFu;
-                                                                                        ifThen(vm == 1u,
+                                                                                        auto d = var(select(dst_mode == 2u, disp, select(dst_mode == 1u, sxt8_16(disp & 255u), 0u)));
+                                                                                        auto offset = (dst_base.get() + d.get()) & 0xFFFFu;
+                                                                                        ifThen(vm.get() == 1u,
                                                                                             [&]
                                                                                             {
                                                                                                 vga13_w8(offset, value.get());
                                                                                             },
                                                                                             [&]
                                                                                             {
-                                                                                                write(vga_vram, offset, (vga_vram[offset] & ~mm) | ((value.get() * 0x1010101u) & mm));
+                                                                                                write(vga_vram, offset, (vga_vram[offset] & ~mm.get()) | ((value.get() * 0x1010101u) & mm.get()));
                                                                                             });
                                                                                         auto len = store_len + select(pair, load_len, 0u);
                                                                                         ip = ip.get() + len;
@@ -1277,8 +1277,8 @@ struct FastExec final : ComputeProgram
                                                                     ifThen(f4 == 2u,
                                                                         [&]
                                                                         {
-                                                                            auto vm = w_pit.get().vga_mode;
-                                                                            ifThen((s0.get() != 0xA000u) || ((vm != 1u) && (vm != 2u)),
+                                                                            auto vm = var(w_pit.get().vga_mode);
+                                                                            ifThen((s0.get() != 0xA000u) || ((vm.get() != 1u) && (vm.get() != 2u)),
                                                                                 [&]
                                                                                 {
                                                                                     exit_reason = 2u;
@@ -1287,17 +1287,17 @@ struct FastExec final : ComputeProgram
                                                                             ifThen(!wgsl2edsl_brk1.get(),
                                                                                 [&]
                                                                                 {
-                                                                                    auto off = (g9(f12, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()) + uy) & 0xFFFFu;
-                                                                                    auto byte = g10b(f8, wgslBool(true), r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get());
-                                                                                    ifThen(vm == 1u,
+                                                                                    auto off = var((g9(f12, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()) + uy.get()) & 0xFFFFu);
+                                                                                    auto byte = var(g10b(f8, wgslBool(true), r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get()));
+                                                                                    ifThen(vm.get() == 1u,
                                                                                         [&]
                                                                                         {
-                                                                                            vga13_w8(off, byte);
+                                                                                            vga13_w8(off.get(), byte.get());
                                                                                         },
                                                                                         [&]
                                                                                         {
-                                                                                            auto mm = w_pit.get().vga_mm32;
-                                                                                            write(vga_vram, off, (vga_vram[off] & ~mm) | ((byte * 0x1010101u) & mm));
+                                                                                            auto mm = var(w_pit.get().vga_mm32);
+                                                                                            write(vga_vram, off.get(), (vga_vram[off.get()] & ~mm.get()) | ((byte.get() * 0x1010101u) & mm.get()));
                                                                                         });
                                                                                     ip = (ip.get() + ilen) & 0xFFFFu;
                                                                                 });
@@ -1324,11 +1324,11 @@ struct FastExec final : ComputeProgram
                                                                                                 {
                                                                                                     auto is_w = (f8 & 1u) != 0u;
                                                                                                     auto sz = select(is_w, unsignedInteger(2u), unsignedInteger(1u));
-                                                                                                    auto rem_c = select(tgt_cyc.get() > blk_cyc.get(), (((tgt_cyc.get() - blk_cyc.get()) + 2u) / 3u), 1u);
-                                                                                                    auto batch = min(r1.get(), min(rem_c, 0x100u));
-                                                                                                    auto nb = batch * sz;
-                                                                                                    auto dp0 = ((s0.get() << 4u) + r7.get()) & 0xFFFFFu;
-                                                                                                    auto vm = w_pit.get().vga_mode;
+                                                                                                    auto rem_c = var(select(tgt_cyc.get() > blk_cyc.get(), (((tgt_cyc.get() - blk_cyc.get()) + 2u) / 3u), 1u));
+                                                                                                    auto batch = var(min(r1.get(), min(rem_c.get(), 0x100u)));
+                                                                                                    auto nb = batch.get() * sz;
+                                                                                                    auto dp0 = var(((s0.get() << 4u) + r7.get()) & 0xFFFFFu);
+                                                                                                    auto vm = var(w_pit.get().vga_mode);
                                                                                                     ifThen((r7.get() + nb) > 0x10000u,
                                                                                                         [&]
                                                                                                         {
@@ -1341,11 +1341,11 @@ struct FastExec final : ComputeProgram
                                                                                                             ifThen(f8 < 2u,
                                                                                                                 [&]
                                                                                                                 {
-                                                                                                                    auto sp0 = ((sv << 4u) + r6.get()) & 0xFFFFFu;
-                                                                                                                    ifThen(((((((vm == 3u) && !is_w) && ((r6.get() + nb) <= 0x10000u)) && (sp0 >= 0xA0000u)) && ((sp0 + nb) <= 0xB0000u)) && (dp0 >= 0xA0000u)) && ((dp0 + nb) <= 0xB0000u),
+                                                                                                                    auto sp0 = var(((sv.get() << 4u) + r6.get()) & 0xFFFFFu);
+                                                                                                                    ifThen(((((((vm.get() == 3u) && !is_w) && ((r6.get() + nb) <= 0x10000u)) && (sp0.get() >= 0xA0000u)) && ((sp0.get() + nb) <= 0xB0000u)) && (dp0.get() >= 0xA0000u)) && ((dp0.get() + nb) <= 0xB0000u),
                                                                                                                         [&]
                                                                                                                         {
-                                                                                                                            auto mm = w_pit.get().vga_mm32;
+                                                                                                                            auto mm = var(w_pit.get().vga_mm32);
                                                                                                                             auto latch = var(0u);
                                                                                                                             {
                                                                                                                                 auto k = var(0u);
@@ -1356,7 +1356,7 @@ struct FastExec final : ComputeProgram
                                                                                                                                     },
                                                                                                                                     [&]
                                                                                                                                     {
-                                                                                                                                        latch = vga_latch_copy((sp0 - 0xA0000u) + k.get(), (dp0 - 0xA0000u) + k.get(), mm);
+                                                                                                                                        latch = vga_latch_copy((sp0.get() - 0xA0000u) + k.get(), (dp0.get() - 0xA0000u) + k.get(), mm.get());
                                                                                                                                     });
                                                                                                                             }
                                                                                                                             write(st, Layout::PcState::vga_latch, latch.get());
@@ -1364,7 +1364,7 @@ struct FastExec final : ComputeProgram
                                                                                                                         },
                                                                                                                         [&]
                                                                                                                         {
-                                                                                                                            ifThen(((r6.get() + nb) > 0x10000u) || (((sp0 + nb) > 0xA0000u) && ((sp0 < 0xC0000u) || ((sp0 + nb) > 0x100000u))),
+                                                                                                                            ifThen(((r6.get() + nb) > 0x10000u) || (((sp0.get() + nb) > 0xA0000u) && ((sp0.get() < 0xC0000u) || ((sp0.get() + nb) > 0x100000u))),
                                                                                                                                 [&]
                                                                                                                                 {
                                                                                                                                     exit_reason = 2u;
@@ -1372,10 +1372,10 @@ struct FastExec final : ComputeProgram
                                                                                                                                 },
                                                                                                                                 [&]
                                                                                                                                 {
-                                                                                                                                    ifThen(((dp0 + nb) <= 0xA0000u) || ((dp0 >= 0xD0000u) && ((dp0 + nb) <= 0xE0000u)),
+                                                                                                                                    ifThen(((dp0.get() + nb) <= 0xA0000u) || ((dp0.get() >= 0xD0000u) && ((dp0.get() + nb) <= 0xE0000u)),
                                                                                                                                         [&]
                                                                                                                                         {
-                                                                                                                                            ifThen(is_code_range(dp0, nb),
+                                                                                                                                            ifThen(is_code_range(dp0.get(), nb),
                                                                                                                                                 [&]
                                                                                                                                                 {
                                                                                                                                                     exit_reason = 2u;
@@ -1384,16 +1384,16 @@ struct FastExec final : ComputeProgram
                                                                                                                                             ifThen(!wgsl2edsl_brk1.get(),
                                                                                                                                                 [&]
                                                                                                                                                 {
-                                                                                                                                                    copy_ram(sp0, dp0, nb, sz);
+                                                                                                                                                    copy_ram(sp0.get(), dp0.get(), nb, sz);
                                                                                                                                                 });
                                                                                                                                         },
                                                                                                                                         [&]
                                                                                                                                         {
-                                                                                                                                            ifThen(((dp0 >= 0xA0000u) && ((dp0 + nb) <= 0xB0000u)) && ((vm == 1u) || (vm == 2u)),
+                                                                                                                                            ifThen(((dp0.get() >= 0xA0000u) && ((dp0.get() + nb) <= 0xB0000u)) && ((vm.get() == 1u) || (vm.get() == 2u)),
                                                                                                                                                 [&]
                                                                                                                                                 {
-                                                                                                                                                    auto base_v = dp0 - 0xA0000u;
-                                                                                                                                                    auto mm = w_pit.get().vga_mm32;
+                                                                                                                                                    auto base_v = dp0.get() - 0xA0000u;
+                                                                                                                                                    auto mm = var(w_pit.get().vga_mm32);
                                                                                                                                                     {
                                                                                                                                                         auto k = var(0u);
                                                                                                                                                         forLoop(k.get() < nb,
@@ -1403,15 +1403,15 @@ struct FastExec final : ComputeProgram
                                                                                                                                                             },
                                                                                                                                                             [&]
                                                                                                                                                             {
-                                                                                                                                                                auto b = m_r8(sp0 + k.get());
-                                                                                                                                                                ifThen(vm == 1u,
+                                                                                                                                                                auto b = var(m_r8(sp0.get() + k.get()));
+                                                                                                                                                                ifThen(vm.get() == 1u,
                                                                                                                                                                     [&]
                                                                                                                                                                     {
-                                                                                                                                                                        vga13_w8(base_v + k.get(), b);
+                                                                                                                                                                        vga13_w8(base_v + k.get(), b.get());
                                                                                                                                                                     },
                                                                                                                                                                     [&]
                                                                                                                                                                     {
-                                                                                                                                                                        write(vga_vram, (base_v + k.get()), (vga_vram[(base_v + k.get())] & ~mm) | ((b * 0x1010101u) & mm));
+                                                                                                                                                                        write(vga_vram, (base_v + k.get()), (vga_vram[(base_v + k.get())] & ~mm.get()) | ((b.get() * 0x1010101u) & mm.get()));
                                                                                                                                                                     });
                                                                                                                                                             });
                                                                                                                                                     }
@@ -1432,12 +1432,12 @@ struct FastExec final : ComputeProgram
                                                                                                                 },
                                                                                                                 [&]
                                                                                                                 {
-                                                                                                                    auto al = r0.get() & 255u;
-                                                                                                                    auto ah = (r0.get() >> 8u) & 255u;
-                                                                                                                    ifThen(((dp0 + nb) <= 0xA0000u) || ((dp0 >= 0xD0000u) && ((dp0 + nb) <= 0xE0000u)),
+                                                                                                                    auto al = var(r0.get() & 255u);
+                                                                                                                    auto ah = var((r0.get() >> 8u) & 255u);
+                                                                                                                    ifThen(((dp0.get() + nb) <= 0xA0000u) || ((dp0.get() >= 0xD0000u) && ((dp0.get() + nb) <= 0xE0000u)),
                                                                                                                         [&]
                                                                                                                         {
-                                                                                                                            ifThen(is_code_range(dp0, nb),
+                                                                                                                            ifThen(is_code_range(dp0.get(), nb),
                                                                                                                                 [&]
                                                                                                                                 {
                                                                                                                                     exit_reason = 2u;
@@ -1447,10 +1447,10 @@ struct FastExec final : ComputeProgram
                                                                                                                                 [&]
                                                                                                                                 {
                                                                                                                                     auto k = var(0u);
-                                                                                                                                    ifThen((dp0 & 3u) == 0u,
+                                                                                                                                    ifThen((dp0.get() & 3u) == 0u,
                                                                                                                                         [&]
                                                                                                                                         {
-                                                                                                                                            auto pair = select(is_w, ((r0.get() & 0xFFFFu) * 0x10001u), (al * 0x1010101u));
+                                                                                                                                            auto pair = var(select(is_w, ((r0.get() & 0xFFFFu) * 0x10001u), (al.get() * 0x1010101u)));
                                                                                                                                             {
                                                                                                                                                 forLoop((k.get() + 4u) <= nb,
                                                                                                                                                     [&]
@@ -1459,7 +1459,7 @@ struct FastExec final : ComputeProgram
                                                                                                                                                     },
                                                                                                                                                     [&]
                                                                                                                                                     {
-                                                                                                                                                        write(mem, ((dp0 + k.get()) >> 2u), pair);
+                                                                                                                                                        write(mem, ((dp0.get() + k.get()) >> 2u), pair.get());
                                                                                                                                                     });
                                                                                                                                             }
                                                                                                                                         });
@@ -1474,11 +1474,11 @@ struct FastExec final : ComputeProgram
                                                                                                                                                 ifThen(is_w,
                                                                                                                                                     [&]
                                                                                                                                                     {
-                                                                                                                                                        m_w16(dp0 + k.get(), r0.get());
+                                                                                                                                                        m_w16(dp0.get() + k.get(), r0.get());
                                                                                                                                                     },
                                                                                                                                                     [&]
                                                                                                                                                     {
-                                                                                                                                                        m_w8(dp0 + k.get(), al);
+                                                                                                                                                        m_w8(dp0.get() + k.get(), al.get());
                                                                                                                                                     });
                                                                                                                                             });
                                                                                                                                     }
@@ -1486,15 +1486,15 @@ struct FastExec final : ComputeProgram
                                                                                                                         },
                                                                                                                         [&]
                                                                                                                         {
-                                                                                                                            ifThen(((dp0 >= 0xA0000u) && ((dp0 + nb) <= 0xB0000u)) && ((vm == 1u) || (vm == 2u)),
+                                                                                                                            ifThen(((dp0.get() >= 0xA0000u) && ((dp0.get() + nb) <= 0xB0000u)) && ((vm.get() == 1u) || (vm.get() == 2u)),
                                                                                                                                 [&]
                                                                                                                                 {
-                                                                                                                                    auto base_v = dp0 - 0xA0000u;
-                                                                                                                                    auto mm = w_pit.get().vga_mm32;
-                                                                                                                                    auto nmm = ~mm;
-                                                                                                                                    auto s0v = (al * 0x1010101u) & mm;
-                                                                                                                                    auto s1v = (select(is_w, ah, al) * 0x1010101u) & mm;
-                                                                                                                                    ifThen((vm == 2u) && (nmm == 0u),
+                                                                                                                                    auto base_v = dp0.get() - 0xA0000u;
+                                                                                                                                    auto mm = var(w_pit.get().vga_mm32);
+                                                                                                                                    auto nmm = ~mm.get();
+                                                                                                                                    auto s0v = (al.get() * 0x1010101u) & mm.get();
+                                                                                                                                    auto s1v = (select(is_w, ah.get(), al.get()) * 0x1010101u) & mm.get();
+                                                                                                                                    ifThen((vm.get() == 2u) && (nmm == 0u),
                                                                                                                                         [&]
                                                                                                                                         {
                                                                                                                                             auto k = var(0u);
@@ -1506,23 +1506,23 @@ struct FastExec final : ComputeProgram
                                                                                                                                                     },
                                                                                                                                                     [&]
                                                                                                                                                     {
-                                                                                                                                                        auto d = base_v + k.get();
-                                                                                                                                                        write(vga_vram, (d + 0u), s0v);
-                                                                                                                                                        write(vga_vram, (d + 1u), s1v);
-                                                                                                                                                        write(vga_vram, (d + 2u), s0v);
-                                                                                                                                                        write(vga_vram, (d + 3u), s1v);
-                                                                                                                                                        write(vga_vram, (d + 4u), s0v);
-                                                                                                                                                        write(vga_vram, (d + 5u), s1v);
-                                                                                                                                                        write(vga_vram, (d + 6u), s0v);
-                                                                                                                                                        write(vga_vram, (d + 7u), s1v);
-                                                                                                                                                        write(vga_vram, (d + 8u), s0v);
-                                                                                                                                                        write(vga_vram, (d + 9u), s1v);
-                                                                                                                                                        write(vga_vram, (d + 10u), s0v);
-                                                                                                                                                        write(vga_vram, (d + 11u), s1v);
-                                                                                                                                                        write(vga_vram, (d + 12u), s0v);
-                                                                                                                                                        write(vga_vram, (d + 13u), s1v);
-                                                                                                                                                        write(vga_vram, (d + 14u), s0v);
-                                                                                                                                                        write(vga_vram, (d + 15u), s1v);
+                                                                                                                                                        auto d = var(base_v + k.get());
+                                                                                                                                                        write(vga_vram, (d.get() + 0u), s0v);
+                                                                                                                                                        write(vga_vram, (d.get() + 1u), s1v);
+                                                                                                                                                        write(vga_vram, (d.get() + 2u), s0v);
+                                                                                                                                                        write(vga_vram, (d.get() + 3u), s1v);
+                                                                                                                                                        write(vga_vram, (d.get() + 4u), s0v);
+                                                                                                                                                        write(vga_vram, (d.get() + 5u), s1v);
+                                                                                                                                                        write(vga_vram, (d.get() + 6u), s0v);
+                                                                                                                                                        write(vga_vram, (d.get() + 7u), s1v);
+                                                                                                                                                        write(vga_vram, (d.get() + 8u), s0v);
+                                                                                                                                                        write(vga_vram, (d.get() + 9u), s1v);
+                                                                                                                                                        write(vga_vram, (d.get() + 10u), s0v);
+                                                                                                                                                        write(vga_vram, (d.get() + 11u), s1v);
+                                                                                                                                                        write(vga_vram, (d.get() + 12u), s0v);
+                                                                                                                                                        write(vga_vram, (d.get() + 13u), s1v);
+                                                                                                                                                        write(vga_vram, (d.get() + 14u), s0v);
+                                                                                                                                                        write(vga_vram, (d.get() + 15u), s1v);
                                                                                                                                                     });
                                                                                                                                             }
                                                                                                                                             {
@@ -1567,7 +1567,7 @@ struct FastExec final : ComputeProgram
                                                                                                                                                     },
                                                                                                                                                     [&]
                                                                                                                                                     {
-                                                                                                                                                        ifThen(vm == 1u,
+                                                                                                                                                        ifThen(vm.get() == 1u,
                                                                                                                                                             [&]
                                                                                                                                                             {
                                                                                                                                                                 ifThen(is_w,
@@ -1577,7 +1577,7 @@ struct FastExec final : ComputeProgram
                                                                                                                                                                     },
                                                                                                                                                                     [&]
                                                                                                                                                                     {
-                                                                                                                                                                        vga13_w8(base_v + k.get(), al);
+                                                                                                                                                                        vga13_w8(base_v + k.get(), al.get());
                                                                                                                                                                     });
                                                                                                                                                             },
                                                                                                                                                             [&]
@@ -1604,14 +1604,14 @@ struct FastExec final : ComputeProgram
                                                                                                                 [&]
                                                                                                                 {
                                                                                                                     r7 = (r7.get() + nb) & 0xFFFFu;
-                                                                                                                    r1 = (r1.get() - batch) & 0xFFFFu;
+                                                                                                                    r1 = (r1.get() - batch.get()) & 0xFFFFu;
                                                                                                                     ifThen(r1.get() == 0u,
                                                                                                                         [&]
                                                                                                                         {
                                                                                                                             ip = (ip.get() + ilen) & 0xFFFFu;
                                                                                                                         });
-                                                                                                                    icnt = batch;
-                                                                                                                    cyc = batch * 3u;
+                                                                                                                    icnt = batch.get();
+                                                                                                                    cyc = batch.get() * 3u;
                                                                                                                 });
                                                                                                         });
                                                                                                 });
@@ -1622,52 +1622,52 @@ struct FastExec final : ComputeProgram
                                                                                     ifThen(f4 == 4u,
                                                                                         [&]
                                                                                         {
-                                                                                            auto port = r2.get();
-                                                                                            auto al = r0.get() & 255u;
-                                                                                            auto ah = (r0.get() >> 8u) & 255u;
+                                                                                            auto port = var(r2.get());
+                                                                                            auto al = var(r0.get() & 255u);
+                                                                                            auto ah = var((r0.get() >> 8u) & 255u);
                                                                                             auto is_ax = f8 != 0u;
-                                                                                            ifThen((port == 0x3C4u) || ((port == 0x3C5u) && !is_ax),
+                                                                                            ifThen((port.get() == 0x3C4u) || ((port.get() == 0x3C5u) && !is_ax),
                                                                                                 [&]
                                                                                                 {
-                                                                                                    ifThen(port == 0x3C4u,
+                                                                                                    ifThen(port.get() == 0x3C4u,
                                                                                                         [&]
                                                                                                         {
-                                                                                                            write(st, Layout::PcState::vga_seq_idx, al & 7u);
+                                                                                                            write(st, Layout::PcState::vga_seq_idx, al.get() & 7u);
                                                                                                             ifThen(is_ax,
                                                                                                                 [&]
                                                                                                                 {
-                                                                                                                    write(st, (al & 7u) + Layout::PcState::vga_sr, ah);
+                                                                                                                    write(st, (al.get() & 7u) + Layout::PcState::vga_sr, ah.get());
                                                                                                                 });
                                                                                                         },
                                                                                                         [&]
                                                                                                         {
-                                                                                                            write(st, (st[Layout::PcState::vga_seq_idx] & 7u) + Layout::PcState::vga_sr, al);
+                                                                                                            write(st, (st[Layout::PcState::vga_seq_idx] & 7u) + Layout::PcState::vga_sr, al.get());
                                                                                                         });
                                                                                                     update_vga_fast_mode();
                                                                                                     ip = (ip.get() + ilen) & 0xFFFFu;
                                                                                                 },
                                                                                                 [&]
                                                                                                 {
-                                                                                                    ifThen((port == 0x3CEu) || ((port == 0x3CFu) && !is_ax),
+                                                                                                    ifThen((port.get() == 0x3CEu) || ((port.get() == 0x3CFu) && !is_ax),
                                                                                                         [&]
                                                                                                         {
-                                                                                                            ifThen(port == 0x3CEu,
+                                                                                                            ifThen(port.get() == 0x3CEu,
                                                                                                                 [&]
                                                                                                                 {
-                                                                                                                    write(st, Layout::PcState::vga_gc_idx, al & 15u);
-                                                                                                                    ifThen(is_ax && ((al & 15u) < 9u),
+                                                                                                                    write(st, Layout::PcState::vga_gc_idx, al.get() & 15u);
+                                                                                                                    ifThen(is_ax && ((al.get() & 15u) < 9u),
                                                                                                                         [&]
                                                                                                                         {
-                                                                                                                            write(st, (al & 15u) + Layout::PcState::vga_gc, ah);
+                                                                                                                            write(st, (al.get() & 15u) + Layout::PcState::vga_gc, ah.get());
                                                                                                                         });
                                                                                                                 },
                                                                                                                 [&]
                                                                                                                 {
-                                                                                                                    auto gi = st[Layout::PcState::vga_gc_idx] & 15u;
-                                                                                                                    ifThen(gi < 9u,
+                                                                                                                    auto gi = var(st[Layout::PcState::vga_gc_idx] & 15u);
+                                                                                                                    ifThen(gi.get() < 9u,
                                                                                                                         [&]
                                                                                                                         {
-                                                                                                                            write(st, gi + Layout::PcState::vga_gc, al);
+                                                                                                                            write(st, gi.get() + Layout::PcState::vga_gc, al.get());
                                                                                                                         });
                                                                                                                 });
                                                                                                             update_vga_fast_mode();
@@ -1675,47 +1675,47 @@ struct FastExec final : ComputeProgram
                                                                                                         },
                                                                                                         [&]
                                                                                                         {
-                                                                                                            ifThen(((port == 0x3D4u) || (port == 0x3B4u)) || (((port == 0x3D5u) || (port == 0x3B5u)) && !is_ax),
+                                                                                                            ifThen(((port.get() == 0x3D4u) || (port.get() == 0x3B4u)) || (((port.get() == 0x3D5u) || (port.get() == 0x3B5u)) && !is_ax),
                                                                                                                 [&]
                                                                                                                 {
-                                                                                                                    ifThen((port == 0x3D4u) || (port == 0x3B4u),
+                                                                                                                    ifThen((port.get() == 0x3D4u) || (port.get() == 0x3B4u),
                                                                                                                         [&]
                                                                                                                         {
-                                                                                                                            write(st, Layout::PcState::vga_crtc_idx, al & 31u);
+                                                                                                                            write(st, Layout::PcState::vga_crtc_idx, al.get() & 31u);
                                                                                                                             ifThen(is_ax,
                                                                                                                                 [&]
                                                                                                                                 {
-                                                                                                                                    write(st, (al & 31u) + Layout::PcState::vga_cr, ah);
+                                                                                                                                    write(st, (al.get() & 31u) + Layout::PcState::vga_cr, ah.get());
                                                                                                                                 });
                                                                                                                         },
                                                                                                                         [&]
                                                                                                                         {
-                                                                                                                            write(st, (st[Layout::PcState::vga_crtc_idx] & 31u) + Layout::PcState::vga_cr, al);
+                                                                                                                            write(st, (st[Layout::PcState::vga_crtc_idx] & 31u) + Layout::PcState::vga_cr, al.get());
                                                                                                                         });
                                                                                                                     ip = (ip.get() + ilen) & 0xFFFFu;
                                                                                                                 },
                                                                                                                 [&]
                                                                                                                 {
-                                                                                                                    ifThen((port == 0x3C0u) && !is_ax,
+                                                                                                                    ifThen((port.get() == 0x3C0u) && !is_ax,
                                                                                                                         [&]
                                                                                                                         {
                                                                                                                             w_pit.set(&PitState::polls_3da, unsignedInteger(0u));
                                                                                                                             ifThen(st[Layout::PcState::vga_ac_ff] == 0u,
                                                                                                                                 [&]
                                                                                                                                 {
-                                                                                                                                    write(st, Layout::PcState::vga_ac_idx, al & 63u);
+                                                                                                                                    write(st, Layout::PcState::vga_ac_idx, al.get() & 63u);
                                                                                                                                     write(st, Layout::PcState::vga_ac_ff, unsignedInteger(1u));
                                                                                                                                 },
                                                                                                                                 [&]
                                                                                                                                 {
-                                                                                                                                    write(st, (st[Layout::PcState::vga_ac_idx] & 31u) + Layout::PcState::vga_ac, al);
+                                                                                                                                    write(st, (st[Layout::PcState::vga_ac_idx] & 31u) + Layout::PcState::vga_ac, al.get());
                                                                                                                                     write(st, Layout::PcState::vga_ac_ff, unsignedInteger(0u));
                                                                                                                                 });
                                                                                                                             ip = (ip.get() + ilen) & 0xFFFFu;
                                                                                                                         },
                                                                                                                         [&]
                                                                                                                         {
-                                                                                                                            ifThen((!is_ax && (port == 32u)) && (al == 32u),
+                                                                                                                            ifThen((!is_ax && (port.get() == 32u)) && (al.get() == 32u),
                                                                                                                                 [&]
                                                                                                                                 {
                                                                                                                                     write(st, Layout::PcState::pic_isr, st[Layout::PcState::pic_isr] & (st[Layout::PcState::pic_isr] - 1u));
@@ -1723,24 +1723,24 @@ struct FastExec final : ComputeProgram
                                                                                                                                 },
                                                                                                                                 [&]
                                                                                                                                 {
-                                                                                                                                    ifThen(((is_ax && (port >= 0x530u)) && (port <= 0x536u)) && ((port & 1u) == 0u),
+                                                                                                                                    ifThen(((is_ax && (port.get() >= 0x530u)) && (port.get() <= 0x536u)) && ((port.get() & 1u) == 0u),
                                                                                                                                         [&]
                                                                                                                                         {
-                                                                                                                                            ifThen(port == 0x530u,
+                                                                                                                                            ifThen(port.get() == 0x530u,
                                                                                                                                                 [&]
                                                                                                                                                 {
                                                                                                                                                     write(st, Layout::PcState::ems_arg_ax, r0.get());
                                                                                                                                                 },
                                                                                                                                                 [&]
                                                                                                                                                 {
-                                                                                                                                                    ifThen(port == 0x532u,
+                                                                                                                                                    ifThen(port.get() == 0x532u,
                                                                                                                                                         [&]
                                                                                                                                                         {
                                                                                                                                                             write(st, Layout::PcState::ems_arg_bx, r0.get());
                                                                                                                                                         },
                                                                                                                                                         [&]
                                                                                                                                                         {
-                                                                                                                                                            ifThen(port == 0x534u,
+                                                                                                                                                            ifThen(port.get() == 0x534u,
                                                                                                                                                                 [&]
                                                                                                                                                                 {
                                                                                                                                                                     write(st, Layout::PcState::ems_arg_cx, r0.get());
@@ -1755,36 +1755,36 @@ struct FastExec final : ComputeProgram
                                                                                                                                         },
                                                                                                                                         [&]
                                                                                                                                         {
-                                                                                                                                            ifThen((port == 0x3C7u) && !is_ax,
+                                                                                                                                            ifThen((port.get() == 0x3C7u) && !is_ax,
                                                                                                                                                 [&]
                                                                                                                                                 {
-                                                                                                                                                    write(st, Layout::PcState::vga_dac_r_idx, al);
+                                                                                                                                                    write(st, Layout::PcState::vga_dac_r_idx, al.get());
                                                                                                                                                     write(st, Layout::PcState::vga_dac_r_sub, unsignedInteger(0u));
                                                                                                                                                     write(st, Layout::PcState::vga_dac_state, unsignedInteger(3u));
                                                                                                                                                     ip = (ip.get() + ilen) & 0xFFFFu;
                                                                                                                                                 },
                                                                                                                                                 [&]
                                                                                                                                                 {
-                                                                                                                                                    ifThen((port == 0x3C8u) && !is_ax,
+                                                                                                                                                    ifThen((port.get() == 0x3C8u) && !is_ax,
                                                                                                                                                         [&]
                                                                                                                                                         {
                                                                                                                                                             w_pit.set(&PitState::polls_3da, unsignedInteger(0u));
-                                                                                                                                                            write(st, Layout::PcState::vga_dac_w_idx, al);
+                                                                                                                                                            write(st, Layout::PcState::vga_dac_w_idx, al.get());
                                                                                                                                                             write(st, Layout::PcState::vga_dac_w_sub, unsignedInteger(0u));
                                                                                                                                                             write(st, Layout::PcState::vga_dac_state, unsignedInteger(0u));
                                                                                                                                                             ip = (ip.get() + ilen) & 0xFFFFu;
                                                                                                                                                         },
                                                                                                                                                         [&]
                                                                                                                                                         {
-                                                                                                                                                            ifThen((port == 0x3C9u) && !is_ax,
+                                                                                                                                                            ifThen((port.get() == 0x3C9u) && !is_ax,
                                                                                                                                                                 [&]
                                                                                                                                                                 {
                                                                                                                                                                     w_pit.set(&PitState::polls_3da, unsignedInteger(0u));
-                                                                                                                                                                    auto idx = st[Layout::PcState::vga_dac_w_idx] & 255u;
-                                                                                                                                                                    auto sub = st[Layout::PcState::vga_dac_w_sub];
-                                                                                                                                                                    auto v6 = al & 63u;
-                                                                                                                                                                    auto c = var(st[idx + Layout::PcState::vga_dac]);
-                                                                                                                                                                    ifThen(sub == 0u,
+                                                                                                                                                                    auto idx = var(st[Layout::PcState::vga_dac_w_idx] & 255u);
+                                                                                                                                                                    auto sub = var(st[Layout::PcState::vga_dac_w_sub]);
+                                                                                                                                                                    auto v6 = al.get() & 63u;
+                                                                                                                                                                    auto c = var(st[idx.get() + Layout::PcState::vga_dac]);
+                                                                                                                                                                    ifThen(sub.get() == 0u,
                                                                                                                                                                         [&]
                                                                                                                                                                         {
                                                                                                                                                                             c = (c.get() & 0xFFFFu) | (v6 << 16u);
@@ -1792,7 +1792,7 @@ struct FastExec final : ComputeProgram
                                                                                                                                                                         },
                                                                                                                                                                         [&]
                                                                                                                                                                         {
-                                                                                                                                                                            ifThen(sub == 1u,
+                                                                                                                                                                            ifThen(sub.get() == 1u,
                                                                                                                                                                                 [&]
                                                                                                                                                                                 {
                                                                                                                                                                                     c = (c.get() & 0xFF00FFu) | (v6 << 8u);
@@ -1802,10 +1802,10 @@ struct FastExec final : ComputeProgram
                                                                                                                                                                                 {
                                                                                                                                                                                     c = (c.get() & 0xFFFF00u) | v6;
                                                                                                                                                                                     write(st, Layout::PcState::vga_dac_w_sub, unsignedInteger(0u));
-                                                                                                                                                                                    write(st, Layout::PcState::vga_dac_w_idx, (idx + 1u) & 255u);
+                                                                                                                                                                                    write(st, Layout::PcState::vga_dac_w_idx, (idx.get() + 1u) & 255u);
                                                                                                                                                                                 });
                                                                                                                                                                         });
-                                                                                                                                                                    write(st, idx + Layout::PcState::vga_dac, c.get());
+                                                                                                                                                                    write(st, idx.get() + Layout::PcState::vga_dac, c.get());
                                                                                                                                                                     ip = (ip.get() + ilen) & 0xFFFFu;
                                                                                                                                                                 },
                                                                                                                                                                 [&]
@@ -1827,8 +1827,8 @@ struct FastExec final : ComputeProgram
                                                                                             ifThen(f4 == 5u,
                                                                                                 [&]
                                                                                                 {
-                                                                                                    auto sp_p = (ss_base + r4.get()) & 0xFFFFFu;
-                                                                                                    ifThen((((r4.get() > 0xFFF9u) || ((sp_p & 1u) != 0u)) || ((sp_p > 0x9FFFAu) && (sp_p < 0xC0000u))) || (sp_p > 0xFFFFAu),
+                                                                                                    auto sp_p = var((ss_base + r4.get()) & 0xFFFFFu);
+                                                                                                    ifThen((((r4.get() > 0xFFF9u) || ((sp_p.get() & 1u) != 0u)) || ((sp_p.get() > 0x9FFFAu) && (sp_p.get() < 0xC0000u))) || (sp_p.get() > 0xFFFFAu),
                                                                                                         [&]
                                                                                                         {
                                                                                                             exit_reason = 2u;
@@ -1837,8 +1837,8 @@ struct FastExec final : ComputeProgram
                                                                                                     ifThen(!wgsl2edsl_brk1.get(),
                                                                                                         [&]
                                                                                                         {
-                                                                                                            auto nfl = (m_r16a(sp_p + 4u) & 0xFD5u) | 2u;
-                                                                                                            ifThen(((nfl & F_TF) != 0u) || (((nfl & F_IF) != 0u) && ((st[Layout::PcState::pic_irr] & (~(st[Layout::PcState::pic_imr] & 255u) & 255u)) != 0u)),
+                                                                                                            auto nfl = var((m_r16a(sp_p.get() + 4u) & 0xFD5u) | 2u);
+                                                                                                            ifThen(((nfl.get() & F_TF) != 0u) || (((nfl.get() & F_IF) != 0u) && ((st[Layout::PcState::pic_irr] & (~(st[Layout::PcState::pic_imr] & 255u) & 255u)) != 0u)),
                                                                                                                 [&]
                                                                                                                 {
                                                                                                                     exit_reason = 2u;
@@ -1847,12 +1847,12 @@ struct FastExec final : ComputeProgram
                                                                                                             ifThen(!wgsl2edsl_brk1.get(),
                                                                                                                 [&]
                                                                                                                 {
-                                                                                                                    ip = m_r16a(sp_p);
-                                                                                                                    auto ncs = m_r16a(sp_p + 2u);
+                                                                                                                    ip = m_r16a(sp_p.get());
+                                                                                                                    auto ncs = var(m_r16a(sp_p.get() + 2u));
                                                                                                                     r4 = (r4.get() + 6u) & 0xFFFFu;
-                                                                                                                    s1 = ncs;
-                                                                                                                    cs_base = ncs << 4u;
-                                                                                                                    flags = nfl;
+                                                                                                                    s1 = ncs.get();
+                                                                                                                    cs_base = ncs.get() << 4u;
+                                                                                                                    flags = nfl.get();
                                                                                                                 });
                                                                                                         });
                                                                                                 },
@@ -1861,7 +1861,7 @@ struct FastExec final : ComputeProgram
                                                                                                     ifThen(f4 == 6u,
                                                                                                         [&]
                                                                                                         {
-                                                                                                            ifThen(((f8 == 1u) && ((uy & 255u) == 32u)) && ((r0.get() & 255u) == 32u),
+                                                                                                            ifThen(((f8 == 1u) && ((uy.get() & 255u) == 32u)) && ((r0.get() & 255u) == 32u),
                                                                                                                 [&]
                                                                                                                 {
                                                                                                                     write(st, Layout::PcState::pic_isr, st[Layout::PcState::pic_isr] & (st[Layout::PcState::pic_isr] - 1u));
@@ -1880,24 +1880,24 @@ struct FastExec final : ComputeProgram
                                                                                                                 {
                                                                                                                     auto is_w = (f8 & 1u) != 0u;
                                                                                                                     auto sz = select(is_w, unsignedInteger(2u), unsignedInteger(1u));
-                                                                                                                    auto step_d = select((flags.get() & F_DF) != 0u, ((0x10000u - sz) & 0xFFFFu), sz);
-                                                                                                                    auto sp0 = ((sv << 4u) + r6.get()) & 0xFFFFFu;
-                                                                                                                    auto dp0 = ((s0.get() << 4u) + r7.get()) & 0xFFFFFu;
-                                                                                                                    auto vm = w_pit.get().vga_mode;
-                                                                                                                    ifThen((((f8 == 0u) && (vm == 3u)) && ((sp0 >> 16u) == 10u)) && ((dp0 >> 16u) == 10u),
+                                                                                                                    auto step_d = var(select((flags.get() & F_DF) != 0u, ((0x10000u - sz) & 0xFFFFu), sz));
+                                                                                                                    auto sp0 = var(((sv.get() << 4u) + r6.get()) & 0xFFFFFu);
+                                                                                                                    auto dp0 = var(((s0.get() << 4u) + r7.get()) & 0xFFFFFu);
+                                                                                                                    auto vm = var(w_pit.get().vga_mode);
+                                                                                                                    ifThen((((f8 == 0u) && (vm.get() == 3u)) && ((sp0.get() >> 16u) == 10u)) && ((dp0.get() >> 16u) == 10u),
                                                                                                                         [&]
                                                                                                                         {
-                                                                                                                            write(st, Layout::PcState::vga_latch, vga_latch_copy(sp0 - 0xA0000u, dp0 - 0xA0000u, w_pit.get().vga_mm32));
+                                                                                                                            write(st, Layout::PcState::vga_latch, vga_latch_copy(sp0.get() - 0xA0000u, dp0.get() - 0xA0000u, w_pit.get().vga_mm32));
                                                                                                                             w_pit.set(&PitState::polls_3da, unsignedInteger(0u));
-                                                                                                                            r6 = (r6.get() + step_d) & 0xFFFFu;
-                                                                                                                            r7 = (r7.get() + step_d) & 0xFFFFu;
+                                                                                                                            r6 = (r6.get() + step_d.get()) & 0xFFFFu;
+                                                                                                                            r7 = (r7.get() + step_d.get()) & 0xFFFFu;
                                                                                                                         },
                                                                                                                         [&]
                                                                                                                         {
                                                                                                                             ifThen(f8 >= 4u,
                                                                                                                                 [&]
                                                                                                                                 {
-                                                                                                                                    ifThen((is_w && (r6.get() == 0xFFFFu)) || (((sp0 + sz) > 0xA0000u) && ((sp0 < 0xC0000u) || ((sp0 + sz) > 0x100000u))),
+                                                                                                                                    ifThen((is_w && (r6.get() == 0xFFFFu)) || (((sp0.get() + sz) > 0xA0000u) && ((sp0.get() < 0xC0000u) || ((sp0.get() + sz) > 0x100000u))),
                                                                                                                                         [&]
                                                                                                                                         {
                                                                                                                                             exit_reason = 2u;
@@ -1909,13 +1909,13 @@ struct FastExec final : ComputeProgram
                                                                                                                                             ifThen(is_w,
                                                                                                                                                 [&]
                                                                                                                                                 {
-                                                                                                                                                    r0 = m_r16(sp0);
+                                                                                                                                                    r0 = m_r16(sp0.get());
                                                                                                                                                 },
                                                                                                                                                 [&]
                                                                                                                                                 {
-                                                                                                                                                    r0 = (r0.get() & 0xFF00u) | m_r8(sp0);
+                                                                                                                                                    r0 = (r0.get() & 0xFF00u) | m_r8(sp0.get());
                                                                                                                                                 });
-                                                                                                                                            r6 = (r6.get() + step_d) & 0xFFFFu;
+                                                                                                                                            r6 = (r6.get() + step_d.get()) & 0xFFFFu;
                                                                                                                                         });
                                                                                                                                 },
                                                                                                                                 [&]
@@ -1933,7 +1933,7 @@ struct FastExec final : ComputeProgram
                                                                                                                                             ifThen(f8 < 2u,
                                                                                                                                                 [&]
                                                                                                                                                 {
-                                                                                                                                                    ifThen((is_w && (r6.get() == 0xFFFFu)) || (((sp0 + sz) > 0xA0000u) && ((sp0 < 0xC0000u) || ((sp0 + sz) > 0x100000u))),
+                                                                                                                                                    ifThen((is_w && (r6.get() == 0xFFFFu)) || (((sp0.get() + sz) > 0xA0000u) && ((sp0.get() < 0xC0000u) || ((sp0.get() + sz) > 0x100000u))),
                                                                                                                                                         [&]
                                                                                                                                                         {
                                                                                                                                                             exit_reason = 2u;
@@ -1942,16 +1942,16 @@ struct FastExec final : ComputeProgram
                                                                                                                                                     ifThen(!wgsl2edsl_brk1.get(),
                                                                                                                                                         [&]
                                                                                                                                                         {
-                                                                                                                                                            v = select(is_w, m_r16(sp0), m_r8(sp0));
+                                                                                                                                                            v = select(is_w, m_r16(sp0.get()), m_r8(sp0.get()));
                                                                                                                                                         });
                                                                                                                                                 });
                                                                                                                                             ifThen(!wgsl2edsl_brk1.get(),
                                                                                                                                                 [&]
                                                                                                                                                 {
-                                                                                                                                                    ifThen(((dp0 + sz) <= 0xA0000u) || ((dp0 >= 0xD0000u) && ((dp0 + sz) <= 0xE0000u)),
+                                                                                                                                                    ifThen(((dp0.get() + sz) <= 0xA0000u) || ((dp0.get() >= 0xD0000u) && ((dp0.get() + sz) <= 0xE0000u)),
                                                                                                                                                         [&]
                                                                                                                                                         {
-                                                                                                                                                            ifThen(is_code_range(dp0, sz),
+                                                                                                                                                            ifThen(is_code_range(dp0.get(), sz),
                                                                                                                                                                 [&]
                                                                                                                                                                 {
                                                                                                                                                                     exit_reason = 2u;
@@ -1963,21 +1963,21 @@ struct FastExec final : ComputeProgram
                                                                                                                                                                     ifThen(is_w,
                                                                                                                                                                         [&]
                                                                                                                                                                         {
-                                                                                                                                                                            m_w16(dp0, v.get());
+                                                                                                                                                                            m_w16(dp0.get(), v.get());
                                                                                                                                                                         },
                                                                                                                                                                         [&]
                                                                                                                                                                         {
-                                                                                                                                                                            m_w8(dp0, v.get());
+                                                                                                                                                                            m_w8(dp0.get(), v.get());
                                                                                                                                                                         });
                                                                                                                                                                 });
                                                                                                                                                         },
                                                                                                                                                         [&]
                                                                                                                                                         {
-                                                                                                                                                            ifThen(((dp0 >= 0xA0000u) && ((dp0 + sz) <= 0xB0000u)) && ((vm == 1u) || (vm == 2u)),
+                                                                                                                                                            ifThen(((dp0.get() >= 0xA0000u) && ((dp0.get() + sz) <= 0xB0000u)) && ((vm.get() == 1u) || (vm.get() == 2u)),
                                                                                                                                                                 [&]
                                                                                                                                                                 {
-                                                                                                                                                                    auto voff = dp0 - 0xA0000u;
-                                                                                                                                                                    ifThen(vm == 1u,
+                                                                                                                                                                    auto voff = dp0.get() - 0xA0000u;
+                                                                                                                                                                    ifThen(vm.get() == 1u,
                                                                                                                                                                         [&]
                                                                                                                                                                         {
                                                                                                                                                                             ifThen(is_w,
@@ -1992,22 +1992,22 @@ struct FastExec final : ComputeProgram
                                                                                                                                                                         },
                                                                                                                                                                         [&]
                                                                                                                                                                         {
-                                                                                                                                                                            auto mm = w_pit.get().vga_mm32;
-                                                                                                                                                                            auto nmm = ~mm;
-                                                                                                                                                                            write(vga_vram, voff, (vga_vram[voff] & nmm) | (((v.get() & 255u) * 0x1010101u) & mm));
+                                                                                                                                                                            auto mm = var(w_pit.get().vga_mm32);
+                                                                                                                                                                            auto nmm = ~mm.get();
+                                                                                                                                                                            write(vga_vram, voff, (vga_vram[voff] & nmm) | (((v.get() & 255u) * 0x1010101u) & mm.get()));
                                                                                                                                                                             ifThen(is_w,
                                                                                                                                                                                 [&]
                                                                                                                                                                                 {
-                                                                                                                                                                                    write(vga_vram, (voff + 1u), (vga_vram[(voff + 1u)] & nmm) | ((((v.get() >> 8u) & 255u) * 0x1010101u) & mm));
+                                                                                                                                                                                    write(vga_vram, (voff + 1u), (vga_vram[(voff + 1u)] & nmm) | ((((v.get() >> 8u) & 255u) * 0x1010101u) & mm.get()));
                                                                                                                                                                                 });
                                                                                                                                                                         });
                                                                                                                                                                 },
                                                                                                                                                                 [&]
                                                                                                                                                                 {
-                                                                                                                                                                    ifThen((((dp0 >= 0xB8000u) && ((dp0 + sz) <= 0xC0000u)) && (vm == 4u)) && (!is_w || ((dp0 & 1u) == 0u)),
+                                                                                                                                                                    ifThen((((dp0.get() >= 0xB8000u) && ((dp0.get() + sz) <= 0xC0000u)) && (vm.get() == 4u)) && (!is_w || ((dp0.get() & 1u) == 0u)),
                                                                                                                                                                         [&]
                                                                                                                                                                         {
-                                                                                                                                                                            auto voff = (dp0 - 0xB8000u) >> 1u;
+                                                                                                                                                                            auto voff = (dp0.get() - 0xB8000u) >> 1u;
                                                                                                                                                                             ifThen(is_w,
                                                                                                                                                                                 [&]
                                                                                                                                                                                 {
@@ -2015,7 +2015,7 @@ struct FastExec final : ComputeProgram
                                                                                                                                                                                 },
                                                                                                                                                                                 [&]
                                                                                                                                                                                 {
-                                                                                                                                                                                    auto sh = (dp0 & 1u) * 8u;
+                                                                                                                                                                                    auto sh = (dp0.get() & 1u) * 8u;
                                                                                                                                                                                     write(vga_vram, voff, (vga_vram[voff] & ~wgslShl(unsignedInteger(255u), sh)) | wgslShl(v.get() & 255u, sh));
                                                                                                                                                                                 });
                                                                                                                                                                         },
@@ -2032,9 +2032,9 @@ struct FastExec final : ComputeProgram
                                                                                                                                                             ifThen(f8 < 2u,
                                                                                                                                                                 [&]
                                                                                                                                                                 {
-                                                                                                                                                                    r6 = (r6.get() + step_d) & 0xFFFFu;
+                                                                                                                                                                    r6 = (r6.get() + step_d.get()) & 0xFFFFu;
                                                                                                                                                                 });
-                                                                                                                                                            r7 = (r7.get() + step_d) & 0xFFFFu;
+                                                                                                                                                            r7 = (r7.get() + step_d.get()) & 0xFFFFu;
                                                                                                                                                         });
                                                                                                                                                 });
                                                                                                                                         });
@@ -2051,8 +2051,8 @@ struct FastExec final : ComputeProgram
                                                                                                                     ifThen(f4 == 8u,
                                                                                                                         [&]
                                                                                                                         {
-                                                                                                                            auto nsp = (r4.get() - 6u) & 0xFFFFu;
-                                                                                                                            auto sp_p = (ss_base + nsp) & 0xFFFFFu;
+                                                                                                                            auto nsp = var((r4.get() - 6u) & 0xFFFFu);
+                                                                                                                            auto sp_p = (ss_base + nsp.get()) & 0xFFFFFu;
                                                                                                                             ifThen(((r4.get() < 6u) || ((sp_p + 6u) > 0xA0000u)) || is_code_range(sp_p, unsignedInteger(6u)),
                                                                                                                                 [&]
                                                                                                                                 {
@@ -2065,13 +2065,13 @@ struct FastExec final : ComputeProgram
                                                                                                                                     m_w16(sp_p + 4u, (flags.get() & 0xFD5u) | 2u);
                                                                                                                                     m_w16(sp_p + 2u, s1.get());
                                                                                                                                     m_w16(sp_p, (ip.get() + ilen) & 0xFFFFu);
-                                                                                                                                    r4 = nsp;
+                                                                                                                                    r4 = nsp.get();
                                                                                                                                     flags = flags.get() & 0xFFFFFCFFu;
-                                                                                                                                    auto vec = uy & 255u;
+                                                                                                                                    auto vec = uy.get() & 255u;
                                                                                                                                     ip = m_r16(vec * 4u);
-                                                                                                                                    auto ncs = m_r16((vec * 4u) + 2u);
-                                                                                                                                    s1 = ncs;
-                                                                                                                                    cs_base = ncs << 4u;
+                                                                                                                                    auto ncs = var(m_r16((vec * 4u) + 2u));
+                                                                                                                                    s1 = ncs.get();
+                                                                                                                                    cs_base = ncs.get() << 4u;
                                                                                                                                 });
                                                                                                                         },
                                                                                                                         [&]
@@ -2079,32 +2079,32 @@ struct FastExec final : ComputeProgram
                                                                                                                             ifThen(f4 == 9u,
                                                                                                                                 [&]
                                                                                                                                 {
-                                                                                                                                    auto port = r2.get();
-                                                                                                                                    ifThen((f8 == 0u) && ((port == 0x3DAu) || (port == 0x3BAu)),
+                                                                                                                                    auto port = var(r2.get());
+                                                                                                                                    ifThen((f8 == 0u) && ((port.get() == 0x3DAu) || (port.get() == 0x3BAu)),
                                                                                                                                         [&]
                                                                                                                                         {
                                                                                                                                             write(st, Layout::PcState::vga_ac_ff, unsignedInteger(0u));
                                                                                                                                             w_pit.set(&PitState::vga_hb, w_pit.get().vga_hb + 1u);
-                                                                                                                                            auto cps_s = max(st[Layout::PcState::fs_cps], 1u);
-                                                                                                                                            auto beam = (st[Layout::PcState::vga_status1] + wgslDiv(blk_cyc.get(), cps_s)) % 0x320u;
-                                                                                                                                            auto in_vs = beam >= 0x2EEu;
-                                                                                                                                            auto in_hb = select(((w_pit.get().vga_hb & 15u) >= 8u) || in_vs, unsignedInteger(1u), unsignedInteger(0u));
-                                                                                                                                            r0 = ((r0.get() & 0xFF00u) | select(in_vs, unsignedInteger(8u), unsignedInteger(0u))) | in_hb;
+                                                                                                                                            auto cps_s = var(max(st[Layout::PcState::fs_cps], 1u));
+                                                                                                                                            auto beam = var((st[Layout::PcState::vga_status1] + wgslDiv(blk_cyc.get(), cps_s.get())) % 0x320u);
+                                                                                                                                            auto in_vs = beam.get() >= 0x2EEu;
+                                                                                                                                            auto in_hb = var(select(((w_pit.get().vga_hb & 15u) >= 8u) || in_vs, unsignedInteger(1u), unsignedInteger(0u)));
+                                                                                                                                            r0 = ((r0.get() & 0xFF00u) | select(in_vs, unsignedInteger(8u), unsignedInteger(0u))) | in_hb.get();
                                                                                                                                             ip = (ip.get() + ilen) & 0xFFFFu;
                                                                                                                                             w_pit.set(&PitState::polls_3da, w_pit.get().polls_3da + 1u);
                                                                                                                                             ifThen(w_pit.get().polls_3da >= 16u,
                                                                                                                                                 [&]
                                                                                                                                                 {
-                                                                                                                                                    auto need_s = select(in_vs, (0x320u - beam), (0x2EEu - beam));
-                                                                                                                                                    auto jump_c = min(tgt_cyc.get() - blk_cyc.get(), (need_s * cps_s));
-                                                                                                                                                    excluded_cycles = excluded_cycles.get() + jump_c;
-                                                                                                                                                    blk_cyc = blk_cyc.get() + jump_c;
+                                                                                                                                                    auto need_s = select(in_vs, (0x320u - beam.get()), (0x2EEu - beam.get()));
+                                                                                                                                                    auto jump_c = var(min(tgt_cyc.get() - blk_cyc.get(), (need_s * cps_s.get())));
+                                                                                                                                                    excluded_cycles = excluded_cycles.get() + jump_c.get();
+                                                                                                                                                    blk_cyc = blk_cyc.get() + jump_c.get();
                                                                                                                                                     w_pit.set(&PitState::polls_3da, unsignedInteger(0u));
                                                                                                                                                 });
                                                                                                                                         },
                                                                                                                                         [&]
                                                                                                                                         {
-                                                                                                                                            ifThen((f8 == 0u) && (port == 0x3CFu),
+                                                                                                                                            ifThen((f8 == 0u) && (port.get() == 0x3CFu),
                                                                                                                                                 [&]
                                                                                                                                                 {
                                                                                                                                                     r0 = (r0.get() & 0xFF00u) | (st[(st[Layout::PcState::vga_gc_idx] & 15u) + Layout::PcState::vga_gc] & 255u);
@@ -2112,24 +2112,24 @@ struct FastExec final : ComputeProgram
                                                                                                                                                 },
                                                                                                                                                 [&]
                                                                                                                                                 {
-                                                                                                                                                    ifThen((f8 == 0u) && (port == 0x3C9u),
+                                                                                                                                                    ifThen((f8 == 0u) && (port.get() == 0x3C9u),
                                                                                                                                                         [&]
                                                                                                                                                         {
-                                                                                                                                                            auto idx = st[Layout::PcState::vga_dac_r_idx] & 255u;
-                                                                                                                                                            auto sub = st[Layout::PcState::vga_dac_r_sub];
-                                                                                                                                                            auto channel = wgslShr(st[idx + Layout::PcState::vga_dac], 16u - (8u * sub)) & 63u;
-                                                                                                                                                            r0 = (r0.get() & 0xFF00u) | channel;
-                                                                                                                                                            write(st, Layout::PcState::vga_dac_r_sub, select(sub == 2u, 0u, (sub + 1u)));
-                                                                                                                                                            ifThen(sub == 2u,
+                                                                                                                                                            auto idx = var(st[Layout::PcState::vga_dac_r_idx] & 255u);
+                                                                                                                                                            auto sub = var(st[Layout::PcState::vga_dac_r_sub]);
+                                                                                                                                                            auto channel = var(wgslShr(st[idx.get() + Layout::PcState::vga_dac], 16u - (8u * sub.get())) & 63u);
+                                                                                                                                                            r0 = (r0.get() & 0xFF00u) | channel.get();
+                                                                                                                                                            write(st, Layout::PcState::vga_dac_r_sub, select(sub.get() == 2u, 0u, (sub.get() + 1u)));
+                                                                                                                                                            ifThen(sub.get() == 2u,
                                                                                                                                                                 [&]
                                                                                                                                                                 {
-                                                                                                                                                                    write(st, Layout::PcState::vga_dac_r_idx, (idx + 1u) & 255u);
+                                                                                                                                                                    write(st, Layout::PcState::vga_dac_r_idx, (idx.get() + 1u) & 255u);
                                                                                                                                                                 });
                                                                                                                                                             ip = (ip.get() + ilen) & 0xFFFFu;
                                                                                                                                                         },
                                                                                                                                                         [&]
                                                                                                                                                         {
-                                                                                                                                                            ifThen((f8 == 0u) && ((port == 0x201u) || (port == 0x388u)),
+                                                                                                                                                            ifThen((f8 == 0u) && ((port.get() == 0x201u) || (port.get() == 0x388u)),
                                                                                                                                                                 [&]
                                                                                                                                                                 {
                                                                                                                                                                     r0 = (r0.get() & 0xFF00u) | 255u;
@@ -2137,31 +2137,31 @@ struct FastExec final : ComputeProgram
                                                                                                                                                                 },
                                                                                                                                                                 [&]
                                                                                                                                                                 {
-                                                                                                                                                                    ifThen((((f8 == 1u) && (port >= 0x510u)) && (port <= 0x518u)) && ((port & 1u) == 0u),
+                                                                                                                                                                    ifThen((((f8 == 1u) && (port.get() >= 0x510u)) && (port.get() <= 0x518u)) && ((port.get() & 1u) == 0u),
                                                                                                                                                                         [&]
                                                                                                                                                                         {
-                                                                                                                                                                            ifThen(port == 0x510u,
+                                                                                                                                                                            ifThen(port.get() == 0x510u,
                                                                                                                                                                                 [&]
                                                                                                                                                                                 {
                                                                                                                                                                                     r0 = toUInt(toInt(st[Layout::PcState::mouse_x])) & 0xFFFFu;
                                                                                                                                                                                 },
                                                                                                                                                                                 [&]
                                                                                                                                                                                 {
-                                                                                                                                                                                    ifThen(port == 0x512u,
+                                                                                                                                                                                    ifThen(port.get() == 0x512u,
                                                                                                                                                                                         [&]
                                                                                                                                                                                         {
                                                                                                                                                                                             r0 = toUInt(toInt(st[Layout::PcState::mouse_y])) & 0xFFFFu;
                                                                                                                                                                                         },
                                                                                                                                                                                         [&]
                                                                                                                                                                                         {
-                                                                                                                                                                                            ifThen(port == 0x514u,
+                                                                                                                                                                                            ifThen(port.get() == 0x514u,
                                                                                                                                                                                                 [&]
                                                                                                                                                                                                 {
                                                                                                                                                                                                     r0 = st[Layout::PcState::mouse_buttons] & 0xFFFFu;
                                                                                                                                                                                                 },
                                                                                                                                                                                                 [&]
                                                                                                                                                                                                 {
-                                                                                                                                                                                                    ifThen(port == 0x516u,
+                                                                                                                                                                                                    ifThen(port.get() == 0x516u,
                                                                                                                                                                                                         [&]
                                                                                                                                                                                                         {
                                                                                                                                                                                                             r0 = toUInt(toInt(st[Layout::PcState::mouse_mickey_x])) & 0xFFFFu;
@@ -2179,24 +2179,24 @@ struct FastExec final : ComputeProgram
                                                                                                                                                                         },
                                                                                                                                                                         [&]
                                                                                                                                                                         {
-                                                                                                                                                                            ifThen((((f8 == 1u) && (port >= 0x530u)) && (port <= 0x536u)) && ((port & 1u) == 0u),
+                                                                                                                                                                            ifThen((((f8 == 1u) && (port.get() >= 0x530u)) && (port.get() <= 0x536u)) && ((port.get() & 1u) == 0u),
                                                                                                                                                                                 [&]
                                                                                                                                                                                 {
-                                                                                                                                                                                    ifThen(port == 0x530u,
+                                                                                                                                                                                    ifThen(port.get() == 0x530u,
                                                                                                                                                                                         [&]
                                                                                                                                                                                         {
                                                                                                                                                                                             r0 = st[Layout::PcState::ems_res_ax] & 0xFFFFu;
                                                                                                                                                                                         },
                                                                                                                                                                                         [&]
                                                                                                                                                                                         {
-                                                                                                                                                                                            ifThen(port == 0x532u,
+                                                                                                                                                                                            ifThen(port.get() == 0x532u,
                                                                                                                                                                                                 [&]
                                                                                                                                                                                                 {
                                                                                                                                                                                                     r0 = st[Layout::PcState::ems_res_bx] & 0xFFFFu;
                                                                                                                                                                                                 },
                                                                                                                                                                                                 [&]
                                                                                                                                                                                                 {
-                                                                                                                                                                                                    ifThen(port == 0x534u,
+                                                                                                                                                                                                    ifThen(port.get() == 0x534u,
                                                                                                                                                                                                         [&]
                                                                                                                                                                                                         {
                                                                                                                                                                                                             r0 = st[Layout::PcState::ems_res_cx] & 0xFFFFu;
@@ -2225,9 +2225,9 @@ struct FastExec final : ComputeProgram
                                                                                                                                     ifThen(f4 == 11u,
                                                                                                                                         [&]
                                                                                                                                         {
-                                                                                                                                            auto sp = select(f8 != 0u, r4.get(), (r4.get() - 16u));
-                                                                                                                                            auto base = (ss_base + sp) & 0xFFFFFu;
-                                                                                                                                            ifThen(((sp > 0xFFF0u) || ((sp & 1u) != 0u)) || (base > 0x9FFF0u),
+                                                                                                                                            auto sp = var(select(f8 != 0u, r4.get(), (r4.get() - 16u)));
+                                                                                                                                            auto base = (ss_base + sp.get()) & 0xFFFFFu;
+                                                                                                                                            ifThen(((sp.get() > 0xFFF0u) || ((sp.get() & 1u) != 0u)) || (base > 0x9FFF0u),
                                                                                                                                                 [&]
                                                                                                                                                 {
                                                                                                                                                     exit_reason = 2u;
@@ -2256,7 +2256,7 @@ struct FastExec final : ComputeProgram
                                                                                                                                                                     m_w16a(base + 10u, r2.get());
                                                                                                                                                                     m_w16a(base + 12u, r1.get());
                                                                                                                                                                     m_w16a(base + 14u, r0.get());
-                                                                                                                                                                    r4 = sp;
+                                                                                                                                                                    r4 = sp.get();
                                                                                                                                                                 });
                                                                                                                                                         },
                                                                                                                                                         [&]
@@ -2268,7 +2268,7 @@ struct FastExec final : ComputeProgram
                                                                                                                                                             r2 = m_r16a(base + 10u);
                                                                                                                                                             r1 = m_r16a(base + 12u);
                                                                                                                                                             r0 = m_r16a(base + 14u);
-                                                                                                                                                            r4 = (sp + 16u) & 0xFFFFu;
+                                                                                                                                                            r4 = (sp.get() + 16u) & 0xFFFFu;
                                                                                                                                                         });
                                                                                                                                                     ifThen(!wgsl2edsl_brk1.get(),
                                                                                                                                                         [&]
@@ -2289,13 +2289,13 @@ struct FastExec final : ComputeProgram
                                                                                                                                                         },
                                                                                                                                                         [&]
                                                                                                                                                         {
-                                                                                                                                                            auto es_base = s0.get() << 4u;
-                                                                                                                                                            auto df_neg = (flags.get() & F_DF) != 0u;
-                                                                                                                                                            auto rem_c = max(unsignedInteger(1u), ((tgt_cyc.get() - blk_cyc.get()) / 3u));
-                                                                                                                                                            auto max_nw = select(df_neg, (r7.get() + 1u), (0x10000u - r7.get()));
-                                                                                                                                                            auto n = min(r1.get(), min(min(rem_c, 0x100u), max_nw));
-                                                                                                                                                            auto dp0 = (es_base + r7.get()) & 0xFFFFFu;
-                                                                                                                                                            ifThen(df_neg && (dp0 < (n - 1u)),
+                                                                                                                                                            auto es_base = var(s0.get() << 4u);
+                                                                                                                                                            auto df_neg = var((flags.get() & F_DF) != 0u);
+                                                                                                                                                            auto rem_c = var(max(unsignedInteger(1u), ((tgt_cyc.get() - blk_cyc.get()) / 3u)));
+                                                                                                                                                            auto max_nw = var(select(df_neg.get(), (r7.get() + 1u), (0x10000u - r7.get())));
+                                                                                                                                                            auto n = var(min(r1.get(), min(min(rem_c.get(), 0x100u), max_nw.get())));
+                                                                                                                                                            auto dp0 = var((es_base.get() + r7.get()) & 0xFFFFFu);
+                                                                                                                                                            ifThen(df_neg.get() && (dp0.get() < (n.get() - 1u)),
                                                                                                                                                                 [&]
                                                                                                                                                                 {
                                                                                                                                                                     exit_reason = 2u;
@@ -2304,8 +2304,8 @@ struct FastExec final : ComputeProgram
                                                                                                                                                             ifThen(!wgsl2edsl_brk1.get(),
                                                                                                                                                                 [&]
                                                                                                                                                                 {
-                                                                                                                                                                    auto dp_lo = select(df_neg, (dp0 - (n - 1u)), dp0);
-                                                                                                                                                                    auto dp_hi = select(df_neg, dp0, (dp0 + (n - 1u)));
+                                                                                                                                                                    auto dp_lo = select(df_neg.get(), (dp0.get() - (n.get() - 1u)), dp0.get());
+                                                                                                                                                                    auto dp_hi = select(df_neg.get(), dp0.get(), (dp0.get() + (n.get() - 1u)));
                                                                                                                                                                     ifThen((((dp_lo < 0xA0000u) && (dp_hi >= 0xA0000u)) || ((dp_lo >= 0xA0000u) && (dp_lo < 0xC0000u))) || (dp_hi >= 0x100000u),
                                                                                                                                                                         [&]
                                                                                                                                                                         {
@@ -2315,36 +2315,36 @@ struct FastExec final : ComputeProgram
                                                                                                                                                                     ifThen(!wgsl2edsl_brk1.get(),
                                                                                                                                                                         [&]
                                                                                                                                                                         {
-                                                                                                                                                                            auto al = r0.get() & 255u;
+                                                                                                                                                                            auto al = var(r0.get() & 255u);
                                                                                                                                                                             auto stop_eq = f8 == 0u;
                                                                                                                                                                             auto done_n = var(0u);
                                                                                                                                                                             auto last_b = var(0u);
                                                                                                                                                                             auto stopped = var(false);
-                                                                                                                                                                            auto cur_p = var(dp0);
+                                                                                                                                                                            auto cur_p = var(dp0.get());
                                                                                                                                                                             {
                                                                                                                                                                                 auto k = var(0u);
-                                                                                                                                                                                forLoop(k.get() < n,
+                                                                                                                                                                                forLoop(k.get() < n.get(),
                                                                                                                                                                                     [&]
                                                                                                                                                                                     {
                                                                                                                                                                                         k = k.get() + 1u;
                                                                                                                                                                                     },
                                                                                                                                                                                     [&]
                                                                                                                                                                                     {
-                                                                                                                                                                                        auto b = m_r8(cur_p.get());
-                                                                                                                                                                                        last_b = b;
+                                                                                                                                                                                        auto b = var(m_r8(cur_p.get()));
+                                                                                                                                                                                        last_b = b.get();
                                                                                                                                                                                         done_n = k.get() + 1u;
-                                                                                                                                                                                        ifThen((al == b) == stop_eq,
+                                                                                                                                                                                        ifThen((al.get() == b.get()) == stop_eq,
                                                                                                                                                                                             [&]
                                                                                                                                                                                             {
                                                                                                                                                                                                 stopped = true;
                                                                                                                                                                                                 breakLoop();
                                                                                                                                                                                             });
-                                                                                                                                                                                        cur_p = select(df_neg, (cur_p.get() - 1u), (cur_p.get() + 1u));
+                                                                                                                                                                                        cur_p = select(df_neg.get(), (cur_p.get() - 1u), (cur_p.get() + 1u));
                                                                                                                                                                                     });
                                                                                                                                                                             }
-                                                                                                                                                                            flags = alu_flags(unsignedInteger(5u), al, last_b.get(), (al - last_b.get()) & 255u, unsignedInteger(0u), unsignedInteger(255u), unsignedInteger(128u), unsignedInteger(1u), flags.get());
+                                                                                                                                                                            flags = alu_flags(unsignedInteger(5u), al.get(), last_b.get(), (al.get() - last_b.get()) & 255u, unsignedInteger(0u), unsignedInteger(255u), unsignedInteger(128u), unsignedInteger(1u), flags.get());
                                                                                                                                                                             r1 = (r1.get() - done_n.get()) & 0xFFFFu;
-                                                                                                                                                                            r7 = select(df_neg, ((r7.get() - done_n.get()) & 0xFFFFu), ((r7.get() + done_n.get()) & 0xFFFFu));
+                                                                                                                                                                            r7 = select(df_neg.get(), ((r7.get() - done_n.get()) & 0xFFFFu), ((r7.get() + done_n.get()) & 0xFFFFu));
                                                                                                                                                                             ifThen(stopped.get() || (r1.get() == 0u),
                                                                                                                                                                                 [&]
                                                                                                                                                                                 {
@@ -2377,8 +2377,8 @@ struct FastExec final : ComputeProgram
                                                             auto ms = select(is8, unsignedInteger(255u), unsignedInteger(0xFFFFu));
                                                             auto ss = select(is8, unsignedInteger(128u), unsignedInteger(0x8000u));
                                                             auto wid = select(is8, unsignedInteger(8u), unsignedInteger(16u));
-                                                            auto cnt = select((ux & 0x10000u) != 0u, (uy & 31u), (r1.get() & 31u));
-                                                            ifThen(cnt >= wid,
+                                                            auto cnt = var(select((ux.get() & 0x10000u) != 0u, (uy.get() & 31u), (r1.get() & 31u)));
+                                                            ifThen(cnt.get() >= wid,
                                                                 [&]
                                                                 {
                                                                     exit_reason = 2u;
@@ -2387,12 +2387,12 @@ struct FastExec final : ComputeProgram
                                                             ifThen(!wgsl2edsl_brk2.get(),
                                                                 [&]
                                                                 {
-                                                                    ifThen(cnt != 0u,
+                                                                    ifThen(cnt.get() != 0u,
                                                                         [&]
                                                                         {
-                                                                            auto v = g10b(f4, is8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get());
-                                                                            auto sfill = select((rop == 3u) && ((v & ss) != 0u), wgslShl(ms, wid - cnt), 0u);
-                                                                            auto res = select(rop == 1u, (wgslShl(v, cnt) & ms), ((wgslShr(v, cnt) | sfill) & ms));
+                                                                            auto v = var(g10b(f4, is8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get()));
+                                                                            auto sfill = select((rop == 3u) && ((v.get() & ss) != 0u), wgslShl(ms, wid - cnt.get()), 0u);
+                                                                            auto res = select(rop == 1u, (wgslShl(v.get(), cnt.get()) & ms), ((wgslShr(v.get(), cnt.get()) | sfill) & ms));
                                                                             auto m8 = select((f4 & 4u) != 0u, unsignedInteger(255u), unsignedInteger(0xFF00u));
                                                                             auto v8 = select((f4 & 4u) != 0u, (res << 8u), res);
                                                                             auto bi = f4 & 3u;
@@ -2404,11 +2404,11 @@ struct FastExec final : ComputeProgram
                                                                             r5 = select(!is8 && (f4 == 5u), res, r5.get());
                                                                             r6 = select(!is8 && (f4 == 6u), res, r6.get());
                                                                             r7 = select(!is8 && (f4 == 7u), res, r7.get());
-                                                                            ifThen(((ux >> 24u) & 3u) != 0u,
+                                                                            ifThen(((ux.get() >> 24u) & 3u) != 0u,
                                                                                 [&]
                                                                                 {
-                                                                                    auto cf_b = select(rop == 1u, (wgslShr(v, wid - cnt) & 1u), (wgslShr(v, cnt - 1u) & 1u));
-                                                                                    auto of_b = select(rop == 1u, (((wgslShr(res, wid - 1u) ^ cf_b) & 1u) != 0u), (((rop == 2u) && (cnt == 1u)) && ((v & ss) != 0u)));
+                                                                                    auto cf_b = select(rop == 1u, (wgslShr(v.get(), wid - cnt.get()) & 1u), (wgslShr(v.get(), cnt.get() - 1u) & 1u));
+                                                                                    auto of_b = select(rop == 1u, (((wgslShr(res, wid - 1u) ^ cf_b) & 1u) != 0u), (((rop == 2u) && (cnt.get() == 1u)) && ((v.get() & ss) != 0u)));
                                                                                     flags = (((((flags.get() & 0xFFFFF72Au) | select((res & ss) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(res == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(res & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | cf_b) | select(of_b, unsignedInteger(F_OF), unsignedInteger(0u));
                                                                                 });
                                                                         });
@@ -2422,9 +2422,9 @@ struct FastExec final : ComputeProgram
                                                             ifThen(f4 == 0u,
                                                                 [&]
                                                                 {
-                                                                    auto nsp = (r4.get() - 2u) & 0xFFFFu;
-                                                                    auto sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                                                    ifThen((((nsp == 0xFFFFu) || stk_bad(sp_p, safe_stk_pg, safe_stk_min)) || ((sp_p & 0xFFFu) >= 0xFFFu)) || ((sp_p & 3u) == 3u),
+                                                                    auto nsp = var((r4.get() - 2u) & 0xFFFFu);
+                                                                    auto sp_p = (ss_base + nsp.get()) & 0xFFFFFu;
+                                                                    ifThen((((nsp.get() == 0xFFFFu) || stk_bad(sp_p, safe_stk_pg, safe_stk_min.get())) || ((sp_p & 0xFFFu) >= 0xFFFu)) || ((sp_p & 3u) == 3u),
                                                                         [&]
                                                                         {
                                                                             exit_reason = 2u;
@@ -2433,9 +2433,9 @@ struct FastExec final : ComputeProgram
                                                                     ifThen(!wgsl2edsl_brk3.get(),
                                                                         [&]
                                                                         {
-                                                                            auto pv = select(f8 == 15u, ((flags.get() & 0xFD5u) | 2u), select(f8 == 14u, (uy & 0xFFFFu), g14(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), s0.get(), s1.get(), s2, s3.get())));
-                                                                            m_w16a(sp_p, pv);
-                                                                            r4 = nsp;
+                                                                            auto pv = var(select(f8 == 15u, ((flags.get() & 0xFD5u) | 2u), select(f8 == 14u, (uy.get() & 0xFFFFu), g14(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), s0.get(), s1.get(), s2.get(), s3.get()))));
+                                                                            m_w16a(sp_p, pv.get());
+                                                                            r4 = nsp.get();
                                                                             ip = (ip.get() + ilen) & 0xFFFFu;
                                                                         });
                                                                 },
@@ -2444,9 +2444,9 @@ struct FastExec final : ComputeProgram
                                                                     ifThen(f4 == 1u,
                                                                         [&]
                                                                         {
-                                                                            auto nsp = (r4.get() - 4u) & 0xFFFFu;
-                                                                            auto sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                                                            ifThen((((r4.get() < 4u) || stk_bad(sp_p, safe_stk_pg, safe_stk_min)) || ((sp_p & 0xFFFu) > 0xFFCu)) || ((sp_p & 1u) != 0u),
+                                                                            auto nsp = var((r4.get() - 4u) & 0xFFFFu);
+                                                                            auto sp_p = (ss_base + nsp.get()) & 0xFFFFFu;
+                                                                            ifThen((((r4.get() < 4u) || stk_bad(sp_p, safe_stk_pg, safe_stk_min.get())) || ((sp_p & 0xFFFu) > 0xFFCu)) || ((sp_p & 1u) != 0u),
                                                                                 [&]
                                                                                 {
                                                                                     exit_reason = 2u;
@@ -2455,19 +2455,19 @@ struct FastExec final : ComputeProgram
                                                                             ifThen(!wgsl2edsl_brk3.get(),
                                                                                 [&]
                                                                                 {
-                                                                                    auto vA = g14(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), s0.get(), s1.get(), s2, s3.get());
-                                                                                    auto vB = g14(f12, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), s0.get(), s1.get(), s2, s3.get());
+                                                                                    auto vA = var(g14(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), s0.get(), s1.get(), s2.get(), s3.get()));
+                                                                                    auto vB = var(g14(f12, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), s0.get(), s1.get(), s2.get(), s3.get()));
                                                                                     ifThen((sp_p & 3u) == 0u,
                                                                                         [&]
                                                                                         {
-                                                                                            write(mem, (sp_p >> 2u), (vB & 0xFFFFu) | ((vA & 0xFFFFu) << 16u));
+                                                                                            write(mem, (sp_p >> 2u), (vB.get() & 0xFFFFu) | ((vA.get() & 0xFFFFu) << 16u));
                                                                                         },
                                                                                         [&]
                                                                                         {
-                                                                                            m_w16a(sp_p + 2u, vA);
-                                                                                            m_w16a(sp_p, vB);
+                                                                                            m_w16a(sp_p + 2u, vA.get());
+                                                                                            m_w16a(sp_p, vB.get());
                                                                                         });
-                                                                                    r4 = nsp;
+                                                                                    r4 = nsp.get();
                                                                                     ip = (ip.get() + ilen) & 0xFFFFu;
                                                                                 });
                                                                         },
@@ -2476,9 +2476,9 @@ struct FastExec final : ComputeProgram
                                                                             ifThen(f4 == 3u,
                                                                                 [&]
                                                                                 {
-                                                                                    auto nsp = (r4.get() - 4u) & 0xFFFFu;
-                                                                                    auto sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                                                                    ifThen((((r4.get() < 4u) || stk_bad(sp_p, safe_stk_pg, safe_stk_min)) || ((sp_p & 0xFFFu) > 0xFFCu)) || ((sp_p & 1u) != 0u),
+                                                                                    auto nsp = var((r4.get() - 4u) & 0xFFFFu);
+                                                                                    auto sp_p = (ss_base + nsp.get()) & 0xFFFFFu;
+                                                                                    ifThen((((r4.get() < 4u) || stk_bad(sp_p, safe_stk_pg, safe_stk_min.get())) || ((sp_p & 0xFFFu) > 0xFFCu)) || ((sp_p & 1u) != 0u),
                                                                                         [&]
                                                                                         {
                                                                                             exit_reason = 2u;
@@ -2487,20 +2487,20 @@ struct FastExec final : ComputeProgram
                                                                                     ifThen(!wgsl2edsl_brk3.get(),
                                                                                         [&]
                                                                                         {
-                                                                                            auto vA = g14(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), s0.get(), s1.get(), s2, s3.get());
-                                                                                            auto ret_ip = (ip.get() + ilen) & 0xFFFFu;
+                                                                                            auto vA = var(g14(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), s0.get(), s1.get(), s2.get(), s3.get()));
+                                                                                            auto ret_ip = var((ip.get() + ilen) & 0xFFFFu);
                                                                                             ifThen((sp_p & 3u) == 0u,
                                                                                                 [&]
                                                                                                 {
-                                                                                                    write(mem, (sp_p >> 2u), ret_ip | ((vA & 0xFFFFu) << 16u));
+                                                                                                    write(mem, (sp_p >> 2u), ret_ip.get() | ((vA.get() & 0xFFFFu) << 16u));
                                                                                                 },
                                                                                                 [&]
                                                                                                 {
-                                                                                                    m_w16a(sp_p + 2u, vA);
-                                                                                                    m_w16a(sp_p, ret_ip);
+                                                                                                    m_w16a(sp_p + 2u, vA.get());
+                                                                                                    m_w16a(sp_p, ret_ip.get());
                                                                                                 });
-                                                                                            r4 = nsp;
-                                                                                            ip = (ret_ip + (uy & 0xFFFFu)) & 0xFFFFu;
+                                                                                            r4 = nsp.get();
+                                                                                            ip = (ret_ip.get() + (uy.get() & 0xFFFFu)) & 0xFFFFu;
                                                                                         });
                                                                                 },
                                                                                 [&]
@@ -2508,9 +2508,9 @@ struct FastExec final : ComputeProgram
                                                                                     ifThen(f4 == 4u,
                                                                                         [&]
                                                                                         {
-                                                                                            auto nsp = (r4.get() - 2u) & 0xFFFFu;
-                                                                                            auto sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                                                                            ifThen((((nsp == 0xFFFFu) || stk_bad(sp_p, safe_stk_pg, safe_stk_min)) || ((sp_p & 0xFFFu) >= 0xFFFu)) || ((sp_p & 3u) == 3u),
+                                                                                            auto nsp = var((r4.get() - 2u) & 0xFFFFu);
+                                                                                            auto sp_p = (ss_base + nsp.get()) & 0xFFFFFu;
+                                                                                            ifThen((((nsp.get() == 0xFFFFu) || stk_bad(sp_p, safe_stk_pg, safe_stk_min.get())) || ((sp_p & 0xFFFu) >= 0xFFFu)) || ((sp_p & 3u) == 3u),
                                                                                                 [&]
                                                                                                 {
                                                                                                     exit_reason = 2u;
@@ -2520,18 +2520,18 @@ struct FastExec final : ComputeProgram
                                                                                                 [&]
                                                                                                 {
                                                                                                     m_w16a(sp_p, r5.get());
-                                                                                                    r5 = nsp;
-                                                                                                    r4 = (nsp - (uy & 0xFFFFu)) & 0xFFFFu;
+                                                                                                    r5 = nsp.get();
+                                                                                                    r4 = (nsp.get() - (uy.get() & 0xFFFFu)) & 0xFFFFu;
                                                                                                     ip = (ip.get() + ilen) & 0xFFFFu;
                                                                                                 });
                                                                                         },
                                                                                         [&]
                                                                                         {
-                                                                                            auto has_p2 = (ux & 0x10000u) != 0u;
+                                                                                            auto has_p2 = (ux.get() & 0x10000u) != 0u;
                                                                                             auto need = select(has_p2, unsignedInteger(4u), unsignedInteger(2u));
-                                                                                            auto nsp = (r4.get() - need) & 0xFFFFu;
-                                                                                            auto sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                                                                            ifThen((((r4.get() < need) || stk_bad(sp_p, safe_stk_pg, safe_stk_min)) || ((sp_p & 0xFFFu) > (0x1000u - need))) || ((sp_p & 1u) != 0u),
+                                                                                            auto nsp = var((r4.get() - need) & 0xFFFFu);
+                                                                                            auto sp_p = (ss_base + nsp.get()) & 0xFFFFFu;
+                                                                                            ifThen((((r4.get() < need) || stk_bad(sp_p, safe_stk_pg, safe_stk_min.get())) || ((sp_p & 0xFFFu) > (0x1000u - need))) || ((sp_p & 1u) != 0u),
                                                                                                 [&]
                                                                                                 {
                                                                                                     exit_reason = 2u;
@@ -2540,29 +2540,29 @@ struct FastExec final : ComputeProgram
                                                                                             ifThen(!wgsl2edsl_brk3.get(),
                                                                                                 [&]
                                                                                                 {
-                                                                                                    auto bp_new = (r4.get() - 2u) & 0xFFFFu;
-                                                                                                    auto old_bp = r5.get();
+                                                                                                    auto bp_new = var((r4.get() - 2u) & 0xFFFFu);
+                                                                                                    auto old_bp = var(r5.get());
                                                                                                     ifThen(has_p2,
                                                                                                         [&]
                                                                                                         {
-                                                                                                            auto vA = select(f8 == 5u, bp_new, g9(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
+                                                                                                            auto vA = var(select(f8 == 5u, bp_new.get(), g9(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get())));
                                                                                                             ifThen((sp_p & 3u) == 0u,
                                                                                                                 [&]
                                                                                                                 {
-                                                                                                                    write(mem, (sp_p >> 2u), (vA & 0xFFFFu) | ((old_bp & 0xFFFFu) << 16u));
+                                                                                                                    write(mem, (sp_p >> 2u), (vA.get() & 0xFFFFu) | ((old_bp.get() & 0xFFFFu) << 16u));
                                                                                                                 },
                                                                                                                 [&]
                                                                                                                 {
-                                                                                                                    m_w16a(sp_p + 2u, old_bp);
-                                                                                                                    m_w16a(sp_p, vA);
+                                                                                                                    m_w16a(sp_p + 2u, old_bp.get());
+                                                                                                                    m_w16a(sp_p, vA.get());
                                                                                                                 });
                                                                                                         },
                                                                                                         [&]
                                                                                                         {
-                                                                                                            m_w16a(sp_p, old_bp);
+                                                                                                            m_w16a(sp_p, old_bp.get());
                                                                                                         });
-                                                                                                    r5 = bp_new;
-                                                                                                    r4 = nsp;
+                                                                                                    r5 = bp_new.get();
+                                                                                                    r4 = nsp.get();
                                                                                                     ip = (ip.get() + ilen) & 0xFFFFu;
                                                                                                 });
                                                                                         });
@@ -2577,8 +2577,8 @@ struct FastExec final : ComputeProgram
                                                             ifThen(f4 == 0u,
                                                                 [&]
                                                                 {
-                                                                    auto sp_p = (ss_base + r4.get()) & 0xFFFFFu;
-                                                                    ifThen((((r4.get() == 0xFFFFu) || ((sp_p & 3u) == 3u)) || ((sp_p >= 0x9FFFFu) && (sp_p < 0xC0000u))) || (sp_p >= 0xFFFFFu),
+                                                                    auto sp_p = var((ss_base + r4.get()) & 0xFFFFFu);
+                                                                    ifThen((((r4.get() == 0xFFFFu) || ((sp_p.get() & 3u) == 3u)) || ((sp_p.get() >= 0x9FFFFu) && (sp_p.get() < 0xC0000u))) || (sp_p.get() >= 0xFFFFFu),
                                                                         [&]
                                                                         {
                                                                             exit_reason = 2u;
@@ -2587,17 +2587,17 @@ struct FastExec final : ComputeProgram
                                                                     ifThen(!wgsl2edsl_brk4.get(),
                                                                         [&]
                                                                         {
-                                                                            auto pv = m_r16a(sp_p);
+                                                                            auto pv = var(m_r16a(sp_p.get()));
                                                                             r4 = (r4.get() + 2u) & 0xFFFFu;
-                                                                            r0 = select(f8 == 0u, pv, r0.get());
-                                                                            r1 = select(f8 == 1u, pv, r1.get());
-                                                                            r2 = select(f8 == 2u, pv, r2.get());
-                                                                            r3 = select(f8 == 3u, pv, r3.get());
-                                                                            r5 = select(f8 == 5u, pv, r5.get());
-                                                                            r6 = select(f8 == 6u, pv, r6.get());
-                                                                            r7 = select(f8 == 7u, pv, r7.get());
-                                                                            s0 = select(f8 == 10u, pv, s0.get());
-                                                                            s3 = select(f8 == 13u, pv, s3.get());
+                                                                            r0 = select(f8 == 0u, pv.get(), r0.get());
+                                                                            r1 = select(f8 == 1u, pv.get(), r1.get());
+                                                                            r2 = select(f8 == 2u, pv.get(), r2.get());
+                                                                            r3 = select(f8 == 3u, pv.get(), r3.get());
+                                                                            r5 = select(f8 == 5u, pv.get(), r5.get());
+                                                                            r6 = select(f8 == 6u, pv.get(), r6.get());
+                                                                            r7 = select(f8 == 7u, pv.get(), r7.get());
+                                                                            s0 = select(f8 == 10u, pv.get(), s0.get());
+                                                                            s3 = select(f8 == 13u, pv.get(), s3.get());
                                                                             ip = (ip.get() + ilen) & 0xFFFFu;
                                                                         });
                                                                 },
@@ -2606,9 +2606,9 @@ struct FastExec final : ComputeProgram
                                                                     ifThen(f4 == 3u,
                                                                         [&]
                                                                         {
-                                                                            auto sp0 = r5.get();
-                                                                            auto sp_p = (ss_base + sp0) & 0xFFFFFu;
-                                                                            ifThen((((sp0 == 0xFFFFu) || ((sp_p & 3u) == 3u)) || ((sp_p >= 0x9FFFFu) && (sp_p < 0xC0000u))) || (sp_p >= 0xFFFFFu),
+                                                                            auto sp0 = var(r5.get());
+                                                                            auto sp_p = (ss_base + sp0.get()) & 0xFFFFFu;
+                                                                            ifThen((((sp0.get() == 0xFFFFu) || ((sp_p & 3u) == 3u)) || ((sp_p >= 0x9FFFFu) && (sp_p < 0xC0000u))) || (sp_p >= 0xFFFFFu),
                                                                                 [&]
                                                                                 {
                                                                                     exit_reason = 2u;
@@ -2618,17 +2618,17 @@ struct FastExec final : ComputeProgram
                                                                                 [&]
                                                                                 {
                                                                                     r5 = m_r16a(sp_p);
-                                                                                    r4 = (sp0 + 2u) & 0xFFFFu;
+                                                                                    r4 = (sp0.get() + 2u) & 0xFFFFu;
                                                                                     ip = (ip.get() + ilen) & 0xFFFFu;
                                                                                 });
                                                                         },
                                                                         [&]
                                                                         {
-                                                                            auto sp_p = (ss_base + r4.get()) & 0xFFFFFu;
+                                                                            auto sp_p = var((ss_base + r4.get()) & 0xFFFFFu);
                                                                             ifThen(f4 == 2u,
                                                                                 [&]
                                                                                 {
-                                                                                    ifThen((((r4.get() > 0xFFFCu) || ((sp_p & 1u) != 0u)) || stk_bad(sp_p, safe_stk_pg, safe_stk_min)) || ((sp_p & 0xFFFu) > 0xFFCu),
+                                                                                    ifThen((((r4.get() > 0xFFFCu) || ((sp_p.get() & 1u) != 0u)) || stk_bad(sp_p.get(), safe_stk_pg, safe_stk_min.get())) || ((sp_p.get() & 0xFFFu) > 0xFFCu),
                                                                                         [&]
                                                                                         {
                                                                                             exit_reason = 2u;
@@ -2637,7 +2637,7 @@ struct FastExec final : ComputeProgram
                                                                                 },
                                                                                 [&]
                                                                                 {
-                                                                                    ifThen((((r4.get() > 0xFFFCu) || ((sp_p & 1u) != 0u)) || ((sp_p > 0x9FFFCu) && (sp_p < 0xC0000u))) || (sp_p > 0xFFFFCu),
+                                                                                    ifThen((((r4.get() > 0xFFFCu) || ((sp_p.get() & 1u) != 0u)) || ((sp_p.get() > 0x9FFFCu) && (sp_p.get() < 0xC0000u))) || (sp_p.get() > 0xFFFFCu),
                                                                                         [&]
                                                                                         {
                                                                                             exit_reason = 2u;
@@ -2649,30 +2649,30 @@ struct FastExec final : ComputeProgram
                                                                                 {
                                                                                     auto vA = var(0u);
                                                                                     auto vB = var(0u);
-                                                                                    ifThen((sp_p & 3u) == 0u,
+                                                                                    ifThen((sp_p.get() & 3u) == 0u,
                                                                                         [&]
                                                                                         {
-                                                                                            auto w = mem[(sp_p >> 2u)];
-                                                                                            vA = w & 0xFFFFu;
-                                                                                            vB = w >> 16u;
+                                                                                            auto w = var(mem[(sp_p.get() >> 2u)]);
+                                                                                            vA = w.get() & 0xFFFFu;
+                                                                                            vB = w.get() >> 16u;
                                                                                         },
                                                                                         [&]
                                                                                         {
-                                                                                            vA = m_r16a(sp_p);
-                                                                                            vB = m_r16a(sp_p + 2u);
+                                                                                            vA = m_r16a(sp_p.get());
+                                                                                            vB = m_r16a(sp_p.get() + 2u);
                                                                                         });
-                                                                                    auto ret_ip = (ip.get() + ilen) & 0xFFFFu;
+                                                                                    auto ret_ip = var((ip.get() + ilen) & 0xFFFFu);
                                                                                     ifThen(f4 == 2u,
                                                                                         [&]
                                                                                         {
-                                                                                            m_w16a(sp_p + 2u, ret_ip);
+                                                                                            m_w16a(sp_p.get() + 2u, ret_ip.get());
                                                                                             r4 = (r4.get() + 2u) & 0xFFFFu;
-                                                                                            ip = (ret_ip + (uy & 0xFFFFu)) & 0xFFFFu;
+                                                                                            ip = (ret_ip.get() + (uy.get() & 0xFFFFu)) & 0xFFFFu;
                                                                                         },
                                                                                         [&]
                                                                                         {
                                                                                             r4 = (r4.get() + 4u) & 0xFFFFu;
-                                                                                            ip = ret_ip;
+                                                                                            ip = ret_ip.get();
                                                                                         });
                                                                                     r0 = select(f8 == 0u, vA.get(), r0.get());
                                                                                     r1 = select(f8 == 1u, vA.get(), r1.get());
@@ -2703,9 +2703,9 @@ struct FastExec final : ComputeProgram
                                                             ifThen(f4 == 0u,
                                                                 [&]
                                                                 {
-                                                                    auto nsp = (r4.get() - 2u) & 0xFFFFu;
-                                                                    auto sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                                                    ifThen((((nsp == 0xFFFFu) || stk_bad(sp_p, safe_stk_pg, safe_stk_min)) || ((sp_p & 0xFFFu) >= 0xFFFu)) || ((sp_p & 3u) == 3u),
+                                                                    auto nsp = var((r4.get() - 2u) & 0xFFFFu);
+                                                                    auto sp_p = (ss_base + nsp.get()) & 0xFFFFFu;
+                                                                    ifThen((((nsp.get() == 0xFFFFu) || stk_bad(sp_p, safe_stk_pg, safe_stk_min.get())) || ((sp_p & 0xFFFu) >= 0xFFFu)) || ((sp_p & 3u) == 3u),
                                                                         [&]
                                                                         {
                                                                             exit_reason = 2u;
@@ -2714,10 +2714,10 @@ struct FastExec final : ComputeProgram
                                                                     ifThen(!wgsl2edsl_brk5.get(),
                                                                         [&]
                                                                         {
-                                                                            auto ret_ip = (ip.get() + ilen) & 0xFFFFu;
-                                                                            m_w16a(sp_p, ret_ip);
-                                                                            r4 = nsp;
-                                                                            ip = (ret_ip + (uy & 0xFFFFu)) & 0xFFFFu;
+                                                                            auto ret_ip = var((ip.get() + ilen) & 0xFFFFu);
+                                                                            m_w16a(sp_p, ret_ip.get());
+                                                                            r4 = nsp.get();
+                                                                            ip = (ret_ip.get() + (uy.get() & 0xFFFFu)) & 0xFFFFu;
                                                                         });
                                                                 },
                                                                 [&]
@@ -2725,9 +2725,9 @@ struct FastExec final : ComputeProgram
                                                                     ifThen(f4 == 1u,
                                                                         [&]
                                                                         {
-                                                                            auto nsp = (r4.get() - 4u) & 0xFFFFu;
-                                                                            auto sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                                                            ifThen((((r4.get() < 4u) || stk_bad(sp_p, safe_stk_pg, safe_stk_min)) || ((sp_p & 0xFFFu) > 0xFFCu)) || ((sp_p & 1u) != 0u),
+                                                                            auto nsp = var((r4.get() - 4u) & 0xFFFFu);
+                                                                            auto sp_p = (ss_base + nsp.get()) & 0xFFFFFu;
+                                                                            ifThen((((r4.get() < 4u) || stk_bad(sp_p, safe_stk_pg, safe_stk_min.get())) || ((sp_p & 0xFFFu) > 0xFFCu)) || ((sp_p & 1u) != 0u),
                                                                                 [&]
                                                                                 {
                                                                                     exit_reason = 2u;
@@ -2736,25 +2736,25 @@ struct FastExec final : ComputeProgram
                                                                             ifThen(!wgsl2edsl_brk5.get(),
                                                                                 [&]
                                                                                 {
-                                                                                    auto ret_ip = (ip.get() + ilen) & 0xFFFFu;
+                                                                                    auto ret_ip = var((ip.get() + ilen) & 0xFFFFu);
                                                                                     ifThen((sp_p & 3u) == 0u,
                                                                                         [&]
                                                                                         {
-                                                                                            write(mem, (sp_p >> 2u), ret_ip | (s1.get() << 16u));
+                                                                                            write(mem, (sp_p >> 2u), ret_ip.get() | (s1.get() << 16u));
                                                                                         },
                                                                                         [&]
                                                                                         {
                                                                                             m_w16a(sp_p + 2u, s1.get());
-                                                                                            m_w16a(sp_p, ret_ip);
+                                                                                            m_w16a(sp_p, ret_ip.get());
                                                                                         });
-                                                                                    r4 = nsp;
+                                                                                    r4 = nsp.get();
                                                                                 });
                                                                         });
                                                                     ifThen(!wgsl2edsl_brk5.get(),
                                                                         [&]
                                                                         {
-                                                                            auto ncs = uy >> 16u;
-                                                                            ip = uy & 0xFFFFu;
+                                                                            auto ncs = uy.get() >> 16u;
+                                                                            ip = uy.get() & 0xFFFFu;
                                                                             s1 = ncs;
                                                                             cs_base = ncs << 4u;
                                                                         });
@@ -2767,11 +2767,11 @@ struct FastExec final : ComputeProgram
                                                             auto is_far = (f4 & 1u) != 0u;
                                                             auto pop_bp = (f4 & 2u) != 0u;
                                                             auto mov_sp = (f4 & 4u) != 0u;
-                                                            auto sp0 = select(mov_sp, r5.get(), r4.get());
+                                                            auto sp0 = var(select(mov_sp, r5.get(), r4.get()));
                                                             auto need = (2u + select(is_far, unsignedInteger(2u), unsignedInteger(0u))) + select(pop_bp, unsignedInteger(2u), unsignedInteger(0u));
-                                                            auto sp_p = (ss_base + sp0) & 0xFFFFFu;
+                                                            auto sp_p = (ss_base + sp0.get()) & 0xFFFFFu;
                                                             auto al_bad = select(need > 2u, ((sp_p & 1u) != 0u), ((sp_p & 3u) == 3u));
-                                                            ifThen((((sp0 > (0x10000u - need)) || al_bad) || ((sp_p > (0xA0000u - need)) && (sp_p < 0xC0000u))) || (sp_p > (0x100000u - need)),
+                                                            ifThen((((sp0.get() > (0x10000u - need)) || al_bad) || ((sp_p > (0xA0000u - need)) && (sp_p < 0xC0000u))) || (sp_p > (0x100000u - need)),
                                                                 [&]
                                                                 {
                                                                     exit_reason = 2u;
@@ -2791,11 +2791,11 @@ struct FastExec final : ComputeProgram
                                                                     ifThen(is_far,
                                                                         [&]
                                                                         {
-                                                                            auto ncs = m_r16a(cur_p.get() + 2u);
-                                                                            s1 = ncs;
-                                                                            cs_base = ncs << 4u;
+                                                                            auto ncs = var(m_r16a(cur_p.get() + 2u));
+                                                                            s1 = ncs.get();
+                                                                            cs_base = ncs.get() << 4u;
                                                                         });
-                                                                    r4 = ((sp0 + need) + (uy & 0xFFFFu)) & 0xFFFFu;
+                                                                    r4 = ((sp0.get() + need) + (uy.get() & 0xFFFFu)) & 0xFFFFu;
                                                                 });
                                                         }));
                                                         cases2.add(caseOf(8, [&]
@@ -2804,16 +2804,16 @@ struct FastExec final : ComputeProgram
                                                                 auto cases1 = SwitchCases {};
                                                                 cases1.add(caseOf(0, [&]
                                                                 {
-                                                                    auto tmp = r0.get();
-                                                                    auto vr = g9(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get());
-                                                                    r0 = vr;
-                                                                    r1 = select(f8 == 1u, tmp, r1.get());
-                                                                    r2 = select(f8 == 2u, tmp, r2.get());
-                                                                    r3 = select(f8 == 3u, tmp, r3.get());
-                                                                    r4 = select(f8 == 4u, tmp, r4.get());
-                                                                    r5 = select(f8 == 5u, tmp, r5.get());
-                                                                    r6 = select(f8 == 6u, tmp, r6.get());
-                                                                    r7 = select(f8 == 7u, tmp, r7.get());
+                                                                    auto tmp = var(r0.get());
+                                                                    auto vr = var(g9(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
+                                                                    r0 = vr.get();
+                                                                    r1 = select(f8 == 1u, tmp.get(), r1.get());
+                                                                    r2 = select(f8 == 2u, tmp.get(), r2.get());
+                                                                    r3 = select(f8 == 3u, tmp.get(), r3.get());
+                                                                    r4 = select(f8 == 4u, tmp.get(), r4.get());
+                                                                    r5 = select(f8 == 5u, tmp.get(), r5.get());
+                                                                    r6 = select(f8 == 6u, tmp.get(), r6.get());
+                                                                    r7 = select(f8 == 7u, tmp.get(), r7.get());
                                                                 }));
                                                                 cases1.add(caseOf(1, [&]
                                                                 {
@@ -2825,21 +2825,21 @@ struct FastExec final : ComputeProgram
                                                                 }));
                                                                 cases1.add(caseOf(3, [&]
                                                                 {
-                                                                    auto v = select((f12 & 2u) != 0u, select((f12 & 1u) != 0u, s3.get(), s2), select((f12 & 1u) != 0u, s1.get(), s0.get()));
-                                                                    r0 = select(f8 == 0u, v, r0.get());
-                                                                    r1 = select(f8 == 1u, v, r1.get());
-                                                                    r2 = select(f8 == 2u, v, r2.get());
-                                                                    r3 = select(f8 == 3u, v, r3.get());
-                                                                    r4 = select(f8 == 4u, v, r4.get());
-                                                                    r5 = select(f8 == 5u, v, r5.get());
-                                                                    r6 = select(f8 == 6u, v, r6.get());
-                                                                    r7 = select(f8 == 7u, v, r7.get());
+                                                                    auto v = var(select((f12 & 2u) != 0u, select((f12 & 1u) != 0u, s3.get(), s2.get()), select((f12 & 1u) != 0u, s1.get(), s0.get())));
+                                                                    r0 = select(f8 == 0u, v.get(), r0.get());
+                                                                    r1 = select(f8 == 1u, v.get(), r1.get());
+                                                                    r2 = select(f8 == 2u, v.get(), r2.get());
+                                                                    r3 = select(f8 == 3u, v.get(), r3.get());
+                                                                    r4 = select(f8 == 4u, v.get(), r4.get());
+                                                                    r5 = select(f8 == 5u, v.get(), r5.get());
+                                                                    r6 = select(f8 == 6u, v.get(), r6.get());
+                                                                    r7 = select(f8 == 7u, v.get(), r7.get());
                                                                 }));
                                                                 cases1.add(caseOf(4, [&]
                                                                 {
-                                                                    auto v = g9(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get());
-                                                                    s0 = select(f12 == 0u, v, s0.get());
-                                                                    s3 = select(f12 != 0u, v, s3.get());
+                                                                    auto v = var(g9(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
+                                                                    s0 = select(f12 == 0u, v.get(), s0.get());
+                                                                    s3 = select(f12 != 0u, v.get(), s3.get());
                                                                     spin_ip = 0xFFFFFFFFu;
                                                                 }));
                                                                 cases1.add(caseOf(5, [&]
@@ -2907,33 +2907,33 @@ struct FastExec final : ComputeProgram
                                                                 }));
                                                                 cases1.add(caseOf(6, [&]
                                                                 {
-                                                                    auto vB = g9(f12, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get());
-                                                                    r0 = select(f8 == 0u, vB, r0.get());
-                                                                    r1 = select(f8 == 1u, vB, r1.get());
-                                                                    r2 = select(f8 == 2u, vB, r2.get());
-                                                                    r3 = select(f8 == 3u, vB, r3.get());
-                                                                    r4 = select(f8 == 4u, vB, r4.get());
-                                                                    r5 = select(f8 == 5u, vB, r5.get());
-                                                                    r6 = select(f8 == 6u, vB, r6.get());
-                                                                    r7 = select(f8 == 7u, vB, r7.get());
-                                                                    auto vC = g9(uy & 7u, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get());
-                                                                    auto is_ds = (ux & 0x10000u) != 0u;
-                                                                    s0 = select(is_ds, s0.get(), vC);
-                                                                    s3 = select(is_ds, vC, s3.get());
+                                                                    auto vB = var(g9(f12, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
+                                                                    r0 = select(f8 == 0u, vB.get(), r0.get());
+                                                                    r1 = select(f8 == 1u, vB.get(), r1.get());
+                                                                    r2 = select(f8 == 2u, vB.get(), r2.get());
+                                                                    r3 = select(f8 == 3u, vB.get(), r3.get());
+                                                                    r4 = select(f8 == 4u, vB.get(), r4.get());
+                                                                    r5 = select(f8 == 5u, vB.get(), r5.get());
+                                                                    r6 = select(f8 == 6u, vB.get(), r6.get());
+                                                                    r7 = select(f8 == 7u, vB.get(), r7.get());
+                                                                    auto vC = var(g9(uy.get() & 7u, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
+                                                                    auto is_ds = (ux.get() & 0x10000u) != 0u;
+                                                                    s0 = select(is_ds, s0.get(), vC.get());
+                                                                    s3 = select(is_ds, vC.get(), s3.get());
                                                                     spin_ip = 0xFFFFFFFFu;
                                                                 }));
                                                                 cases1.add(caseOf(7, [&]
                                                                 {
-                                                                    auto vB = g10b(f12, wgslBool(true), r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get());
+                                                                    auto vB = var(g10b(f12, wgslBool(true), r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get()));
                                                                     auto mA = select((f8 & 4u) != 0u, unsignedInteger(255u), unsignedInteger(0xFF00u));
-                                                                    auto wA = select((f8 & 4u) != 0u, (vB << 8u), vB);
+                                                                    auto wA = select((f8 & 4u) != 0u, (vB.get() << 8u), vB.get());
                                                                     auto bA = f8 & 3u;
                                                                     r0 = select(bA == 0u, ((r0.get() & mA) | wA), r0.get());
                                                                     r1 = select(bA == 1u, ((r1.get() & mA) | wA), r1.get());
                                                                     r2 = select(bA == 2u, ((r2.get() & mA) | wA), r2.get());
                                                                     r3 = select(bA == 3u, ((r3.get() & mA) | wA), r3.get());
-                                                                    auto rC = (uy >> 8u) & 7u;
-                                                                    auto vC = uy & 255u;
+                                                                    auto rC = (uy.get() >> 8u) & 7u;
+                                                                    auto vC = uy.get() & 255u;
                                                                     auto mC = select((rC & 4u) != 0u, unsignedInteger(255u), unsignedInteger(0xFF00u));
                                                                     auto wC = select((rC & 4u) != 0u, (vC << 8u), vC);
                                                                     auto bC = rC & 3u;
@@ -2954,8 +2954,8 @@ struct FastExec final : ComputeProgram
                                                                     ifThen(!wgsl2edsl_brk8.get(),
                                                                         [&]
                                                                         {
-                                                                            auto v = select((f8 & 2u) != 0u, select((f8 & 1u) != 0u, s3.get(), s2), select((f8 & 1u) != 0u, s1.get(), s0.get()));
-                                                                            m_w16(p, v);
+                                                                            auto v = var(select((f8 & 2u) != 0u, select((f8 & 1u) != 0u, s3.get(), s2.get()), select((f8 & 1u) != 0u, s1.get(), s0.get())));
+                                                                            m_w16(p, v.get());
                                                                             spin_ip = 0xFFFFFFFFu;
                                                                         });
                                                                 }));
@@ -2984,7 +2984,7 @@ struct FastExec final : ComputeProgram
                                                                 {
                                                                     tk = r1.get() == 0u;
                                                                 });
-                                                            ip = (ip.get() + select(tk.get(), (uy >> 16u), ilen)) & 0xFFFFu;
+                                                            ip = (ip.get() + select(tk.get(), (uy.get() >> 16u), ilen)) & 0xFFFFu;
                                                         }));
                                                         cases2.add(caseOf(10, [&]
                                                         {
@@ -2993,10 +2993,10 @@ struct FastExec final : ComputeProgram
                                                             ifThen(f4 == 2u,
                                                                 [&]
                                                                 {
-                                                                    auto nbx = g9(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get());
-                                                                    auto nes = select(f12 == 3u, nbx, g9(f12, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
-                                                                    auto ep = ((nes << 4u) + nbx) & 0xFFFFFu;
-                                                                    auto bad_e = select(is8, ((ep >= 0xA0000u) && (ep < 0xC0000u)), ((((nbx == 0xFFFFu) || ((ep & 3u) == 3u)) || ((ep >= 0x9FFFFu) && (ep < 0xC0000u))) || (ep >= 0xFFFFFu)));
+                                                                    auto nbx = var(g9(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
+                                                                    auto nes = var(select(f12 == 3u, nbx.get(), g9(f12, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get())));
+                                                                    auto ep = ((nes.get() << 4u) + nbx.get()) & 0xFFFFFu;
+                                                                    auto bad_e = select(is8, ((ep >= 0xA0000u) && (ep < 0xC0000u)), ((((nbx.get() == 0xFFFFu) || ((ep & 3u) == 3u)) || ((ep >= 0x9FFFFu) && (ep < 0xC0000u))) || (ep >= 0xFFFFFu)));
                                                                     ifThen(bad_e,
                                                                         [&]
                                                                         {
@@ -3006,21 +3006,21 @@ struct FastExec final : ComputeProgram
                                                                     ifThen(!wgsl2edsl_brk9.get(),
                                                                         [&]
                                                                         {
-                                                                            auto lv = wgslShr(mem[(ep >> 2u)], (ep & 3u) * 8u) & select(is8, unsignedInteger(255u), unsignedInteger(0xFFFFu));
-                                                                            r3 = nbx;
-                                                                            s0 = nes;
-                                                                            auto rD = uy & 7u;
+                                                                            auto lv = var(wgslShr(mem[(ep >> 2u)], (ep & 3u) * 8u) & select(is8, unsignedInteger(255u), unsignedInteger(0xFFFFu)));
+                                                                            r3 = nbx.get();
+                                                                            s0 = nes.get();
+                                                                            auto rD = uy.get() & 7u;
                                                                             auto lm8 = select((rD & 4u) != 0u, unsignedInteger(255u), unsignedInteger(0xFF00u));
-                                                                            auto lv8 = select((rD & 4u) != 0u, (lv << 8u), lv);
+                                                                            auto lv8 = select((rD & 4u) != 0u, (lv.get() << 8u), lv.get());
                                                                             auto lbi = rD & 3u;
-                                                                            r0 = select(select(is8, (lbi == 0u), (rD == 0u)), select(is8, ((r0.get() & lm8) | lv8), lv), r0.get());
-                                                                            r1 = select(select(is8, (lbi == 1u), (rD == 1u)), select(is8, ((r1.get() & lm8) | lv8), lv), r1.get());
-                                                                            r2 = select(select(is8, (lbi == 2u), (rD == 2u)), select(is8, ((r2.get() & lm8) | lv8), lv), r2.get());
-                                                                            r3 = select(select(is8, (lbi == 3u), (rD == 3u)), select(is8, ((r3.get() & lm8) | lv8), lv), r3.get());
-                                                                            r4 = select(!is8 && (rD == 4u), lv, r4.get());
-                                                                            r5 = select(!is8 && (rD == 5u), lv, r5.get());
-                                                                            r6 = select(!is8 && (rD == 6u), lv, r6.get());
-                                                                            r7 = select(!is8 && (rD == 7u), lv, r7.get());
+                                                                            r0 = select(select(is8, (lbi == 0u), (rD == 0u)), select(is8, ((r0.get() & lm8) | lv8), lv.get()), r0.get());
+                                                                            r1 = select(select(is8, (lbi == 1u), (rD == 1u)), select(is8, ((r1.get() & lm8) | lv8), lv.get()), r1.get());
+                                                                            r2 = select(select(is8, (lbi == 2u), (rD == 2u)), select(is8, ((r2.get() & lm8) | lv8), lv.get()), r2.get());
+                                                                            r3 = select(select(is8, (lbi == 3u), (rD == 3u)), select(is8, ((r3.get() & lm8) | lv8), lv.get()), r3.get());
+                                                                            r4 = select(!is8 && (rD == 4u), lv.get(), r4.get());
+                                                                            r5 = select(!is8 && (rD == 5u), lv.get(), r5.get());
+                                                                            r6 = select(!is8 && (rD == 6u), lv.get(), r6.get());
+                                                                            r7 = select(!is8 && (rD == 7u), lv.get(), r7.get());
                                                                         });
                                                                 },
                                                                 [&]
@@ -3037,9 +3037,9 @@ struct FastExec final : ComputeProgram
                                                                             ifThen(!wgsl2edsl_brk9.get(),
                                                                                 [&]
                                                                                 {
-                                                                                    auto lv = m_r16(p);
-                                                                                    s0 = select(f8 == 0u, lv, s0.get());
-                                                                                    s3 = select(f8 == 3u, lv, s3.get());
+                                                                                    auto lv = var(m_r16(p));
+                                                                                    s0 = select(f8 == 0u, lv.get(), s0.get());
+                                                                                    s3 = select(f8 == 3u, lv.get(), s3.get());
                                                                                 });
                                                                         },
                                                                         [&]
@@ -3053,18 +3053,18 @@ struct FastExec final : ComputeProgram
                                                                             ifThen(!wgsl2edsl_brk9.get(),
                                                                                 [&]
                                                                                 {
-                                                                                    auto lo = m_r16(p);
-                                                                                    auto hi = m_r16((p + 2u) & 0xFFFFFu);
-                                                                                    r0 = select(f8 == 0u, lo, r0.get());
-                                                                                    r1 = select(f8 == 1u, lo, r1.get());
-                                                                                    r2 = select(f8 == 2u, lo, r2.get());
-                                                                                    r3 = select(f8 == 3u, lo, r3.get());
-                                                                                    r4 = select(f8 == 4u, lo, r4.get());
-                                                                                    r5 = select(f8 == 5u, lo, r5.get());
-                                                                                    r6 = select(f8 == 6u, lo, r6.get());
-                                                                                    r7 = select(f8 == 7u, lo, r7.get());
-                                                                                    s0 = select(f4 != 0u, s0.get(), hi);
-                                                                                    s3 = select(f4 != 0u, hi, s3.get());
+                                                                                    auto lo = var(m_r16(p));
+                                                                                    auto hi = var(m_r16((p + 2u) & 0xFFFFFu));
+                                                                                    r0 = select(f8 == 0u, lo.get(), r0.get());
+                                                                                    r1 = select(f8 == 1u, lo.get(), r1.get());
+                                                                                    r2 = select(f8 == 2u, lo.get(), r2.get());
+                                                                                    r3 = select(f8 == 3u, lo.get(), r3.get());
+                                                                                    r4 = select(f8 == 4u, lo.get(), r4.get());
+                                                                                    r5 = select(f8 == 5u, lo.get(), r5.get());
+                                                                                    r6 = select(f8 == 6u, lo.get(), r6.get());
+                                                                                    r7 = select(f8 == 7u, lo.get(), r7.get());
+                                                                                    s0 = select(f4 != 0u, s0.get(), hi.get());
+                                                                                    s3 = select(f4 != 0u, hi.get(), s3.get());
                                                                                 });
                                                                         });
                                                                 });
@@ -3077,15 +3077,15 @@ struct FastExec final : ComputeProgram
                                                         cases2.add(caseOf(11, [&]
                                                         {
                                                             auto wgsl2edsl_brk10 = var(false);
-                                                            auto va = g9(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get());
+                                                            auto va = var(g9(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
                                                             ifThen(f4 == 0u,
                                                                 [&]
                                                                 {
-                                                                    auto vb = g9(f12, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get());
-                                                                    auto cf1 = (va >> 15u) & 1u;
-                                                                    auto lo = (va << 1u) & 0xFFFFu;
-                                                                    auto cf2 = (vb >> 15u) & 1u;
-                                                                    auto hi = ((vb << 1u) | cf1) & 0xFFFFu;
+                                                                    auto vb = var(g9(f12, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
+                                                                    auto cf1 = (va.get() >> 15u) & 1u;
+                                                                    auto lo = (va.get() << 1u) & 0xFFFFu;
+                                                                    auto cf2 = (vb.get() >> 15u) & 1u;
+                                                                    auto hi = ((vb.get() << 1u) | cf1) & 0xFFFFu;
                                                                     r0 = select(f8 == 0u, lo, r0.get());
                                                                     r1 = select(f8 == 1u, lo, r1.get());
                                                                     r2 = select(f8 == 2u, lo, r2.get());
@@ -3110,12 +3110,12 @@ struct FastExec final : ComputeProgram
                                                                     ifThen(f4 == 3u,
                                                                         [&]
                                                                         {
-                                                                            auto cf0 = flags.get() & 1u;
-                                                                            auto cf1 = (va >> 15u) & 1u;
-                                                                            auto lo = ((va << 1u) | cf0) & 0xFFFFu;
-                                                                            auto vb = select(f12 == f8, lo, g9(f12, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
-                                                                            auto cf2 = (vb >> 15u) & 1u;
-                                                                            auto hi = ((vb << 1u) | cf1) & 0xFFFFu;
+                                                                            auto cf0 = var(flags.get() & 1u);
+                                                                            auto cf1 = (va.get() >> 15u) & 1u;
+                                                                            auto lo = ((va.get() << 1u) | cf0.get()) & 0xFFFFu;
+                                                                            auto vb = var(select(f12 == f8, lo, g9(f12, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get())));
+                                                                            auto cf2 = (vb.get() >> 15u) & 1u;
+                                                                            auto hi = ((vb.get() << 1u) | cf1) & 0xFFFFu;
                                                                             r0 = select(f8 == 0u, lo, r0.get());
                                                                             r1 = select(f8 == 1u, lo, r1.get());
                                                                             r2 = select(f8 == 2u, lo, r2.get());
@@ -3144,8 +3144,8 @@ struct FastExec final : ComputeProgram
                                                                                     auto wid = select(is8, unsignedInteger(8u), unsignedInteger(16u));
                                                                                     auto ms = select(is8, unsignedInteger(255u), unsignedInteger(0xFFFFu));
                                                                                     auto ss = select(is8, unsignedInteger(128u), unsignedInteger(0x8000u));
-                                                                                    auto cnt = select((ux & 0x10000u) != 0u, ((uy >> 16u) & 31u), (r1.get() & 31u));
-                                                                                    ifThen((((cnt >= wid) || (!is8 && (ea == 0xFFFFu))) || !(((p + sz) <= 0xA0000u) || ((p >= 0xD0000u) && ((p + sz) <= 0xE0000u)))) || is_code_range(p, sz),
+                                                                                    auto cnt = var(select((ux.get() & 0x10000u) != 0u, ((uy.get() >> 16u) & 31u), (r1.get() & 31u)));
+                                                                                    ifThen((((cnt.get() >= wid) || (!is8 && (ea == 0xFFFFu))) || !(((p + sz) <= 0xA0000u) || ((p >= 0xD0000u) && ((p + sz) <= 0xE0000u)))) || is_code_range(p, sz),
                                                                                         [&]
                                                                                         {
                                                                                             exit_reason = 2u;
@@ -3154,12 +3154,12 @@ struct FastExec final : ComputeProgram
                                                                                     ifThen(!wgsl2edsl_brk10.get(),
                                                                                         [&]
                                                                                         {
-                                                                                            ifThen(cnt != 0u,
+                                                                                            ifThen(cnt.get() != 0u,
                                                                                                 [&]
                                                                                                 {
-                                                                                                    auto v = select(is8, m_r8(p), m_r16(p));
-                                                                                                    auto sfill = select((f4 == 6u) && ((v & ss) != 0u), wgslShl(ms, wid - cnt), 0u);
-                                                                                                    auto res = select(f4 == 4u, (wgslShl(v, cnt) & ms), ((wgslShr(v, cnt) | sfill) & ms));
+                                                                                                    auto v = var(select(is8, m_r8(p), m_r16(p)));
+                                                                                                    auto sfill = select((f4 == 6u) && ((v.get() & ss) != 0u), wgslShl(ms, wid - cnt.get()), 0u);
+                                                                                                    auto res = select(f4 == 4u, (wgslShl(v.get(), cnt.get()) & ms), ((wgslShr(v.get(), cnt.get()) | sfill) & ms));
                                                                                                     ifThen(is8,
                                                                                                         [&]
                                                                                                         {
@@ -3169,8 +3169,8 @@ struct FastExec final : ComputeProgram
                                                                                                         {
                                                                                                             m_w16(p, res);
                                                                                                         });
-                                                                                                    auto cf_b = select(f4 == 4u, (wgslShr(v, wid - cnt) & 1u), (wgslShr(v, cnt - 1u) & 1u));
-                                                                                                    auto of_b = select(f4 == 4u, (((wgslShr(res, wid - 1u) ^ cf_b) & 1u) != 0u), (((f4 == 5u) && (cnt == 1u)) && ((v & ss) != 0u)));
+                                                                                                    auto cf_b = select(f4 == 4u, (wgslShr(v.get(), wid - cnt.get()) & 1u), (wgslShr(v.get(), cnt.get() - 1u) & 1u));
+                                                                                                    auto of_b = select(f4 == 4u, (((wgslShr(res, wid - 1u) ^ cf_b) & 1u) != 0u), (((f4 == 5u) && (cnt.get() == 1u)) && ((v.get() & ss) != 0u)));
                                                                                                     flags = (((((flags.get() & 0xFFFFF72Au) | select((res & ss) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(res == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(res & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | cf_b) | select(of_b, unsignedInteger(F_OF), unsignedInteger(0u));
                                                                                                 });
                                                                                             spin_ip = 0xFFFFFFFFu;
@@ -3178,10 +3178,10 @@ struct FastExec final : ComputeProgram
                                                                                 },
                                                                                 [&]
                                                                                 {
-                                                                                    auto cf0 = flags.get() & 1u;
+                                                                                    auto cf0 = var(flags.get() & 1u);
                                                                                     auto is_l = f4 == 1u;
-                                                                                    auto cf1 = select(is_l, ((va >> 15u) & 1u), (va & 1u));
-                                                                                    auto res = select(is_l, (((va << 1u) | cf0) & 0xFFFFu), ((va >> 1u) | (cf0 << 15u)));
+                                                                                    auto cf1 = select(is_l, ((va.get() >> 15u) & 1u), (va.get() & 1u));
+                                                                                    auto res = select(is_l, (((va.get() << 1u) | cf0.get()) & 0xFFFFu), ((va.get() >> 1u) | (cf0.get() << 15u)));
                                                                                     r0 = select(f8 == 0u, res, r0.get());
                                                                                     r1 = select(f8 == 1u, res, r1.get());
                                                                                     r2 = select(f8 == 2u, res, r2.get());
@@ -3216,12 +3216,12 @@ struct FastExec final : ComputeProgram
                                                                     ifThen(!wgsl2edsl_brk11.get(),
                                                                         [&]
                                                                         {
-                                                                            auto lo = g9(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get());
-                                                                            auto hi = g9(f12, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get());
+                                                                            auto lo = var(g9(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
+                                                                            auto hi = var(g9(f12, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
                                                                             ifThen(is_code_range(p, unsignedInteger(4u)),
                                                                                 [&]
                                                                                 {
-                                                                                    ifThen((m_r16(p) != lo) || (m_r16(p + 2u) != hi),
+                                                                                    ifThen((m_r16(p) != lo.get()) || (m_r16(p + 2u) != hi.get()),
                                                                                         [&]
                                                                                         {
                                                                                             exit_reason = 2u;
@@ -3230,7 +3230,7 @@ struct FastExec final : ComputeProgram
                                                                                 },
                                                                                 [&]
                                                                                 {
-                                                                                    m_w32(p, (lo & 0xFFFFu) | (hi << 16u));
+                                                                                    m_w32(p, (lo.get() & 0xFFFFu) | (hi.get() << 16u));
                                                                                 });
                                                                             ifThen(!wgsl2edsl_brk11.get(),
                                                                                 [&]
@@ -3254,9 +3254,9 @@ struct FastExec final : ComputeProgram
                                                                             ifThen(f4 >= 2u,
                                                                                 [&]
                                                                                 {
-                                                                                    auto nsp = (r4.get() - 2u) & 0xFFFFu;
-                                                                                    auto sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                                                                    ifThen((((nsp == 0xFFFFu) || stk_bad(sp_p, safe_stk_pg, safe_stk_min)) || ((sp_p & 0xFFFu) >= 0xFFFu)) || ((sp_p & 3u) == 3u),
+                                                                                    auto nsp = var((r4.get() - 2u) & 0xFFFFu);
+                                                                                    auto sp_p = (ss_base + nsp.get()) & 0xFFFFFu;
+                                                                                    ifThen((((nsp.get() == 0xFFFFu) || stk_bad(sp_p, safe_stk_pg, safe_stk_min.get())) || ((sp_p & 0xFFFu) >= 0xFFFu)) || ((sp_p & 3u) == 3u),
                                                                                         [&]
                                                                                         {
                                                                                             exit_reason = 2u;
@@ -3270,21 +3270,21 @@ struct FastExec final : ComputeProgram
                                                                                             ifThen((p & 3u) == 0u,
                                                                                                 [&]
                                                                                                 {
-                                                                                                    auto w = mem[(p >> 2u)];
-                                                                                                    lo = w & 0xFFFFu;
-                                                                                                    hi = w >> 16u;
+                                                                                                    auto w = var(mem[(p >> 2u)]);
+                                                                                                    lo = w.get() & 0xFFFFu;
+                                                                                                    hi = w.get() >> 16u;
                                                                                                 },
                                                                                                 [&]
                                                                                                 {
                                                                                                     lo = m_r16a(p);
                                                                                                     hi = m_r16a(p + 2u);
                                                                                                 });
-                                                                                            auto ret_ip = (ip.get() + ilen) & 0xFFFFu;
+                                                                                            auto ret_ip = var((ip.get() + ilen) & 0xFFFFu);
                                                                                             ifThen(f4 == 2u,
                                                                                                 [&]
                                                                                                 {
                                                                                                     m_w16a(sp_p, r3.get());
-                                                                                                    r4 = nsp;
+                                                                                                    r4 = nsp.get();
                                                                                                     spin_ip = 0xFFFFFFFFu;
                                                                                                     r3 = lo.get();
                                                                                                     r0 = select(f12 == 0u, hi.get(), r0.get());
@@ -3293,12 +3293,12 @@ struct FastExec final : ComputeProgram
                                                                                                     r5 = select(f12 == 5u, hi.get(), r5.get());
                                                                                                     r6 = select(f12 == 6u, hi.get(), r6.get());
                                                                                                     r7 = select(f12 == 7u, hi.get(), r7.get());
-                                                                                                    ip = ret_ip;
+                                                                                                    ip = ret_ip.get();
                                                                                                 },
                                                                                                 [&]
                                                                                                 {
-                                                                                                    m_w16a(sp_p, ret_ip);
-                                                                                                    r4 = nsp;
+                                                                                                    m_w16a(sp_p, ret_ip.get());
+                                                                                                    r4 = nsp.get();
                                                                                                     spin_ip = 0xFFFFFFFFu;
                                                                                                     r0 = select(f8 == 0u, lo.get(), r0.get());
                                                                                                     r1 = select(f8 == 1u, lo.get(), r1.get());
@@ -3314,7 +3314,7 @@ struct FastExec final : ComputeProgram
                                                                                                     r5 = select(f12 == 5u, hi.get(), r5.get());
                                                                                                     r6 = select(f12 == 6u, hi.get(), r6.get());
                                                                                                     r7 = select(f12 == 7u, hi.get(), r7.get());
-                                                                                                    ip = (ret_ip + (uy >> 16u)) & 0xFFFFu;
+                                                                                                    ip = (ret_ip.get() + (uy.get() >> 16u)) & 0xFFFFu;
                                                                                                 });
                                                                                         });
                                                                                 },
@@ -3325,9 +3325,9 @@ struct FastExec final : ComputeProgram
                                                                                     ifThen((p & 3u) == 0u,
                                                                                         [&]
                                                                                         {
-                                                                                            auto w = mem[(p >> 2u)];
-                                                                                            lo = w & 0xFFFFu;
-                                                                                            hi = w >> 16u;
+                                                                                            auto w = var(mem[(p >> 2u)]);
+                                                                                            lo = w.get() & 0xFFFFu;
+                                                                                            hi = w.get() >> 16u;
                                                                                         },
                                                                                         [&]
                                                                                         {
@@ -3373,9 +3373,9 @@ struct FastExec final : ComputeProgram
                                                                     ifThen(!wgsl2edsl_brk12.get(),
                                                                         [&]
                                                                         {
-                                                                            auto nsp = (r4.get() - 4u) & 0xFFFFu;
-                                                                            auto sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                                                            ifThen((((r4.get() < 4u) || stk_bad(sp_p, safe_stk_pg, safe_stk_min)) || ((sp_p & 0xFFFu) > 0xFFCu)) || ((sp_p & 1u) != 0u),
+                                                                            auto nsp = var((r4.get() - 4u) & 0xFFFFu);
+                                                                            auto sp_p = (ss_base + nsp.get()) & 0xFFFFFu;
+                                                                            ifThen((((r4.get() < 4u) || stk_bad(sp_p, safe_stk_pg, safe_stk_min.get())) || ((sp_p & 0xFFFu) > 0xFFCu)) || ((sp_p & 1u) != 0u),
                                                                                 [&]
                                                                                 {
                                                                                     exit_reason = 2u;
@@ -3384,23 +3384,23 @@ struct FastExec final : ComputeProgram
                                                                             ifThen(!wgsl2edsl_brk12.get(),
                                                                                 [&]
                                                                                 {
-                                                                                    auto new_ip = m_r16(p);
-                                                                                    auto new_cs = m_r16((p + 2u) & 0xFFFFFu);
-                                                                                    auto ret_ip = (ip.get() + ilen) & 0xFFFFu;
+                                                                                    auto new_ip = var(m_r16(p));
+                                                                                    auto new_cs = var(m_r16((p + 2u) & 0xFFFFFu));
+                                                                                    auto ret_ip = var((ip.get() + ilen) & 0xFFFFu);
                                                                                     ifThen((sp_p & 3u) == 0u,
                                                                                         [&]
                                                                                         {
-                                                                                            write(mem, (sp_p >> 2u), ret_ip | (s1.get() << 16u));
+                                                                                            write(mem, (sp_p >> 2u), ret_ip.get() | (s1.get() << 16u));
                                                                                         },
                                                                                         [&]
                                                                                         {
                                                                                             m_w16a(sp_p + 2u, s1.get());
-                                                                                            m_w16a(sp_p, ret_ip);
+                                                                                            m_w16a(sp_p, ret_ip.get());
                                                                                         });
-                                                                                    r4 = nsp;
-                                                                                    ip = new_ip;
-                                                                                    s1 = new_cs;
-                                                                                    cs_base = new_cs << 4u;
+                                                                                    r4 = nsp.get();
+                                                                                    ip = new_ip.get();
+                                                                                    s1 = new_cs.get();
+                                                                                    cs_base = new_cs.get() << 4u;
                                                                                 });
                                                                         });
                                                                 },
@@ -3428,9 +3428,9 @@ struct FastExec final : ComputeProgram
                                                                             ifThen(kind == 2u,
                                                                                 [&]
                                                                                 {
-                                                                                    auto nsp = (r4.get() - 2u) & 0xFFFFu;
-                                                                                    auto sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                                                                    ifThen((((nsp == 0xFFFFu) || stk_bad(sp_p, safe_stk_pg, safe_stk_min)) || ((sp_p & 0xFFFu) >= 0xFFFu)) || ((sp_p & 3u) == 3u),
+                                                                                    auto nsp = var((r4.get() - 2u) & 0xFFFFu);
+                                                                                    auto sp_p = (ss_base + nsp.get()) & 0xFFFFFu;
+                                                                                    ifThen((((nsp.get() == 0xFFFFu) || stk_bad(sp_p, safe_stk_pg, safe_stk_min.get())) || ((sp_p & 0xFFFu) >= 0xFFFu)) || ((sp_p & 3u) == 3u),
                                                                                         [&]
                                                                                         {
                                                                                             exit_reason = 2u;
@@ -3440,7 +3440,7 @@ struct FastExec final : ComputeProgram
                                                                                         [&]
                                                                                         {
                                                                                             m_w16a(sp_p, val.get());
-                                                                                            r4 = nsp;
+                                                                                            r4 = nsp.get();
                                                                                             ip = (ip.get() + ilen) & 0xFFFFu;
                                                                                         });
                                                                                 },
@@ -3449,9 +3449,9 @@ struct FastExec final : ComputeProgram
                                                                                     ifThen(kind == 0u,
                                                                                         [&]
                                                                                         {
-                                                                                            auto nsp = (r4.get() - 2u) & 0xFFFFu;
-                                                                                            auto sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                                                                            ifThen((((nsp == 0xFFFFu) || stk_bad(sp_p, safe_stk_pg, safe_stk_min)) || ((sp_p & 0xFFFu) >= 0xFFFu)) || ((sp_p & 3u) == 3u),
+                                                                                            auto nsp = var((r4.get() - 2u) & 0xFFFFu);
+                                                                                            auto sp_p = (ss_base + nsp.get()) & 0xFFFFFu;
+                                                                                            ifThen((((nsp.get() == 0xFFFFu) || stk_bad(sp_p, safe_stk_pg, safe_stk_min.get())) || ((sp_p & 0xFFFu) >= 0xFFFu)) || ((sp_p & 3u) == 3u),
                                                                                                 [&]
                                                                                                 {
                                                                                                     exit_reason = 2u;
@@ -3461,7 +3461,7 @@ struct FastExec final : ComputeProgram
                                                                                                 [&]
                                                                                                 {
                                                                                                     m_w16a(sp_p, (ip.get() + ilen) & 0xFFFFu);
-                                                                                                    r4 = nsp;
+                                                                                                    r4 = nsp.get();
                                                                                                 });
                                                                                         });
                                                                                     ifThen(!wgsl2edsl_brk12.get(),
@@ -3480,8 +3480,8 @@ struct FastExec final : ComputeProgram
                                                             ifThen(f4 == 4u,
                                                                 [&]
                                                                 {
-                                                                    auto sp_p = (ss_base + r4.get()) & 0xFFFFFu;
-                                                                    ifThen((((r4.get() > 0xFFFAu) || ((sp_p & 1u) != 0u)) || ((sp_p > 0x9FFFAu) && (sp_p < 0xC0000u))) || (sp_p > 0xFFFFAu),
+                                                                    auto sp_p = var((ss_base + r4.get()) & 0xFFFFFu);
+                                                                    ifThen((((r4.get() > 0xFFFAu) || ((sp_p.get() & 1u) != 0u)) || ((sp_p.get() > 0x9FFFAu) && (sp_p.get() < 0xC0000u))) || (sp_p.get() > 0xFFFFAu),
                                                                         [&]
                                                                         {
                                                                             exit_reason = 2u;
@@ -3490,10 +3490,10 @@ struct FastExec final : ComputeProgram
                                                                     ifThen(!wgsl2edsl_brk13.get(),
                                                                         [&]
                                                                         {
-                                                                            auto nbx = m_r16a(sp_p);
-                                                                            auto ep = ((s0.get() << 4u) + nbx) & 0xFFFFFu;
-                                                                            auto epg = ep >> 12u;
-                                                                            ifThen(((((nbx >= 0xFFFDu) || ((ep & 1u) != 0u)) || ((ep & 0xFFFu) > 0xFFCu)) || (epg >= 160u)) || ((wgslShr(st[(epg >> 5u) + Layout::PcState::page_valid], epg & 31u) & 1u) != 0u),
+                                                                            auto nbx = var(m_r16a(sp_p.get()));
+                                                                            auto ep = var(((s0.get() << 4u) + nbx.get()) & 0xFFFFFu);
+                                                                            auto epg = ep.get() >> 12u;
+                                                                            ifThen(((((nbx.get() >= 0xFFFDu) || ((ep.get() & 1u) != 0u)) || ((ep.get() & 0xFFFu) > 0xFFCu)) || (epg >= 160u)) || ((wgslShr(st[(epg >> 5u) + Layout::PcState::page_valid], epg & 31u) & 1u) != 0u),
                                                                                 [&]
                                                                                 {
                                                                                     exit_reason = 2u;
@@ -3502,36 +3502,36 @@ struct FastExec final : ComputeProgram
                                                                             ifThen(!wgsl2edsl_brk13.get(),
                                                                                 [&]
                                                                                 {
-                                                                                    auto lo = g9(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get());
-                                                                                    auto hi = g9(f12, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get());
-                                                                                    ifThen((ep & 3u) == 0u,
+                                                                                    auto lo = var(g9(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
+                                                                                    auto hi = var(g9(f12, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
+                                                                                    ifThen((ep.get() & 3u) == 0u,
                                                                                         [&]
                                                                                         {
-                                                                                            write(mem, (ep >> 2u), (lo & 0xFFFFu) | ((hi & 0xFFFFu) << 16u));
+                                                                                            write(mem, (ep.get() >> 2u), (lo.get() & 0xFFFFu) | ((hi.get() & 0xFFFFu) << 16u));
                                                                                         },
                                                                                         [&]
                                                                                         {
-                                                                                            m_w16a(ep, lo);
-                                                                                            m_w16a(ep + 2u, hi);
+                                                                                            m_w16a(ep.get(), lo.get());
+                                                                                            m_w16a(ep.get() + 2u, hi.get());
                                                                                         });
-                                                                                    auto ret_ip = m_r16a(sp_p + 2u);
-                                                                                    auto ret_cs = m_r16a(sp_p + 4u);
-                                                                                    r3 = nbx;
+                                                                                    auto ret_ip = var(m_r16a(sp_p.get() + 2u));
+                                                                                    auto ret_cs = var(m_r16a(sp_p.get() + 4u));
+                                                                                    r3 = nbx.get();
                                                                                     r4 = (r4.get() + 6u) & 0xFFFFu;
-                                                                                    ip = ret_ip;
-                                                                                    s1 = ret_cs;
-                                                                                    cs_base = ret_cs << 4u;
+                                                                                    ip = ret_ip.get();
+                                                                                    s1 = ret_cs.get();
+                                                                                    cs_base = ret_cs.get() << 4u;
                                                                                 });
                                                                         });
                                                                 },
                                                                 [&]
                                                                 {
-                                                                    auto nsp = (r4.get() - 2u) & 0xFFFFu;
-                                                                    auto sp_p = (ss_base + nsp) & 0xFFFFFu;
+                                                                    auto nsp = var((r4.get() - 2u) & 0xFFFFu);
+                                                                    auto sp_p = (ss_base + nsp.get()) & 0xFFFFFu;
                                                                     ifThen(f4 != 0u,
                                                                         [&]
                                                                         {
-                                                                            ifThen(((((r4.get() < 2u) || (r4.get() == 0xFFFFu)) || stk_bad(sp_p, safe_stk_pg, safe_stk_min)) || ((sp_p & 0xFFFu) > 0xFFCu)) || ((sp_p & 1u) != 0u),
+                                                                            ifThen(((((r4.get() < 2u) || (r4.get() == 0xFFFFu)) || stk_bad(sp_p, safe_stk_pg, safe_stk_min.get())) || ((sp_p & 0xFFFu) > 0xFFCu)) || ((sp_p & 1u) != 0u),
                                                                                 [&]
                                                                                 {
                                                                                     exit_reason = 2u;
@@ -3540,28 +3540,28 @@ struct FastExec final : ComputeProgram
                                                                             ifThen(!wgsl2edsl_brk13.get(),
                                                                                 [&]
                                                                                 {
-                                                                                    auto v = m_r16a(sp_p + 2u);
+                                                                                    auto v = var(m_r16a(sp_p + 2u));
                                                                                     ifThen((sp_p & 3u) == 0u,
                                                                                         [&]
                                                                                         {
-                                                                                            write(mem, (sp_p >> 2u), (v & 0xFFFFu) | ((s1.get() & 0xFFFFu) << 16u));
+                                                                                            write(mem, (sp_p >> 2u), (v.get() & 0xFFFFu) | ((s1.get() & 0xFFFFu) << 16u));
                                                                                         },
                                                                                         [&]
                                                                                         {
                                                                                             m_w16a(sp_p + 2u, s1.get());
-                                                                                            m_w16a(sp_p, v);
+                                                                                            m_w16a(sp_p, v.get());
                                                                                         });
-                                                                                    r4 = nsp;
+                                                                                    r4 = nsp.get();
                                                                                     ifThen(f4 == 5u,
                                                                                         [&]
                                                                                         {
-                                                                                            r0 = select(f8 == 0u, v, r0.get());
-                                                                                            r1 = select(f8 == 1u, v, r1.get());
-                                                                                            r2 = select(f8 == 2u, v, r2.get());
-                                                                                            r3 = select(f8 == 3u, v, r3.get());
-                                                                                            r5 = select(f8 == 5u, v, r5.get());
-                                                                                            r6 = select(f8 == 6u, v, r6.get());
-                                                                                            r7 = select(f8 == 7u, v, r7.get());
+                                                                                            r0 = select(f8 == 0u, v.get(), r0.get());
+                                                                                            r1 = select(f8 == 1u, v.get(), r1.get());
+                                                                                            r2 = select(f8 == 2u, v.get(), r2.get());
+                                                                                            r3 = select(f8 == 3u, v.get(), r3.get());
+                                                                                            r5 = select(f8 == 5u, v.get(), r5.get());
+                                                                                            r6 = select(f8 == 6u, v.get(), r6.get());
+                                                                                            r7 = select(f8 == 7u, v.get(), r7.get());
                                                                                         },
                                                                                         [&]
                                                                                         {
@@ -3572,28 +3572,28 @@ struct FastExec final : ComputeProgram
                                                                                                     ifThen(f4 == 3u,
                                                                                                         [&]
                                                                                                         {
-                                                                                                            auto tmp = r0.get();
+                                                                                                            auto tmp = var(r0.get());
                                                                                                             r0 = g9(f12, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get());
-                                                                                                            r1 = select(f12 == 1u, tmp, r1.get());
-                                                                                                            r2 = select(f12 == 2u, tmp, r2.get());
-                                                                                                            r3 = select(f12 == 3u, tmp, r3.get());
-                                                                                                            r4 = select(f12 == 4u, tmp, r4.get());
-                                                                                                            r5 = select(f12 == 5u, tmp, r5.get());
-                                                                                                            r6 = select(f12 == 6u, tmp, r6.get());
-                                                                                                            r7 = select(f12 == 7u, tmp, r7.get());
+                                                                                                            r1 = select(f12 == 1u, tmp.get(), r1.get());
+                                                                                                            r2 = select(f12 == 2u, tmp.get(), r2.get());
+                                                                                                            r3 = select(f12 == 3u, tmp.get(), r3.get());
+                                                                                                            r4 = select(f12 == 4u, tmp.get(), r4.get());
+                                                                                                            r5 = select(f12 == 5u, tmp.get(), r5.get());
+                                                                                                            r6 = select(f12 == 6u, tmp.get(), r6.get());
+                                                                                                            r7 = select(f12 == 7u, tmp.get(), r7.get());
                                                                                                         });
                                                                                                 },
                                                                                                 [&]
                                                                                                 {
-                                                                                                    s0 = select(f8 == 0u, v, s0.get());
-                                                                                                    s3 = select(f8 != 0u, v, s3.get());
+                                                                                                    s0 = select(f8 == 0u, v.get(), s0.get());
+                                                                                                    s3 = select(f8 != 0u, v.get(), s3.get());
                                                                                                 });
                                                                                         });
                                                                                 });
                                                                         },
                                                                         [&]
                                                                         {
-                                                                            ifThen((((nsp == 0xFFFFu) || stk_bad(sp_p, safe_stk_pg, safe_stk_min)) || ((sp_p & 0xFFFu) >= 0xFFFu)) || ((sp_p & 3u) == 3u),
+                                                                            ifThen((((nsp.get() == 0xFFFFu) || stk_bad(sp_p, safe_stk_pg, safe_stk_min.get())) || ((sp_p & 0xFFFu) >= 0xFFFu)) || ((sp_p & 3u) == 3u),
                                                                                 [&]
                                                                                 {
                                                                                     exit_reason = 2u;
@@ -3602,17 +3602,17 @@ struct FastExec final : ComputeProgram
                                                                             ifThen(!wgsl2edsl_brk13.get(),
                                                                                 [&]
                                                                                 {
-                                                                                    auto vA = g14(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), s0.get(), s1.get(), s2, s3.get());
-                                                                                    m_w16a(sp_p, vA);
-                                                                                    r0 = select(f12 == 0u, vA, r0.get());
-                                                                                    r1 = select(f12 == 1u, vA, r1.get());
-                                                                                    r2 = select(f12 == 2u, vA, r2.get());
-                                                                                    r3 = select(f12 == 3u, vA, r3.get());
-                                                                                    r5 = select(f12 == 5u, vA, r5.get());
-                                                                                    r6 = select(f12 == 6u, vA, r6.get());
-                                                                                    r7 = select(f12 == 7u, vA, r7.get());
-                                                                                    s0 = select(f12 == 10u, vA, s0.get());
-                                                                                    s3 = select(f12 == 13u, vA, s3.get());
+                                                                                    auto vA = var(g14(f8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), s0.get(), s1.get(), s2.get(), s3.get()));
+                                                                                    m_w16a(sp_p, vA.get());
+                                                                                    r0 = select(f12 == 0u, vA.get(), r0.get());
+                                                                                    r1 = select(f12 == 1u, vA.get(), r1.get());
+                                                                                    r2 = select(f12 == 2u, vA.get(), r2.get());
+                                                                                    r3 = select(f12 == 3u, vA.get(), r3.get());
+                                                                                    r5 = select(f12 == 5u, vA.get(), r5.get());
+                                                                                    r6 = select(f12 == 6u, vA.get(), r6.get());
+                                                                                    r7 = select(f12 == 7u, vA.get(), r7.get());
+                                                                                    s0 = select(f12 == 10u, vA.get(), s0.get());
+                                                                                    s3 = select(f12 == 13u, vA.get(), s3.get());
                                                                                 });
                                                                         });
                                                                     ifThen(!wgsl2edsl_brk13.get(),
@@ -3648,9 +3648,9 @@ struct FastExec final : ComputeProgram
                                                                     ifThen(opk == 0u,
                                                                         [&]
                                                                         {
-                                                                            auto prod = r0.get() * v.get();
-                                                                            r0 = prod & 0xFFFFu;
-                                                                            r2 = (prod >> 16u) & 0xFFFFu;
+                                                                            auto prod = var(r0.get() * v.get());
+                                                                            r0 = prod.get() & 0xFFFFu;
+                                                                            r2 = (prod.get() >> 16u) & 0xFFFFu;
                                                                             flags = (flags.get() & 0xFFFFF7FEu) | select(r2.get() != 0u, unsignedInteger(0x801u), unsignedInteger(0u));
                                                                         },
                                                                         [&]
@@ -3658,9 +3658,9 @@ struct FastExec final : ComputeProgram
                                                                             ifThen(opk == 1u,
                                                                                 [&]
                                                                                 {
-                                                                                    auto sa = toInt((r0.get() & 0xFFFFu) ^ 0x8000u) - 32768;
-                                                                                    auto sb = toInt((v.get() & 0xFFFFu) ^ 0x8000u) - 32768;
-                                                                                    auto prod = sa * sb;
+                                                                                    auto sa = var(toInt((r0.get() & 0xFFFFu) ^ 0x8000u) - 32768);
+                                                                                    auto sb = var(toInt((v.get() & 0xFFFFu) ^ 0x8000u) - 32768);
+                                                                                    auto prod = sa.get() * sb.get();
                                                                                     r0 = toUInt(prod) & 0xFFFFu;
                                                                                     r2 = toUInt(prod >> 16) & 0xFFFFu;
                                                                                     flags = (flags.get() & 0xFFFFF7FEu) | select((prod < -32768) || (prod > 32767), unsignedInteger(0x801u), unsignedInteger(0u));
@@ -3670,8 +3670,8 @@ struct FastExec final : ComputeProgram
                                                                                     ifThen(opk == 2u,
                                                                                         [&]
                                                                                         {
-                                                                                            auto num = (r2.get() << 16u) | r0.get();
-                                                                                            ifThen((v.get() == 0u) || (wgslDiv(num, v.get()) > 0xFFFFu),
+                                                                                            auto num = var((r2.get() << 16u) | r0.get());
+                                                                                            ifThen((v.get() == 0u) || (wgslDiv(num.get(), v.get()) > 0xFFFFu),
                                                                                                 [&]
                                                                                                 {
                                                                                                     exit_reason = 2u;
@@ -3680,15 +3680,15 @@ struct FastExec final : ComputeProgram
                                                                                             ifThen(!wgsl2edsl_brk14.get(),
                                                                                                 [&]
                                                                                                 {
-                                                                                                    r0 = wgslDiv(num, v.get());
-                                                                                                    r2 = wgslMod(num, v.get());
+                                                                                                    r0 = wgslDiv(num.get(), v.get());
+                                                                                                    r2 = wgslMod(num.get(), v.get());
                                                                                                 });
                                                                                         },
                                                                                         [&]
                                                                                         {
-                                                                                            auto sden = toInt((v.get() & 0xFFFFu) ^ 0x8000u) - 32768;
-                                                                                            auto snum = toInt((r2.get() << 16u) | r0.get());
-                                                                                            ifThen((sden == 0) || ((snum == (-2147483647 - 1)) && (sden == -1)),
+                                                                                            auto sden = var(toInt((v.get() & 0xFFFFu) ^ 0x8000u) - 32768);
+                                                                                            auto snum = var(toInt((r2.get() << 16u) | r0.get()));
+                                                                                            ifThen((sden.get() == 0) || ((snum.get() == (-2147483647 - 1)) && (sden.get() == -1)),
                                                                                                 [&]
                                                                                                 {
                                                                                                     exit_reason = 2u;
@@ -3697,7 +3697,7 @@ struct FastExec final : ComputeProgram
                                                                                             ifThen(!wgsl2edsl_brk14.get(),
                                                                                                 [&]
                                                                                                 {
-                                                                                                    auto q = wgslDiv(snum, sden);
+                                                                                                    auto q = wgslDiv(snum.get(), sden.get());
                                                                                                     ifThen((q < -32768) || (q > 32767),
                                                                                                         [&]
                                                                                                         {
@@ -3707,7 +3707,7 @@ struct FastExec final : ComputeProgram
                                                                                                     ifThen(!wgsl2edsl_brk14.get(),
                                                                                                         [&]
                                                                                                         {
-                                                                                                            auto rem = snum - (q * sden);
+                                                                                                            auto rem = snum.get() - (q * sden.get());
                                                                                                             r0 = toUInt(q) & 0xFFFFu;
                                                                                                             r2 = toUInt(rem) & 0xFFFFu;
                                                                                                         });
@@ -3738,19 +3738,19 @@ struct FastExec final : ComputeProgram
                                                     tot_insts = tot_insts.get() + icnt.get();
                                                     continueLoop();
                                                 });
-                                            ifThen(bad_sh,
+                                            ifThen(bad_sh.get(),
                                                 [&]
                                                 {
                                                     exit_reason = 2u;
                                                     breakLoop();
                                                 });
-                                            auto pg_ok_now = var(pg_ok);
+                                            auto pg_ok_now = var(pg_ok.get());
                                             ifThen(bad_st && !pg_ok_now.get(),
                                                 [&]
                                                 {
                                                     auto spg_prev = spg - select(spg > 0u, unsignedInteger(1u), unsignedInteger(0u));
-                                                    auto prev_code = (spg > 0u) && ((wgslShr(st[(spg_prev >> 5u) + Layout::PcState::page_valid], spg_prev & 31u) & 1u) != 0u);
-                                                    auto min_off = select(prev_code, unsignedInteger(16u), unsignedInteger(0u));
+                                                    auto prev_code = var((spg > 0u) && ((wgslShr(st[(spg_prev >> 5u) + Layout::PcState::page_valid], spg_prev & 31u) & 1u) != 0u));
+                                                    auto min_off = select(prev_code.get(), unsignedInteger(16u), unsignedInteger(0u));
                                                     ifThen(((((spg < 160u) || ((spg >= 208u) && (spg < 224u))) && ((wgslShr(st[(spg >> 5u) + Layout::PcState::page_valid], spg & 31u) & 1u) == 0u)) && (poff >= min_off)) && (is8 || ((ea < 0xFFFFu) && (poff < 0xFFFu))),
                                                         [&]
                                                         {
@@ -3765,70 +3765,70 @@ struct FastExec final : ComputeProgram
                                                 [&]
                                                 {
                                                     auto ld_ok = ((ux & 0x20000u) == 0u) || ((ea < 0xFFFFu) && ((p < 0x9FFFFu) || ((p >= 0xC0000u) && (p < 0xFFFFFu))));
-                                                    auto st_ok = ((ux & 0x40000u) == 0u) || ((ea < 0xFFFFu) && (((p + 2u) <= 0x600u) || (pg_ok_now.get() && (poff < 0xFFFu))));
-                                                    ifThen(ld_ok && st_ok,
+                                                    auto st_ok = var(((ux & 0x40000u) == 0u) || ((ea < 0xFFFFu) && (((p + 2u) <= 0x600u) || (pg_ok_now.get() && (poff < 0xFFFu)))));
+                                                    ifThen(ld_ok && st_ok.get(),
                                                         [&]
                                                         {
                                                             ifThen((ux & 0x20000u) != 0u,
                                                                 [&]
                                                                 {
-                                                                    auto lv = m_r16(p);
+                                                                    auto lv = var(m_r16(p));
                                                                     auto li = (uz >> 4u) & 15u;
-                                                                    r0 = select(li == 0u, lv, r0.get());
-                                                                    r1 = select(li == 1u, lv, r1.get());
-                                                                    r2 = select(li == 2u, lv, r2.get());
-                                                                    r3 = select(li == 3u, lv, r3.get());
-                                                                    r4 = select(li == 4u, lv, r4.get());
-                                                                    r5 = select(li == 5u, lv, r5.get());
-                                                                    r6 = select(li == 6u, lv, r6.get());
-                                                                    r7 = select(li == 7u, lv, r7.get());
-                                                                    r9 = select(li == 9u, lv, r9.get());
+                                                                    r0 = select(li == 0u, lv.get(), r0.get());
+                                                                    r1 = select(li == 1u, lv.get(), r1.get());
+                                                                    r2 = select(li == 2u, lv.get(), r2.get());
+                                                                    r3 = select(li == 3u, lv.get(), r3.get());
+                                                                    r4 = select(li == 4u, lv.get(), r4.get());
+                                                                    r5 = select(li == 5u, lv.get(), r5.get());
+                                                                    r6 = select(li == 6u, lv.get(), r6.get());
+                                                                    r7 = select(li == 7u, lv.get(), r7.get());
+                                                                    r9 = select(li == 9u, lv.get(), r9.get());
                                                                 });
                                                             auto d1u = (ux >> 4u) & 15u;
                                                             auto fmu = (ux >> 24u) & 3u;
-                                                            auto au = g10b((ux >> 8u) & 15u, wgslBool(false), r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get());
+                                                            auto au = var(g10b((ux >> 8u) & 15u, wgslBool(false), r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get()));
                                                             auto imm1u = select((uz & 0x40000000u) != 0u, (uw >> 16u), (uy & 0xFFFFu));
-                                                            auto bu = select((ux & 0x10000u) != 0u, (imm1u & 0xFFFFu), g10b((ux >> 12u) & 15u, wgslBool(false), r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get()));
-                                                            auto cfu = flags.get() & F_CF;
+                                                            auto bu = var(select((ux & 0x10000u) != 0u, (imm1u & 0xFFFFu), g10b((ux >> 12u) & 15u, wgslBool(false), r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get())));
+                                                            auto cfu = var(flags.get() & F_CF);
                                                             auto is_shu = (aop0 == 10u) || (aop0 == 11u);
-                                                            auto sh_cntu = bu & 31u;
-                                                            auto sh_resu = select(aop0 == 10u, (wgslShl(au, sh_cntu) & 0xFFFFu), (wgslShr(au, sh_cntu) & 0xFFFFu));
-                                                            auto resu = select(is_shu, sh_resu, select(aop0 == 9u, ea, alu_calc(aop0, au, bu, cfu, unsignedInteger(0xFFFFu))));
-                                                            r0 = select(d1u == 0u, resu, r0.get());
-                                                            r1 = select(d1u == 1u, resu, r1.get());
-                                                            r2 = select(d1u == 2u, resu, r2.get());
-                                                            r3 = select(d1u == 3u, resu, r3.get());
-                                                            r4 = select(d1u == 4u, resu, r4.get());
-                                                            r5 = select(d1u == 5u, resu, r5.get());
-                                                            r6 = select(d1u == 6u, resu, r6.get());
-                                                            r7 = select(d1u == 7u, resu, r7.get());
-                                                            r9 = select(d1u == 9u, resu, r9.get());
-                                                            flags = select((fmu != 0u) && (!is_shu || (sh_cntu != 0u)), alu_flags(aop0, au, bu, resu, cfu, unsignedInteger(0xFFFFu), unsignedInteger(0x8000u), fmu, flags.get()), flags.get());
+                                                            auto sh_cntu = bu.get() & 31u;
+                                                            auto sh_resu = select(aop0 == 10u, (wgslShl(au.get(), sh_cntu) & 0xFFFFu), (wgslShr(au.get(), sh_cntu) & 0xFFFFu));
+                                                            auto resu = var(select(is_shu, sh_resu, select(aop0 == 9u, ea, alu_calc(aop0, au.get(), bu.get(), cfu.get(), unsignedInteger(0xFFFFu)))));
+                                                            r0 = select(d1u == 0u, resu.get(), r0.get());
+                                                            r1 = select(d1u == 1u, resu.get(), r1.get());
+                                                            r2 = select(d1u == 2u, resu.get(), r2.get());
+                                                            r3 = select(d1u == 3u, resu.get(), r3.get());
+                                                            r4 = select(d1u == 4u, resu.get(), r4.get());
+                                                            r5 = select(d1u == 5u, resu.get(), r5.get());
+                                                            r6 = select(d1u == 6u, resu.get(), r6.get());
+                                                            r7 = select(d1u == 7u, resu.get(), r7.get());
+                                                            r9 = select(d1u == 9u, resu.get(), r9.get());
+                                                            flags = select((fmu != 0u) && (!is_shu || (sh_cntu != 0u)), alu_flags(aop0, au.get(), bu.get(), resu.get(), cfu.get(), unsignedInteger(0xFFFFu), unsignedInteger(0x8000u), fmu, flags.get()), flags.get());
                                                             auto d2u = (uw >> 3u) & 15u;
                                                             ifThen(d2u < 8u,
                                                                 [&]
                                                                 {
-                                                                    auto a2u = g9((uw >> 7u) & 15u, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get());
-                                                                    auto b2u = select((uw & 0x8000u) != 0u, (uw >> 16u), g9((uw >> 11u) & 15u, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
-                                                                    auto res2u = alu_calc(uw & 7u, a2u, b2u, flags.get() & F_CF, unsignedInteger(0xFFFFu));
-                                                                    r0 = select(d2u == 0u, res2u, r0.get());
-                                                                    r1 = select(d2u == 1u, res2u, r1.get());
-                                                                    r2 = select(d2u == 2u, res2u, r2.get());
-                                                                    r3 = select(d2u == 3u, res2u, r3.get());
-                                                                    r4 = select(d2u == 4u, res2u, r4.get());
-                                                                    r5 = select(d2u == 5u, res2u, r5.get());
-                                                                    r6 = select(d2u == 6u, res2u, r6.get());
-                                                                    r7 = select(d2u == 7u, res2u, r7.get());
+                                                                    auto a2u = var(g9((uw >> 7u) & 15u, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
+                                                                    auto b2u = var(select((uw & 0x8000u) != 0u, (uw >> 16u), g9((uw >> 11u) & 15u, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get())));
+                                                                    auto res2u = var(alu_calc(uw & 7u, a2u.get(), b2u.get(), flags.get() & F_CF, unsignedInteger(0xFFFFu)));
+                                                                    r0 = select(d2u == 0u, res2u.get(), r0.get());
+                                                                    r1 = select(d2u == 1u, res2u.get(), r1.get());
+                                                                    r2 = select(d2u == 2u, res2u.get(), r2.get());
+                                                                    r3 = select(d2u == 3u, res2u.get(), r3.get());
+                                                                    r4 = select(d2u == 4u, res2u.get(), r4.get());
+                                                                    r5 = select(d2u == 5u, res2u.get(), r5.get());
+                                                                    r6 = select(d2u == 6u, res2u.get(), r6.get());
+                                                                    r7 = select(d2u == 7u, res2u.get(), r7.get());
                                                                 });
                                                             ifThen((ux & 0x40000u) != 0u,
                                                                 [&]
                                                                 {
-                                                                    auto sv2u = g10b((uz >> 8u) & 15u, wgslBool(false), r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get());
-                                                                    m_w16(p, sv2u);
+                                                                    auto sv2u = var(g10b((uz >> 8u) & 15u, wgslBool(false), r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get()));
+                                                                    m_w16(p, sv2u.get());
                                                                     spin_ip = 0xFFFFFFFFu;
                                                                 });
-                                                            auto taku = select((ux & 0x80000u) != 0u, eval_cc((ux >> 20u) & 15u, flags.get()), ((uz & 0x80000000u) != 0u));
-                                                            ip = (ip.get() + select(taku, (uy >> 16u), ((uz >> 12u) & 15u))) & 0xFFFFu;
+                                                            auto taku = var(select((ux & 0x80000u) != 0u, eval_cc((ux >> 20u) & 15u, flags.get()), ((uz & 0x80000000u) != 0u)));
+                                                            ip = (ip.get() + select(taku.get(), (uy >> 16u), ((uz >> 12u) & 15u))) & 0xFFFFu;
                                                             blk_cyc = blk_cyc.get() + ((uz >> 20u) & 63u);
                                                             tot_insts = tot_insts.get() + ((uz >> 16u) & 15u);
                                                             continueLoop();
@@ -3854,14 +3854,14 @@ struct FastExec final : ComputeProgram
                                                             ifThen(((w_pit.get().vga_mode == 2u) || (w_pit.get().vga_mode == 3u)) && ((st[Layout::PcState::vga_gc + 5u] & 8u) == 0u),
                                                                 [&]
                                                                 {
-                                                                    auto shift = (st[Layout::PcState::vga_gc + 4u] & 3u) * 8u;
+                                                                    auto shift = var((st[Layout::PcState::vga_gc + 4u] & 3u) * 8u);
                                                                     auto latch = var(vga_vram[voff]);
-                                                                    video_value = wgslShr(latch.get(), shift) & 255u;
+                                                                    video_value = wgslShr(latch.get(), shift.get()) & 255u;
                                                                     ifThen(!is8,
                                                                         [&]
                                                                         {
                                                                             latch = vga_vram[(voff + 1u)];
-                                                                            video_value = video_value.get() | ((wgslShr(latch.get(), shift) & 255u) << 8u);
+                                                                            video_value = video_value.get() | ((wgslShr(latch.get(), shift.get()) & 255u) << 8u);
                                                                         });
                                                                     write(st, Layout::PcState::vga_latch, latch.get());
                                                                 },
@@ -3916,17 +3916,17 @@ struct FastExec final : ComputeProgram
                                                                                 [&]
                                                                                 {
                                                                                     auto aop2_v = uw & 7u;
-                                                                                    auto a2_v = g9((uw >> 7u) & 15u, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get());
-                                                                                    auto b2_v = select((uw & 0x8000u) != 0u, (uw >> 16u), g9((uw >> 11u) & 15u, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
-                                                                                    auto res2_v = alu_calc(aop2_v, a2_v, b2_v, flags.get() & F_CF, unsignedInteger(0xFFFFu));
-                                                                                    r0 = select(d2_v == 0u, res2_v, r0.get());
-                                                                                    r1 = select(d2_v == 1u, res2_v, r1.get());
-                                                                                    r2 = select(d2_v == 2u, res2_v, r2.get());
-                                                                                    r3 = select(d2_v == 3u, res2_v, r3.get());
-                                                                                    r4 = select(d2_v == 4u, res2_v, r4.get());
-                                                                                    r5 = select(d2_v == 5u, res2_v, r5.get());
-                                                                                    r6 = select(d2_v == 6u, res2_v, r6.get());
-                                                                                    r7 = select(d2_v == 7u, res2_v, r7.get());
+                                                                                    auto a2_v = var(g9((uw >> 7u) & 15u, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
+                                                                                    auto b2_v = var(select((uw & 0x8000u) != 0u, (uw >> 16u), g9((uw >> 11u) & 15u, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get())));
+                                                                                    auto res2_v = var(alu_calc(aop2_v, a2_v.get(), b2_v.get(), flags.get() & F_CF, unsignedInteger(0xFFFFu)));
+                                                                                    r0 = select(d2_v == 0u, res2_v.get(), r0.get());
+                                                                                    r1 = select(d2_v == 1u, res2_v.get(), r1.get());
+                                                                                    r2 = select(d2_v == 2u, res2_v.get(), r2.get());
+                                                                                    r3 = select(d2_v == 3u, res2_v.get(), r3.get());
+                                                                                    r4 = select(d2_v == 4u, res2_v.get(), r4.get());
+                                                                                    r5 = select(d2_v == 5u, res2_v.get(), r5.get());
+                                                                                    r6 = select(d2_v == 6u, res2_v.get(), r6.get());
+                                                                                    r7 = select(d2_v == 7u, res2_v.get(), r7.get());
                                                                                 });
                                                                             ifThen(w_pit.get().vga_mode == 4u,
                                                                                 [&]
@@ -3961,15 +3961,15 @@ struct FastExec final : ComputeProgram
                                                                                         },
                                                                                         [&]
                                                                                         {
-                                                                                            auto mm = w_pit.get().vga_mm32;
-                                                                                            auto latched = w_pit.get().vga_mode == 3u;
-                                                                                            auto lo = select(latched, st[Layout::PcState::vga_latch], ((sv2.get() & 255u) * 0x1010101u));
-                                                                                            write(vga_vram, voff, (vga_vram[voff] & ~mm) | (lo & mm));
+                                                                                            auto mm = var(w_pit.get().vga_mm32);
+                                                                                            auto latched = var(w_pit.get().vga_mode == 3u);
+                                                                                            auto lo = var(select(latched.get(), st[Layout::PcState::vga_latch], ((sv2.get() & 255u) * 0x1010101u)));
+                                                                                            write(vga_vram, voff, (vga_vram[voff] & ~mm.get()) | (lo.get() & mm.get()));
                                                                                             ifThen(!is8,
                                                                                                 [&]
                                                                                                 {
-                                                                                                    auto hi = select(latched, st[Layout::PcState::vga_latch], (((sv2.get() >> 8u) & 255u) * 0x1010101u));
-                                                                                                    write(vga_vram, (voff + 1u), (vga_vram[(voff + 1u)] & ~mm) | (hi & mm));
+                                                                                                    auto hi = var(select(latched.get(), st[Layout::PcState::vga_latch], (((sv2.get() >> 8u) & 255u) * 0x1010101u)));
+                                                                                                    write(vga_vram, (voff + 1u), (vga_vram[(voff + 1u)] & ~mm.get()) | (hi.get() & mm.get()));
                                                                                                 });
                                                                                         });
                                                                                 });
@@ -4019,8 +4019,8 @@ struct FastExec final : ComputeProgram
                                                                                             exit_reason = 2u;
                                                                                             breakLoop();
                                                                                         });
-                                                                                    auto old_b = m_r8(p);
-                                                                                    ifThen(old_b != new_b.get(),
+                                                                                    auto old_b = var(m_r8(p));
+                                                                                    ifThen(old_b.get() != new_b.get(),
                                                                                         [&]
                                                                                         {
                                                                                             ifThen((patch_addr.get() == p) && (new_b.get() == st[Layout::PcState::smc_byte]),
@@ -4034,7 +4034,7 @@ struct FastExec final : ComputeProgram
                                                                                                         [&]
                                                                                                         {
                                                                                                             patch_addr = p;
-                                                                                                            write(st, Layout::PcState::smc_byte, old_b);
+                                                                                                            write(st, Layout::PcState::smc_byte, old_b.get());
                                                                                                         },
                                                                                                         [&]
                                                                                                         {
@@ -4043,7 +4043,7 @@ struct FastExec final : ComputeProgram
                                                                                                         });
                                                                                                 });
                                                                                             write(st, Layout::PcState::smc_addr, patch_addr.get());
-                                                                                            can_run = eligible && ((patch_addr.get() == 0xFFFFFFFFu) || !patch_hits_block(patch_addr.get()));
+                                                                                            can_run = eligible.get() && ((patch_addr.get() == 0xFFFFFFFFu) || !patch_hits_block(patch_addr.get()));
                                                                                         });
                                                                                 },
                                                                                 [&]
@@ -4062,52 +4062,52 @@ struct FastExec final : ComputeProgram
                                 ifThen((ux & 0x20000u) != 0u,
                                     [&]
                                     {
-                                        auto lv = select(video, video_value.get(), (m_r16a(p) & mask));
+                                        auto lv = var(select(video, video_value.get(), (m_r16a(p) & mask)));
                                         auto li = (uz >> 4u) & 15u;
                                         auto shift = (li & 4u) * 2u;
                                         auto index = select(is8 && (li < 8u), (li & 3u), li);
                                         auto keep = select(is8, wgslShr(unsignedInteger(0xFF00u), shift), 0u);
-                                        auto v = select(is8, wgslShl(lv, shift), lv);
+                                        auto v = select(is8, wgslShl(lv.get(), shift), lv.get());
                                         r0 = select(index == 0u, ((r0.get() & keep) | v), r0.get());
                                         r1 = select(index == 1u, ((r1.get() & keep) | v), r1.get());
                                         r2 = select(index == 2u, ((r2.get() & keep) | v), r2.get());
                                         r3 = select(index == 3u, ((r3.get() & keep) | v), r3.get());
-                                        r4 = select(index == 4u, lv, r4.get());
-                                        r5 = select(index == 5u, lv, r5.get());
-                                        r6 = select(index == 6u, lv, r6.get());
-                                        r7 = select(index == 7u, lv, r7.get());
-                                        r9 = select(index == 9u, lv, r9.get());
+                                        r4 = select(index == 4u, lv.get(), r4.get());
+                                        r5 = select(index == 5u, lv.get(), r5.get());
+                                        r6 = select(index == 6u, lv.get(), r6.get());
+                                        r7 = select(index == 7u, lv.get(), r7.get());
+                                        r9 = select(index == 9u, lv.get(), r9.get());
                                     });
                                 ifThen((ux & 255u) != 136u,
                                     [&]
                                     {
                                         auto d1 = (ux >> 4u) & 15u;
                                         auto fm = (ux >> 24u) & 3u;
-                                        auto a = g10b((ux >> 8u) & 15u, is8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get());
+                                        auto a = var(g10b((ux >> 8u) & 15u, is8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get()));
                                         auto imm1 = select((uz & 0x40000000u) != 0u, (uw >> 16u), (uy & 0xFFFFu));
-                                        auto b = select((ux & 0x10000u) != 0u, (imm1 & mask), g10b((ux >> 12u) & 15u, is8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get()));
-                                        auto cf = flags.get() & F_CF;
+                                        auto b = var(select((ux & 0x10000u) != 0u, (imm1 & mask), g10b((ux >> 12u) & 15u, is8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get())));
+                                        auto cf = var(flags.get() & F_CF);
                                         auto is_sh = aop0 >= 10u;
-                                        auto sh_cnt = b & 31u;
-                                        auto sh_res = select(aop0 == 10u, (wgslShl(a, sh_cnt) & mask), wgslShr(a, sh_cnt));
-                                        auto res = select(is_sh, sh_res, select(aop0 == 9u, ea, alu_calc(aop0, a, b, cf, mask)));
+                                        auto sh_cnt = b.get() & 31u;
+                                        auto sh_res = select(aop0 == 10u, (wgslShl(a.get(), sh_cnt) & mask), wgslShr(a.get(), sh_cnt));
+                                        auto res = var(select(is_sh, sh_res, select(aop0 == 9u, ea, alu_calc(aop0, a.get(), b.get(), cf.get(), mask))));
                                         auto shift = (d1 & 4u) * 2u;
                                         auto index = select(is8 && (d1 < 8u), (d1 & 3u), d1);
                                         auto keep = select(is8, wgslShr(unsignedInteger(0xFF00u), shift), 0u);
-                                        auto v = select(is8, wgslShl(res, shift), res);
+                                        auto v = select(is8, wgslShl(res.get(), shift), res.get());
                                         r0 = select(index == 0u, ((r0.get() & keep) | v), r0.get());
                                         r1 = select(index == 1u, ((r1.get() & keep) | v), r1.get());
                                         r2 = select(index == 2u, ((r2.get() & keep) | v), r2.get());
                                         r3 = select(index == 3u, ((r3.get() & keep) | v), r3.get());
-                                        r4 = select(index == 4u, res, r4.get());
-                                        r5 = select(index == 5u, res, r5.get());
-                                        r6 = select(index == 6u, res, r6.get());
-                                        r7 = select(index == 7u, res, r7.get());
-                                        r9 = select(index == 9u, res, r9.get());
+                                        r4 = select(index == 4u, res.get(), r4.get());
+                                        r5 = select(index == 5u, res.get(), r5.get());
+                                        r6 = select(index == 6u, res.get(), r6.get());
+                                        r7 = select(index == 7u, res.get(), r7.get());
+                                        r9 = select(index == 9u, res.get(), r9.get());
                                         ifThen((fm != 0u) && (!is_sh || (sh_cnt != 0u)),
                                             [&]
                                             {
-                                                flags = alu_flags(aop0, a, b, res, cf, mask, sign, fm, flags.get());
+                                                flags = alu_flags(aop0, a.get(), b.get(), res.get(), cf.get(), mask, sign, fm, flags.get());
                                             });
                                     });
                                 auto d2 = (uw >> 3u) & 15u;
@@ -4115,28 +4115,28 @@ struct FastExec final : ComputeProgram
                                     [&]
                                     {
                                         auto aop2 = uw & 7u;
-                                        auto a2 = g9((uw >> 7u) & 15u, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get());
-                                        auto b2 = select((uw & 0x8000u) != 0u, (uw >> 16u), g9((uw >> 11u) & 15u, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
-                                        auto res2 = alu_calc(aop2, a2, b2, flags.get() & F_CF, unsignedInteger(0xFFFFu));
-                                        r0 = select(d2 == 0u, res2, r0.get());
-                                        r1 = select(d2 == 1u, res2, r1.get());
-                                        r2 = select(d2 == 2u, res2, r2.get());
-                                        r3 = select(d2 == 3u, res2, r3.get());
-                                        r4 = select(d2 == 4u, res2, r4.get());
-                                        r5 = select(d2 == 5u, res2, r5.get());
-                                        r6 = select(d2 == 6u, res2, r6.get());
-                                        r7 = select(d2 == 7u, res2, r7.get());
+                                        auto a2 = var(g9((uw >> 7u) & 15u, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get()));
+                                        auto b2 = var(select((uw & 0x8000u) != 0u, (uw >> 16u), g9((uw >> 11u) & 15u, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get())));
+                                        auto res2 = var(alu_calc(aop2, a2.get(), b2.get(), flags.get() & F_CF, unsignedInteger(0xFFFFu)));
+                                        r0 = select(d2 == 0u, res2.get(), r0.get());
+                                        r1 = select(d2 == 1u, res2.get(), r1.get());
+                                        r2 = select(d2 == 2u, res2.get(), r2.get());
+                                        r3 = select(d2 == 3u, res2.get(), r3.get());
+                                        r4 = select(d2 == 4u, res2.get(), r4.get());
+                                        r5 = select(d2 == 5u, res2.get(), r5.get());
+                                        r6 = select(d2 == 6u, res2.get(), r6.get());
+                                        r7 = select(d2 == 7u, res2.get(), r7.get());
                                     });
                                 ifThen((ux & 0x40000u) != 0u,
                                     [&]
                                     {
-                                        auto sv2 = g10b((uz >> 8u) & 15u, is8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get());
+                                        auto sv2 = var(g10b((uz >> 8u) & 15u, is8, r0.get(), r1.get(), r2.get(), r3.get(), r4.get(), r5.get(), r6.get(), r7.get(), r9.get()));
                                         auto wi = p >> 2u;
                                         auto sh = (p & 3u) * 8u;
-                                        auto old_w = mem[wi];
-                                        auto new_w = (old_w & ~wgslShl(mask, sh)) | wgslShl(sv2 & mask, sh);
+                                        auto old_w = var(mem[wi]);
+                                        auto new_w = (old_w.get() & ~wgslShl(mask, sh)) | wgslShl(sv2.get() & mask, sh);
                                         write(mem, wi, new_w);
-                                        spin_ip = select(new_w != old_w, 0xFFFFFFFFu, spin_ip.get());
+                                        spin_ip = select(new_w != old_w.get(), 0xFFFFFFFFu, spin_ip.get());
                                     });
                                 auto taken = var((uz & 0x80000000u) != 0u);
                                 ifThen((ux & 0x80000u) != 0u,
@@ -4146,14 +4146,14 @@ struct FastExec final : ComputeProgram
                                     });
                                 auto delta = uy >> 16u;
                                 ip = (ip.get() + select(taken.get(), delta, ((uz >> 12u) & 15u))) & 0xFFFFu;
-                                auto is_spin = (taken.get() && (delta >= 0xFF80u)) && ((flags.get() & F_IF) != 0u);
-                                ifThen(is_spin,
+                                auto is_spin = var((taken.get() && (delta >= 0xFF80u)) && ((flags.get() & F_IF) != 0u));
+                                ifThen(is_spin.get(),
                                     [&]
                                     {
-                                        auto sh_v = ((((r0.get() + (r1.get() << 3u)) ^ (r2.get() + (r3.get() << 5u))) ^ (r4.get() + (r5.get() << 7u))) ^ (r6.get() + (r7.get() << 9u))) ^ flags.get();
-                                        spin_cnt = select((ip.get() == spin_ip.get()) && (sh_v == spin_h.get()), (spin_cnt.get() + 1u), 1u);
+                                        auto sh_v = var(((((r0.get() + (r1.get() << 3u)) ^ (r2.get() + (r3.get() << 5u))) ^ (r4.get() + (r5.get() << 7u))) ^ (r6.get() + (r7.get() << 9u))) ^ flags.get());
+                                        spin_cnt = select((ip.get() == spin_ip.get()) && (sh_v.get() == spin_h.get()), (spin_cnt.get() + 1u), 1u);
                                         spin_ip = ip.get();
-                                        spin_h = sh_v;
+                                        spin_h = sh_v.get();
                                     });
                                 blk_cyc = blk_cyc.get() + ((uz >> 20u) & 63u);
                                 tot_insts = tot_insts.get() + ((uz >> 16u) & 15u);
@@ -4163,7 +4163,7 @@ struct FastExec final : ComputeProgram
                             {
                                 write(mem, 1835008u, mem[1835008u] + samples.get());
                             });
-                        ifThen(mode == 2u,
+                        ifThen(mode.get() == 2u,
                             [&]
                             {
                                 write(mem, 1835010u, mem[1835010u] + translated.get());
@@ -4184,9 +4184,9 @@ struct FastExec final : ComputeProgram
                             });
                     });
                 auto s = var(st[Layout::PcState::fs_s]);
-                auto num_samples = st[Layout::PcState::fs_num_samples];
-                auto audio_base = st[Layout::PcState::fs_audio_base];
-                auto cps = st[Layout::PcState::fs_cps];
+                auto num_samples = var(st[Layout::PcState::fs_num_samples]);
+                auto audio_base = var(st[Layout::PcState::fs_audio_base]);
+                auto cps = var(st[Layout::PcState::fs_cps]);
                 auto pit_n = var(0u);
                 ifThen(block.get() > 0u,
                     [&]
@@ -4198,12 +4198,12 @@ struct FastExec final : ComputeProgram
                             },
                             [&]
                             {
-                                auto done_s = min(block.get(), wgslDiv(blk_cyc.get(), max(cps, 1u)));
-                                pit_n = done_s;
-                                auto sub_cyc = blk_cyc.get() - (done_s * cps);
+                                auto done_s = var(min(block.get(), wgslDiv(blk_cyc.get(), max(cps.get(), 1u))));
+                                pit_n = done_s.get();
+                                auto sub_cyc = var(blk_cyc.get() - (done_s.get() * cps.get()));
                                 write(st, Layout::PcState::fs_block_samples, unsignedInteger(1u));
-                                write(st, Layout::PcState::fs_block_cyc_done, sub_cyc);
-                                write(st, Layout::PcState::fs_block_rem_cyc, max(unsignedInteger(1u), (cps - sub_cyc)));
+                                write(st, Layout::PcState::fs_block_cyc_done, sub_cyc.get());
+                                write(st, Layout::PcState::fs_block_rem_cyc, max(unsignedInteger(1u), (cps.get() - sub_cyc.get())));
                             });
                     });
                 ifThen(pit_n.get() > 0u,
@@ -4233,12 +4233,12 @@ struct FastExec final : ComputeProgram
                                 },
                                 [&]
                                 {
-                                    auto smp = pit_step_one();
-                                    auto out_idx = (audio_base + s.get()) + pk.get();
-                                    ifThen(out_idx < 0x1000u,
+                                    auto smp = var(pit_step_one());
+                                    auto out_idx = var((audio_base.get() + s.get()) + pk.get());
+                                    ifThen(out_idx.get() < 0x1000u,
                                         [&]
                                         {
-                                            write(audio_out, out_idx, smp);
+                                            write(audio_out, out_idx.get(), smp.get());
                                         });
                                 });
                         }
@@ -4265,35 +4265,35 @@ struct FastExec final : ComputeProgram
                 write(st, Layout::PcState::regs + 7u, r7.get());
                 write(st, Layout::PcState::sregs, s0.get());
                 write(st, Layout::PcState::sregs + 1u, s1.get());
-                write(st, Layout::PcState::sregs + 2u, s2);
+                write(st, Layout::PcState::sregs + 2u, s2.get());
                 write(st, Layout::PcState::sregs + 3u, s3.get());
                 write(st, Layout::PcState::ip, ip.get());
                 write(st, Layout::PcState::flags, flags.get());
                 ifThen(tot_insts.get() > 0u,
                     [&]
                     {
-                        auto oi = st[Layout::PcState::inst_count_lo];
-                        write(st, Layout::PcState::inst_count_lo, oi + tot_insts.get());
-                        ifThen(st[Layout::PcState::inst_count_lo] < oi,
+                        auto oi = var(st[Layout::PcState::inst_count_lo]);
+                        write(st, Layout::PcState::inst_count_lo, oi.get() + tot_insts.get());
+                        ifThen(st[Layout::PcState::inst_count_lo] < oi.get(),
                             [&]
                             {
                                 write(st, Layout::PcState::inst_count_hi, st[Layout::PcState::inst_count_hi] + 1u);
                             });
                     });
-                auto tot_cyc = blk_cyc.get() - excluded_cycles.get();
-                ifThen(tot_cyc > 0u,
+                auto tot_cyc = var(blk_cyc.get() - excluded_cycles.get());
+                ifThen(tot_cyc.get() > 0u,
                     [&]
                     {
-                        auto oc = st[Layout::PcState::cycles_lo];
-                        write(st, Layout::PcState::cycles_lo, oc + tot_cyc);
-                        ifThen(st[Layout::PcState::cycles_lo] < oc,
+                        auto oc = var(st[Layout::PcState::cycles_lo]);
+                        write(st, Layout::PcState::cycles_lo, oc.get() + tot_cyc.get());
+                        ifThen(st[Layout::PcState::cycles_lo] < oc.get(),
                             [&]
                             {
                                 write(st, Layout::PcState::cycles_hi, st[Layout::PcState::cycles_hi] + 1u);
                             });
                     });
                 write(st, Layout::PcState::fs_s, s.get());
-                ifThen(s.get() >= num_samples,
+                ifThen(s.get() >= num_samples.get(),
                     [&]
                     {
                         write(st, Layout::PcState::fs_state, unsignedInteger(0u));

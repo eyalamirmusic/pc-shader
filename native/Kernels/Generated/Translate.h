@@ -224,7 +224,7 @@ struct Translate final : ComputeProgram
                 ifThen(flagStart.get() != 0u,
                     [&]
                     {
-                        auto saved = cursor.get();
+                        auto saved = var(cursor.get());
                         cursor = flagStart.get();
                         ifThen(needsCarry.get(),
                             [&]
@@ -252,7 +252,7 @@ struct Translate final : ComputeProgram
                             {
                                 put(unsignedInteger(19u));
                             });
-                        cursor = saved;
+                        cursor = saved.get();
                         flagStart = 0u;
                     });
             });
@@ -278,11 +278,11 @@ struct Translate final : ComputeProgram
                         depth = 0u;
                         bpDepth = 0u;
                     });
-                auto id = slotId.get();
-                slots.set(depth.get(), id);
+                auto id = var(slotId.get());
+                slots.set(depth.get(), id.get());
                 slotId = slotId.get() + 1u;
                 depth = depth.get() + 1u;
-                return id;
+                return id.get();
             });
 
         auto guard_push = function<void(UInt)>(
@@ -306,9 +306,9 @@ struct Translate final : ComputeProgram
             "push",
             [&](UInt i, UInt next)
             {
-                auto id = save_slot();
+                auto id = var(save_slot());
                 put(unsignedInteger(25u));
-                num(id);
+                num(id.get());
                 put(unsignedInteger(26u));
                 ifThen(i == 14u,
                     [&]
@@ -322,7 +322,7 @@ struct Translate final : ComputeProgram
                         reg(i);
                     });
                 put(unsignedInteger(29u));
-                num(id);
+                num(id.get());
                 put(unsignedInteger(10u));
             });
 
@@ -373,8 +373,8 @@ struct Translate final : ComputeProgram
             [&](UInt4 u, UInt size, Bool load)
             {
                 auto segment = (u.x() >> 26u) & 3u;
-                auto useDS = ((segment == 3u) && !checked_ds.get()) && ((compact.get() && (size != 0u)) || (load && ((u.x() & 0x30000000u) == 0x20000000u)));
-                ifThen(useDS,
+                auto useDS = var(((segment == 3u) && !checked_ds.get()) && ((compact.get() && (size != 0u)) || (load && ((u.x() & 0x30000000u) == 0x20000000u))));
+                ifThen(useDS.get(),
                     [&]
                     {
                         put(unsignedInteger(35u));
@@ -446,7 +446,7 @@ struct Translate final : ComputeProgram
                             });
                         side_exit();
                     });
-                ifThen(useDS,
+                ifThen(useDS.get(),
                     [&]
                     {
                         put(unsignedInteger(47u));
@@ -542,15 +542,15 @@ struct Translate final : ComputeProgram
                 loop(p.get() < end,
                     [&]
                     {
-                        auto u = code.read4(p.get());
-                        auto len = (u.z() >> 12u) & 15u;
+                        auto u = var(code.read4(p.get()));
+                        auto len = (u.get().z() >> 12u) & 15u;
                         ifThen((len == 0u) || ((p.get() + len) > end),
                             [&]
                             {
                                 breakLoop();
                             });
                         write(masks, (p.get() >> 5u), masks[(p.get() >> 5u)] | wgslShl(unsignedInteger(1u), p.get() & 31u));
-                        ifThen(((u.z() >> 31u) != 0u) || ((u.x() & 0x8000000Fu) == 0x80000007u),
+                        ifThen(((u.get().z() >> 31u) != 0u) || ((u.get().x() & 0x8000000Fu) == 0x80000007u),
                             [&]
                             {
                                 breakLoop();
@@ -572,9 +572,9 @@ struct Translate final : ComputeProgram
                 loop(off.get() < skip,
                     [&]
                     {
-                        auto u = code.read4((p + off.get()));
-                        auto len = (u.z() >> 12u) & 15u;
-                        ifThen(((((len == 0u) || ((u.x() & 0x800E0000u) != 0u)) || ((u.z() >> 31u) != 0u)) || (((u.x() >> 4u) & 15u) == 4u)) || (((u.w() >> 3u) & 15u) == 4u),
+                        auto u = var(code.read4((p + off.get())));
+                        auto len = (u.get().z() >> 12u) & 15u;
+                        ifThen(((((len == 0u) || ((u.get().x() & 0x800E0000u) != 0u)) || ((u.get().z() >> 31u) != 0u)) || (((u.get().x() >> 4u) & 15u) == 4u)) || (((u.get().w() >> 3u) & 15u) == 4u),
                             [&]
                             {
                                 returnEarly(wgslBool(false));
@@ -635,18 +635,18 @@ struct Translate final : ComputeProgram
                 auto op = x & 15u;
                 auto d = (x >> 4u) & 15u;
                 auto fm = (x >> 24u) & 3u;
-                auto size = select(width8.get(), unsignedInteger(1u), unsignedInteger(2u));
-                auto mask = select(width8.get(), unsignedInteger(255u), unsignedInteger(0xFFFFu));
+                auto size = var(select(width8.get(), unsignedInteger(1u), unsignedInteger(2u)));
+                auto mask = var(select(width8.get(), unsignedInteger(255u), unsignedInteger(0xFFFFu)));
                 auto imm = (x & 0x10000u) != 0u;
                 ifThen((op >= 10u) && !imm,
                     [&]
                     {
                         put(unsignedInteger(67u));
-                        num(size * 8u);
+                        num(size.get() * 8u);
                         put(unsignedInteger(63u));
                         side_exit();
                     });
-                auto split = (((size == 2u) && ((y & 3u) == 3u)) && ((x & 0x30000000u) == 0u)) && ((z & 3u) == 0u);
+                auto split = (((size.get() == 2u) && ((y & 3u) == 3u)) && ((x & 0x30000000u) == 0u)) && ((z & 3u) == 0u);
                 auto code_store = (x == 0x44058898u) && ((z & 0xC0000FF3u) == 0x40000980u);
                 ifThen(code_store,
                     [&]
@@ -673,12 +673,12 @@ struct Translate final : ComputeProgram
                                     {
                                         returnEarly(wgslBool(false));
                                     });
-                                address(u, size, (x & 0x40000u) == 0u);
+                                address(u, size.get(), (x & 0x40000u) == 0u);
                                 ifThen(compact.get() && ((x & 0x40000u) != 0u),
                                     [&]
                                     {
                                         put(unsignedInteger(70u));
-                                        num(size);
+                                        num(size.get());
                                         put(unsignedInteger(71u));
                                         side_exit();
                                     });
@@ -739,7 +739,7 @@ struct Translate final : ComputeProgram
                         ifThen(imm,
                             [&]
                             {
-                                num(select((z & 0x40000000u) != 0u, (w >> 16u), y) & mask);
+                                num(select((z & 0x40000000u) != 0u, (w >> 16u), y) & mask.get());
                                 put(unsignedInteger(63u));
                             },
                             [&]
@@ -747,7 +747,7 @@ struct Translate final : ComputeProgram
                                 value((x >> 12u) & 15u);
                             });
                         put(unsignedInteger(77u));
-                        expr(op, mask);
+                        expr(op, mask.get());
                         put(unsignedInteger(78u));
                         ifThen(d != 8u,
                             [&]
@@ -775,9 +775,9 @@ struct Translate final : ComputeProgram
                                 put(unsignedInteger(81u));
                                 num(op);
                                 put(unsignedInteger(82u));
-                                num(mask);
+                                num(mask.get());
                                 put(unsignedInteger(83u));
-                                num((mask + 1u) / 2u);
+                                num((mask.get() + 1u) / 2u);
                                 put(unsignedInteger(83u));
                                 num(fm);
                                 put(unsignedInteger(84u));
@@ -844,30 +844,30 @@ struct Translate final : ComputeProgram
                     [&]
                     {
                         flagStart = 0u;
-                        auto destPC = length.get() + (y >> 16u);
-                        auto forward = (((destPC > next) && (d != 4u)) && (((w >> 3u) & 15u) != 4u)) && (((z >> 4u) & 15u) != 4u);
-                        auto fall = (pc - length.get()) + next;
-                        auto targetPC = (pc - length.get()) + destPC;
-                        auto hotTarget = ((forward && (destPC < 0x200u)) && (targetPC < 0xA0000u)) && hot(targetPC);
-                        ifThen((hotTarget && ((targetPC - fall) <= 96u)) && ((ram[(HEAT + pc)] & 0xFFFFFFu) >= max(unsignedInteger(32u), (ram[1835008u] / 0x1388u))),
+                        auto destPC = var(length.get() + (y >> 16u));
+                        auto forward = (((destPC.get() > next) && (d != 4u)) && (((w >> 3u) & 15u) != 4u)) && (((z >> 4u) & 15u) != 4u);
+                        auto fall = var((pc - length.get()) + next);
+                        auto targetPC = var((pc - length.get()) + destPC.get());
+                        auto hotTarget = var(((forward && (destPC.get() < 0x200u)) && (targetPC.get() < 0xA0000u)) && hot(targetPC.get()));
+                        ifThen((hotTarget.get() && ((targetPC.get() - fall.get()) <= 96u)) && ((ram[(HEAT + pc)] & 0xFFFFFFu) >= max(unsignedInteger(32u), (ram[1835008u] / 0x1388u))),
                             [&]
                             {
-                                include_arm(fall, targetPC);
+                                include_arm(fall.get(), targetPC.get());
                             });
-                        auto join = forward && can_join(fall, destPC - next);
-                        auto take = (hotTarget && !join) && !hot(fall);
-                        ifThen(join,
+                        auto join = var(forward && can_join(fall.get(), destPC.get() - next));
+                        auto take = var((hotTarget.get() && !join.get()) && !hot(fall.get()));
+                        ifThen(join.get(),
                             [&]
                             {
                                 put(unsignedInteger(91u));
                             },
                             [&]
                             {
-                                ifThen(take,
+                                ifThen(take.get(),
                                     [&]
                                     {
                                         put(unsignedInteger(92u));
-                                        follow = destPC;
+                                        follow = destPC.get();
                                     },
                                     [&]
                                     {
@@ -887,16 +887,16 @@ struct Translate final : ComputeProgram
                                 put(unsignedInteger(63u));
                             });
                         put(unsignedInteger(96u));
-                        ifThen(join,
+                        ifThen(join.get(),
                             [&]
                             {
-                                joinAt = destPC;
+                                joinAt = destPC.get();
                                 joinCost = cycles.get() + ((z >> 20u) & 63u);
                                 joinCount = count.get() + ((z >> 16u) & 15u);
                                 put(unsignedInteger(97u));
                                 returnEarly(wgslBool(true));
                             });
-                        advance(select(take, next, destPC));
+                        advance(select(take.get(), next, destPC.get()));
                         put(unsignedInteger(11u));
                         num(cycles.get() + ((u.z() >> 20u) & 63u));
                         put(unsignedInteger(12u));
@@ -1246,15 +1246,15 @@ struct Translate final : ComputeProgram
                                     {
                                         returnEarly(wgslBool(false));
                                     });
-                                auto id = save_slot();
+                                auto id = var(save_slot());
                                 put(unsignedInteger(131u));
-                                num(id);
+                                num(id.get());
                                 put(unsignedInteger(132u));
                                 address(u, unsignedInteger(2u), wgslBool(false));
                                 put(unsignedInteger(30u));
-                                num(id);
+                                num(id.get());
                                 put(unsignedInteger(133u));
-                                num(id);
+                                num(id.get());
                                 put(unsignedInteger(10u));
                                 returnEarly(wgslBool(true));
                             });
@@ -1420,27 +1420,27 @@ struct Translate final : ComputeProgram
             "last_target",
             [&]() -> UInt
             {
-                auto pc = out_[(4u + (5u * (nops.get() - 1u)))] & 0xFFFFFu;
-                return ram[(0x160000u + (pc & 0x1FFFFu))];
+                auto pc = var(out_[(4u + (5u * (nops.get() - 1u)))] & 0xFFFFFu);
+                return ram[(0x160000u + (pc.get() & 0x1FFFFu))];
             });
 
         auto emit_body = function<void(UInt)>(
             "emit_body",
             [&](UInt id)
             {
-                auto span = uint4(spans[id * 4u], spans[id * 4u + 1u], spans[id * 4u + 2u], spans[id * 4u + 3u]);
+                auto span = var(uint4(spans[id * 4u], spans[id * 4u + 1u], spans[id * 4u + 2u], spans[id * 4u + 3u]));
                 write(spans, id * 4u + 2u, unsignedInteger(0u));
-                auto end = out_[span.x()];
-                auto repeat = compact.get() && (span.z() == span.w());
-                ifThen(repeat,
+                auto end = var(out_[span.get().x()]);
+                auto repeat = var(compact.get() && (span.get().z() == span.get().w()));
+                ifThen(repeat.get(),
                     [&]
                     {
                         put(unsignedInteger(155u));
                     });
                 put(unsignedInteger(97u));
                 {
-                    auto i = var(end);
-                    forLoop(i.get() < span.y(),
+                    auto i = var(end.get());
+                    forLoop(i.get() < span.get().y(),
                         [&]
                         {
                             i = i.get() + 1u;
@@ -1448,15 +1448,15 @@ struct Translate final : ComputeProgram
                         [&]
                         {
                             put(unsignedInteger(156u));
-                            num(i.get() - end);
+                            num(i.get() - end.get());
                             put(unsignedInteger(157u));
                             num(out_[i.get()]);
                             put(unsignedInteger(158u));
                         });
                 }
                 {
-                    auto i = var(span.x() + 1u);
-                    forLoop(i.get() < end,
+                    auto i = var(span.get().x() + 1u);
+                    forLoop(i.get() < end.get(),
                         [&]
                         {
                             i = i.get() + 1u;
@@ -1466,11 +1466,11 @@ struct Translate final : ComputeProgram
                             put(out_[i.get()]);
                         });
                 }
-                ifThen(repeat,
+                ifThen(repeat.get(),
                     [&]
                     {
                         put(unsignedInteger(159u));
-                        num(span.z());
+                        num(span.get().z());
                         put(unsignedInteger(160u));
                     });
             });
@@ -1502,33 +1502,33 @@ struct Translate final : ComputeProgram
                         },
                         [&]
                         {
-                            auto pc = spans[i.get() * 4u + 2u];
-                            ifThen(pc == 0u,
+                            auto pc = var(spans[i.get() * 4u + 2u]);
+                            ifThen(pc.get() == 0u,
                                 [&]
                                 {
                                     continueLoop();
                                 });
-                            auto dst = spans[i.get() * 4u + 3u];
-                            auto j = masks[(dst & 0x3FFFu)];
+                            auto dst = var(spans[i.get() * 4u + 3u]);
+                            auto j = var(masks[(dst.get() & 0x3FFFu)]);
                             put(unsignedInteger(162u));
                             num(i.get());
-                            ifThen(((((!compact.get() && (i.get() != j)) && (j < blocks.get())) && (dst != 0u)) && (spans[j * 4u + 2u] == dst)) && (min(ram[(HEAT + dst)] & 0xFFFFFFu, (ram[(HEAT + pc)] & 0xFFFFFFu)) >= (ram[1835008u] / 0x1770u)),
+                            ifThen(((((!compact.get() && (i.get() != j.get())) && (j.get() < blocks.get())) && (dst.get() != 0u)) && (spans[j.get() * 4u + 2u] == dst.get())) && (min(ram[(HEAT + dst.get())] & 0xFFFFFFu, (ram[(HEAT + pc.get())] & 0xFFFFFFu)) >= (ram[1835008u] / 0x1770u)),
                                 [&]
                                 {
                                     put(unsignedInteger(83u));
-                                    num(j);
+                                    num(j.get());
                                     put(unsignedInteger(163u));
                                     num(i.get());
                                     put(unsignedInteger(164u));
                                     emit_body(i.get());
                                     put(unsignedInteger(159u));
-                                    num(dst);
+                                    num(dst.get());
                                     put(unsignedInteger(165u));
-                                    num(j >> 5u);
+                                    num(j.get() >> 5u);
                                     put(unsignedInteger(166u));
-                                    num(j & 31u);
+                                    num(j.get() & 31u);
                                     put(unsignedInteger(167u));
-                                    emit_body(j);
+                                    emit_body(j.get());
                                     put(unsignedInteger(85u));
                                 },
                                 [&]
@@ -1556,8 +1556,8 @@ struct Translate final : ComputeProgram
                 cycles = 0u;
                 count = 0u;
                 ended = false;
-                auto entry_ = blocks.get();
-                auto start = cursor.get();
+                auto entry_ = var(blocks.get());
+                auto start = var(cursor.get());
                 canRead = !compact.get();
                 loads = 0u;
                 put(unsignedInteger(0u));
@@ -1577,13 +1577,13 @@ struct Translate final : ComputeProgram
                         },
                         [&]
                         {
-                            auto p = base.get() + length.get();
-                            ifThen(((p >= 0xA0000u) || (nops.get() >= MAX_OPS)) || (!inCall.get() && !hot(p)),
+                            auto p = var(base.get() + length.get());
+                            ifThen(((p.get() >= 0xA0000u) || (nops.get() >= MAX_OPS)) || (!inCall.get() && !hot(p.get())),
                                 [&]
                                 {
                                     breakLoop();
                                 });
-                            auto freq = ram[(HEAT + p)];
+                            auto freq = ram[(HEAT + p.get())];
                             ifThen((((k.get() > 0u) && !inCall.get()) && (exitPc.get() == 0u)) && (((freq & 0xFFFFFFu) * 2u) < (ram[(HEAT + pc)] & 0xFFFFFFu)),
                                 [&]
                                 {
@@ -1595,7 +1595,7 @@ struct Translate final : ComputeProgram
                                 {
                                     breakLoop();
                                 });
-                            auto u = code.read4(p);
+                            auto u = code.read4(p.get());
                             ifThen(((compact.get() && (k.get() > 0u)) && (joinAt.get() == 0u)) && ((u.x() & 0x80040000u) != 0u),
                                 [&]
                                 {
@@ -1608,14 +1608,14 @@ struct Translate final : ComputeProgram
                                 {
                                     breakLoop();
                                 });
-                            auto saved = cursor.get();
+                            auto saved = var(cursor.get());
                             put(unsignedInteger(97u));
                             width8 = (u.x() & 0x40000000u) != 0u;
                             auto ok = var(false);
                             ifThen((u.x() >> 31u) == 0u,
                                 [&]
                                 {
-                                    ok = standard(u, length.get() + len, p);
+                                    ok = standard(u, length.get() + len, p.get());
                                 },
                                 [&]
                                 {
@@ -1624,7 +1624,7 @@ struct Translate final : ComputeProgram
                             ifThen(!ok.get(),
                                 [&]
                                 {
-                                    cursor = saved;
+                                    cursor = saved.get();
                                     breakLoop();
                                 });
                             ifThen((u.x() & 0x800000FFu) == 0x80000024u,
@@ -1679,12 +1679,12 @@ struct Translate final : ComputeProgram
                                             canRead = false;
                                         });
                                 });
-                            auto i = 4u + (5u * nops.get());
-                            write(out_, i, p | (entry_ << 20u));
-                            write(out_, (i + 1u), u.x());
-                            write(out_, (i + 2u), u.y());
-                            write(out_, (i + 3u), u.z());
-                            write(out_, (i + 4u), u.w());
+                            auto i = var(4u + (5u * nops.get()));
+                            write(out_, i.get(), p.get() | (entry_.get() << 20u));
+                            write(out_, (i.get() + 1u), u.x());
+                            write(out_, (i.get() + 2u), u.y());
+                            write(out_, (i.get() + 3u), u.z());
+                            write(out_, (i.get() + 4u), u.w());
                             nops = nops.get() + 1u;
                             length = length.get() + len;
                             cycles = cycles.get() + cost;
@@ -1693,7 +1693,7 @@ struct Translate final : ComputeProgram
                             ifThen(!inCall.get(),
                                 [&]
                                 {
-                                    write(masks, (p >> 5u), masks[(p >> 5u)] & ~wgslShl(unsignedInteger(1u), p & 31u));
+                                    write(masks, (p.get() >> 5u), masks[(p.get() >> 5u)] & ~wgslShl(unsignedInteger(1u), p.get() & 31u));
                                     hits = hits.get() + (freq & 0xFFFFFFu);
                                 });
                             ifThen(depth.get() < bpDepth.get(),
@@ -1705,7 +1705,7 @@ struct Translate final : ComputeProgram
                             ifThen((((((!compact.get() && !inCall.get()) && ended.get()) && ((op == 0x80000034u) || (op == 0x80000006u))) && (depth.get() >= 4u)) && ((freq & 0xFFFFFFu) >= (ram[1835008u] / 0xBB8u))) && ((nops.get() + 16u) < MAX_OPS),
                                 [&]
                                 {
-                                    auto targetPc = ((p + len) + ((u.y() & 0xFFFFu) ^ 0x8000u)) - 0x8000u;
+                                    auto targetPc = ((p.get() + len) + ((u.y() & 0xFFFFu) ^ 0x8000u)) - 0x8000u;
                                     ifThen(((targetPc >= 0x600u) && (targetPc < 0x9FE00u)) && ((ram[(HEAT + targetPc)] & 0xFFFFFFu) != 0u),
                                         [&]
                                         {
@@ -1718,7 +1718,7 @@ struct Translate final : ComputeProgram
                                             account();
                                             put(unsignedInteger(173u));
                                             flagStart = 0u;
-                                            returnPc = p + len;
+                                            returnPc = p.get() + len;
                                             inCall = true;
                                             base = targetPc;
                                             ended = false;
@@ -1754,7 +1754,7 @@ struct Translate final : ComputeProgram
                 ifThen((length.get() == 0u) && !inCall.get(),
                     [&]
                     {
-                        cursor = start;
+                        cursor = start.get();
                         returnEarly(wgslBool(false));
                     });
                 ifThen(joinAt.get() != 0u,
@@ -1790,7 +1790,7 @@ struct Translate final : ComputeProgram
                     {
                         exitPc = returnPc.get();
                     });
-                write(out_, start, cursor.get());
+                write(out_, start.get(), cursor.get());
                 {
                     auto i = var(0u);
                     forLoop(i.get() < loads.get(),
@@ -1803,11 +1803,11 @@ struct Translate final : ComputeProgram
                             put(preload[i.get()]);
                         });
                 }
-                auto stored1 = uint4(start, cursor.get(), pc, exitPc.get());
-                write(spans, entry_ * 4u, stored1.x());
-                write(spans, entry_ * 4u + 1u, stored1.y());
-                write(spans, entry_ * 4u + 2u, stored1.z());
-                write(spans, entry_ * 4u + 3u, stored1.w());
+                auto stored1 = uint4(start.get(), cursor.get(), pc, exitPc.get());
+                write(spans, entry_.get() * 4u, stored1.x());
+                write(spans, entry_.get() * 4u + 1u, stored1.y());
+                write(spans, entry_.get() * 4u + 2u, stored1.z());
+                write(spans, entry_.get() * 4u + 3u, stored1.w());
                 blocks = blocks.get() + 1u;
                 return wgslBool(true);
             });
@@ -1827,8 +1827,8 @@ struct Translate final : ComputeProgram
                         },
                         [&]
                         {
-                            auto base = slot.get() * 0xDC4u;
-                            auto n = tables[base];
+                            auto base = var(slot.get() * 0xDC4u);
+                            auto n = tables[base.get()];
                             auto total = var(0u);
                             auto k = var(0u);
                             loop(k.get() < n,
@@ -1839,24 +1839,24 @@ struct Translate final : ComputeProgram
                                     loop(wgslBool(true),
                                         [&]
                                         {
-                                            auto i = (base + 4u) + (5u * k.get());
-                                            auto pc = tables[i] & 0xFFFFFu;
+                                            auto i = var((base.get() + 4u) + (5u * k.get()));
+                                            auto pc = tables[i.get()] & 0xFFFFFu;
                                             auto u = code.read4(pc);
-                                            ifThen(((u).x() != (uint4(tables[(i + 1u)], tables[(i + 2u)], tables[(i + 3u)], tables[(i + 4u)])).x()) || ((u).y() != (uint4(tables[(i + 1u)], tables[(i + 2u)], tables[(i + 3u)], tables[(i + 4u)])).y()) || ((u).z() != (uint4(tables[(i + 1u)], tables[(i + 2u)], tables[(i + 3u)], tables[(i + 4u)])).z()) || ((u).w() != (uint4(tables[(i + 1u)], tables[(i + 2u)], tables[(i + 3u)], tables[(i + 4u)])).w()),
+                                            ifThen(((u).x() != (uint4(tables[(i.get() + 1u)], tables[(i.get() + 2u)], tables[(i.get() + 3u)], tables[(i.get() + 4u)])).x()) || ((u).y() != (uint4(tables[(i.get() + 1u)], tables[(i.get() + 2u)], tables[(i.get() + 3u)], tables[(i.get() + 4u)])).y()) || ((u).z() != (uint4(tables[(i.get() + 1u)], tables[(i.get() + 2u)], tables[(i.get() + 3u)], tables[(i.get() + 4u)])).z()) || ((u).w() != (uint4(tables[(i.get() + 1u)], tables[(i.get() + 2u)], tables[(i.get() + 3u)], tables[(i.get() + 4u)])).w()),
                                                 [&]
                                                 {
                                                     valid = false;
                                                 });
                                             auto h = (pc * 0x9E3779B9u) >> 22u;
-                                            auto bit = wgslShl(unsignedInteger(1u), (slot.get() * 8u) + (pc & 7u));
-                                            ifThen((seen[h] & bit) == 0u,
+                                            auto bit = var(wgslShl(unsignedInteger(1u), (slot.get() * 8u) + (pc & 7u)));
+                                            ifThen((seen[h] & bit.get()) == 0u,
                                                 [&]
                                                 {
                                                     weight = weight.get() + (ram[(HEAT + pc)] & 0xFFFFFFu);
-                                                    write(seen, h, seen[h] | bit);
+                                                    write(seen, h, seen[h] | bit.get());
                                                 });
                                             k = k.get() + 1u;
-                                            ifThen((k.get() >= n) || ((tables[(i + 5u)] >> 20u) != (tables[i] >> 20u)),
+                                            ifThen((k.get() >= n) || ((tables[(i.get() + 5u)] >> 20u) != (tables[i.get()] >> 20u)),
                                                 [&]
                                                 {
                                                     breakLoop();
@@ -1921,8 +1921,8 @@ struct Translate final : ComputeProgram
                         },
                         [&]
                         {
-                            auto pc = (32u * threadId()) + i.get();
-                            ifThen((ram[(HEAT + pc)] & 0xFFFFFFu) >= threshold,
+                            auto pc = var((32u * threadId()) + i.get());
+                            ifThen((ram[(HEAT + pc.get())] & 0xFFFFFFu) >= threshold,
                                 [&]
                                 {
                                     mask = mask.get() | wgslShl(unsignedInteger(1u), i.get());
@@ -1968,9 +1968,9 @@ struct Translate final : ComputeProgram
                             loop((mask.get() != 0u) && (nops.get() < MAX_OPS),
                                 [&]
                                 {
-                                    auto pc = (i.get() << 5u) + firstTrailingBit(mask.get());
+                                    auto pc = var((i.get() << 5u) + firstTrailingBit(mask.get()));
                                     mask = mask.get() & (mask.get() - 1u);
-                                    ifThen(!block(pc),
+                                    ifThen(!block(pc.get()),
                                         [&]
                                         {
                                             continueLoop();
@@ -1980,13 +1980,13 @@ struct Translate final : ComputeProgram
                                         {
                                             returnEarly();
                                         });
-                                    mask = masks[i.get()] & wgslShl(unsignedInteger(0xFFFFFFFFu), pc & 31u);
+                                    mask = masks[i.get()] & wgslShl(unsignedInteger(0xFFFFFFFFu), pc.get() & 31u);
                                 });
                         });
                 }
-                auto useful = (nops.get() >= 8u) && ((hits.get() * 100u) >= (ram[1835008u] * select(compact.get(), unsignedInteger(70u), unsignedInteger(55u))));
+                auto useful = var((nops.get() >= 8u) && ((hits.get() * 100u) >= (ram[1835008u] * select(compact.get(), unsignedInteger(70u), unsignedInteger(55u)))));
                 write(out_, 3u, select(compact.get(), 1u, 0u));
-                ifThen(!useful || (cursor.get() > out_Length),
+                ifThen(!useful.get() || (cursor.get() > out_Length),
                     [&]
                     {
                         returnEarly();
@@ -2006,10 +2006,10 @@ struct Translate final : ComputeProgram
             }
             case Entry::Expand:
             {
-                auto end = select((out_[0u] != 0u) && (out_[1u] <= out_Length), out_[1u], 0xDC4u);
-                auto span = ((end - 0xDC4u) + 127u) / 128u;
+                auto end = var(select((out_[0u] != 0u) && (out_[1u] <= out_Length), out_[1u], 0xDC4u));
+                auto span = ((end.get() - 0xDC4u) + 127u) / 128u;
                 auto start = 0xDC4u + (localIndex() * span);
-                auto stop = min(start + span, end);
+                auto stop = min(start + span, end.get());
                 auto bytes = var(0u);
                 {
                     auto i = var(start);
@@ -2038,9 +2038,9 @@ struct Translate final : ComputeProgram
                                 },
                                 [&]
                                 {
-                                    auto n = offsets[i.get()];
+                                    auto n = var(offsets[i.get()]);
                                     write(offsets, i.get(), pos.get());
-                                    pos = pos.get() + n;
+                                    pos = pos.get() + n.get();
                                 });
                         }
                         write(text, 0u, (pos.get() - 4u));
@@ -2061,13 +2061,13 @@ struct Translate final : ComputeProgram
                         },
                         [&]
                         {
-                            auto token = out_[i.get()];
-                            ifThen(token < 0x80000000u,
+                            auto token = var(out_[i.get()]);
+                            ifThen(token.get() < 0x80000000u,
                                 [&]
                                 {
                                     {
-                                        auto j = var(dictionary[token]);
-                                        forLoop(j.get() < dictionary[(token + 1u)],
+                                        auto j = var(dictionary[token.get()]);
+                                        forLoop(j.get() < dictionary[(token.get() + 1u)],
                                             [&]
                                             {
                                                 j = j.get() + 1u;
@@ -2081,8 +2081,8 @@ struct Translate final : ComputeProgram
                                 },
                                 [&]
                                 {
-                                    auto value = var(token & 0x7FFFFFFFu);
-                                    pos = pos.get() + token_length(token);
+                                    auto value = var(token.get() & 0x7FFFFFFFu);
+                                    pos = pos.get() + token_length(token.get());
                                     auto digit = var(pos.get());
                                     loop(wgslBool(true),
                                         [&]

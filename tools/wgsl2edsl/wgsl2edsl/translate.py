@@ -1124,8 +1124,50 @@ class Translator:
             if r.const and isinstance(ty, Scalar):
                 return [f"auto {cpp} = var({self.lit(r, ty)});"]
             return [f"auto {cpp} = var({self.handle(r, ty)});"]
+        if self.reads_mutable(s.init, ctx):
+            # An EDSL expression is evaluated where it is used, not where it
+            # is written, so a WGSL `let` over state that may change before
+            # its uses (a var, writable storage, workgroup or private memory,
+            # a function call) is taken as a snapshot here. It is never
+            # assigned, so reading it is not itself a mutable read.
+            self.bind(ctx, s.name, Binding("var", cpp, ty, snapshot=True))
+            return [f"auto {cpp} = var({self.handle(r, ty)});"]
         self.bind(ctx, s.name, Binding("let", cpp, ty))
         return [f"auto {cpp} = {self.handle(r, ty)};"]
+
+    def reads_mutable(self, e, ctx):
+        """Whether expression e reads state that can change after it is
+        evaluated: a local or private var, a private array, writable storage,
+        workgroup memory, an atomic, or any user function call."""
+        if e is None or isinstance(e, A.Literal):
+            return False
+        if isinstance(e, A.Ident):
+            b = self.lookup(e.name, ctx)
+            if b is None:
+                return False  # a const array
+            if b.kind == "var":
+                return not getattr(b, "snapshot", False)
+            if b.kind in ("parray", "atomic_buffer", "shared_atomic"):
+                return True
+            if b.kind == "words":
+                return b.writable
+            return False
+        if isinstance(e, A.Call):
+            b = self.module_bindings.get(e.name)
+            if b is not None and b.kind == "function":
+                return True
+            return any(self.reads_mutable(a, ctx) for a in e.args)
+        if isinstance(e, (A.Paren, A.AddressOf)):
+            return self.reads_mutable(e.inner if isinstance(e, A.Paren) else e.operand, ctx)
+        if isinstance(e, A.Unary):
+            return self.reads_mutable(e.operand, ctx)
+        if isinstance(e, A.Binary):
+            return self.reads_mutable(e.left, ctx) or self.reads_mutable(e.right, ctx)
+        if isinstance(e, A.Index):
+            return self.reads_mutable(e.base, ctx) or self.reads_mutable(e.index, ctx)
+        if isinstance(e, A.MemberAccess):
+            return self.reads_mutable(e.base, ctx)
+        return True
 
     def lookup_local_in_current(self, ctx, name):
         return name in ctx.scopes[-1]

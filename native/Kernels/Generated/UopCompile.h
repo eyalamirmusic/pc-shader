@@ -447,8 +447,8 @@ struct UopCompile final : ComputeProgram
                             ifThen(((nop.get() & 192u) == 0u) && ((nop.get() & 7u) < 6u),
                                 [&]
                                 {
-                                    auto o3 = (nop.get() >> 3u) & 7u;
-                                    returnEarly((o3 != 2u) && (o3 != 3u));
+                                    auto o3 = var((nop.get() >> 3u) & 7u);
+                                    returnEarly((o3.get() != 2u) && (o3.get() != 3u));
                                 });
                             ifThen((((nop.get() == 132u) || (nop.get() == 133u)) || (nop.get() == 168u)) || (nop.get() == 169u),
                                 [&]
@@ -458,8 +458,8 @@ struct UopCompile final : ComputeProgram
                             ifThen((nop.get() >= 128u) && (nop.get() <= 131u),
                                 [&]
                                 {
-                                    auto o3 = (rd8((np.get() + pfx_len.get()) + 1u) >> 3u) & 7u;
-                                    returnEarly((o3 != 2u) && (o3 != 3u));
+                                    auto o3 = var((rd8((np.get() + pfx_len.get()) + 1u) >> 3u) & 7u);
+                                    returnEarly((o3.get() != 2u) && (o3.get() != 3u));
                                 });
                             ifThen(((nop.get() == 246u) || (nop.get() == 247u)) && ((((rd8((np.get() + pfx_len.get()) + 1u) >> 3u) & 7u) <= 1u) || (((rd8((np.get() + pfx_len.get()) + 1u) >> 3u) & 7u) == 3u)),
                                 [&]
@@ -491,9 +491,9 @@ struct UopCompile final : ComputeProgram
                                                     ifThen((((((nop.get() >= 136u) && (nop.get() <= 142u)) || (nop.get() == 196u)) || (nop.get() == 197u)) || (((nop.get() == 246u) || (nop.get() == 247u)) && (((rd8((np.get() + pfx_len.get()) + 1u) >> 3u) & 7u) == 2u))) || (((nop.get() >= 208u) && (nop.get() <= 211u)) && (((((rd8((np.get() + pfx_len.get()) + 1u) >> 3u) & 7u) == 4u) || (((rd8((np.get() + pfx_len.get()) + 1u) >> 3u) & 7u) == 5u)) || (((rd8((np.get() + pfx_len.get()) + 1u) >> 3u) & 7u) == 7u))),
                                                         [&]
                                                         {
-                                                            auto m = rd8((np.get() + pfx_len.get()) + 1u);
-                                                            auto mf = m >> 6u;
-                                                            auto rmf = m & 7u;
+                                                            auto m = var(rd8((np.get() + pfx_len.get()) + 1u));
+                                                            auto mf = m.get() >> 6u;
+                                                            auto rmf = m.get() & 7u;
                                                             ifThen(mf == 3u,
                                                                 [&]
                                                                 {
@@ -533,14 +533,14 @@ struct UopCompile final : ComputeProgram
                                                             ifThen((nop.get() == 198u) || (nop.get() == 199u),
                                                                 [&]
                                                                 {
-                                                                    auto m = rd8((np.get() + pfx_len.get()) + 1u);
-                                                                    ifThen(((m >> 3u) & 7u) != 0u,
+                                                                    auto m = var(rd8((np.get() + pfx_len.get()) + 1u));
+                                                                    ifThen(((m.get() >> 3u) & 7u) != 0u,
                                                                         [&]
                                                                         {
                                                                             returnEarly(wgslBool(false));
                                                                         });
-                                                                    auto mf = m >> 6u;
-                                                                    auto rmf = m & 7u;
+                                                                    auto mf = m.get() >> 6u;
+                                                                    auto rmf = m.get() & 7u;
                                                                     auto ml = var(2u);
                                                                     ifThen((mf == 0u) && (rmf == 6u),
                                                                         [&]
@@ -611,61 +611,61 @@ struct UopCompile final : ComputeProgram
                     auto cases1 = SwitchCases {};
                     cases1.add(caseOf({0, 1, 2, 3}, [&]
                     {
-                        auto sub = op.get() & 7u;
-                        auto aop = (op.get() >> 3u) & 7u;
-                        ifThen(sub < 4u,
+                        auto sub = var(op.get() & 7u);
+                        auto aop = var((op.get() >> 3u) & 7u);
+                        ifThen(sub.get() < 4u,
                             [&]
                             {
-                                auto is8 = select((sub & 1u) != 0u, unsignedInteger(0u), unsignedInteger(1u));
-                                auto to_reg = (sub & 2u) != 0u;
-                                auto m = rd8(p.get() + 1u);
-                                auto mf = m >> 6u;
-                                auto rf = (m >> 3u) & 7u;
-                                auto rmf = m & 7u;
+                                auto is8 = select((sub.get() & 1u) != 0u, unsignedInteger(0u), unsignedInteger(1u));
+                                auto to_reg = (sub.get() & 2u) != 0u;
+                                auto m = var(rd8(p.get() + 1u));
+                                auto mf = m.get() >> 6u;
+                                auto rf = (m.get() >> 3u) & 7u;
+                                auto rmf = m.get() & 7u;
                                 ifThen(mf == 3u,
                                     [&]
                                     {
                                         auto dst = select(to_reg, rf, rmf);
                                         auto src = select(to_reg, rmf, rf);
-                                        auto rdst = select(aop == 7u, 9u, dst);
-                                        auto ilen = pfx.get() + 2u;
-                                        auto nxt = rd8(phys + ilen);
-                                        ifThen((((nxt & 240u) == 112u) && (((off + ilen) + 2u) < 0xFF8u)) && ((ilen + 2u) <= 15u),
+                                        auto rdst = select(aop.get() == 7u, 9u, dst);
+                                        auto ilen = var(pfx.get() + 2u);
+                                        auto nxt = var(rd8(phys + ilen.get()));
+                                        ifThen((((nxt.get() & 240u) == 112u) && (((off + ilen.get()) + 2u) < 0xFF8u)) && ((ilen.get() + 2u) <= 15u),
                                             [&]
                                             {
-                                                auto srel = sxt8(rd8((phys + ilen) + 1u));
-                                                auto tot = ilen + 2u;
-                                                auto delta = (tot + srel) & 0xFFFFu;
-                                                ux = pk_c0(aop, rdst, dst, src, unsignedInteger(0u), is8, unsignedInteger(1u), nxt & 15u, tot, unsignedInteger(1u));
+                                                auto srel = var(sxt8(rd8((phys + ilen.get()) + 1u)));
+                                                auto tot = ilen.get() + 2u;
+                                                auto delta = (tot + srel.get()) & 0xFFFFu;
+                                                ux = pk_c0(aop.get(), rdst, dst, src, unsignedInteger(0u), is8, unsignedInteger(1u), nxt.get() & 15u, tot, unsignedInteger(1u));
                                                 uy = delta << 16u;
                                             },
                                             [&]
                                             {
-                                                ux = pk_c0(aop, rdst, dst, src, unsignedInteger(0u), is8, unsignedInteger(0u), unsignedInteger(0u), ilen, unsignedInteger(1u));
+                                                ux = pk_c0(aop.get(), rdst, dst, src, unsignedInteger(0u), is8, unsignedInteger(0u), unsignedInteger(0u), ilen.get(), unsignedInteger(1u));
                                             });
                                     },
                                     [&]
                                     {
-                                        auto ea = dec_ea(p.get(), mf, rmf, seg_ovr.get());
-                                        auto ilen = pfx.get() + (ea.w() >> 16u);
-                                        auto disp = ea.w() & 0xFFFFu;
+                                        auto ea = var(dec_ea(p.get(), mf, rmf, seg_ovr.get()));
+                                        auto ilen = var(pfx.get() + (ea.get().w() >> 16u));
+                                        auto disp = ea.get().w() & 0xFFFFu;
                                         ifThen(to_reg,
                                             [&]
                                             {
-                                                ux = pk_c1(aop, rf, ea.x(), ea.y(), ea.z(), is8, unsignedInteger(0u), ilen);
+                                                ux = pk_c1(aop.get(), rf, ea.get().x(), ea.get().y(), ea.get().z(), is8, unsignedInteger(0u), ilen.get());
                                                 uy = disp;
                                             },
                                             [&]
                                             {
-                                                ifThen(aop == 7u,
+                                                ifThen(aop.get() == 7u,
                                                     [&]
                                                     {
-                                                        ux = pk_c1(unsignedInteger(7u), rf, ea.x(), ea.y(), ea.z(), is8, unsignedInteger(1u), ilen);
+                                                        ux = pk_c1(unsignedInteger(7u), rf, ea.get().x(), ea.get().y(), ea.get().z(), is8, unsignedInteger(1u), ilen.get());
                                                         uy = disp;
                                                     },
                                                     [&]
                                                     {
-                                                        ux = pk_c2(aop, rf, ea.x(), ea.y(), ea.z(), is8, unsignedInteger(0u), ilen);
+                                                        ux = pk_c2(aop.get(), rf, ea.get().x(), ea.get().y(), ea.get().z(), is8, unsignedInteger(0u), ilen.get());
                                                         uy = disp;
                                                     });
                                             });
@@ -673,27 +673,27 @@ struct UopCompile final : ComputeProgram
                             },
                             [&]
                             {
-                                ifThen(sub < 6u,
+                                ifThen(sub.get() < 6u,
                                     [&]
                                     {
-                                        auto is8 = select(sub == 5u, unsignedInteger(0u), unsignedInteger(1u));
-                                        auto imm = select(is8 == 1u, rd8(p.get() + 1u), rd16(p.get() + 1u));
-                                        auto ilen = pfx.get() + select(is8 == 1u, unsignedInteger(2u), unsignedInteger(3u));
-                                        auto rdst = select(aop == 7u, unsignedInteger(9u), unsignedInteger(0u));
-                                        auto nxt = rd8(phys + ilen);
-                                        ifThen((((nxt & 240u) == 112u) && (((off + ilen) + 2u) < 0xFF8u)) && ((ilen + 2u) <= 15u),
+                                        auto is8 = select(sub.get() == 5u, unsignedInteger(0u), unsignedInteger(1u));
+                                        auto imm = var(select(is8 == 1u, rd8(p.get() + 1u), rd16(p.get() + 1u)));
+                                        auto ilen = var(pfx.get() + select(is8 == 1u, unsignedInteger(2u), unsignedInteger(3u)));
+                                        auto rdst = select(aop.get() == 7u, unsignedInteger(9u), unsignedInteger(0u));
+                                        auto nxt = var(rd8(phys + ilen.get()));
+                                        ifThen((((nxt.get() & 240u) == 112u) && (((off + ilen.get()) + 2u) < 0xFF8u)) && ((ilen.get() + 2u) <= 15u),
                                             [&]
                                             {
-                                                auto srel = sxt8(rd8((phys + ilen) + 1u));
-                                                auto tot = ilen + 2u;
-                                                auto delta = (tot + srel) & 0xFFFFu;
-                                                ux = pk_c0(aop, rdst, unsignedInteger(0u), unsignedInteger(8u), unsignedInteger(1u), is8, unsignedInteger(1u), nxt & 15u, tot, unsignedInteger(1u));
-                                                uy = imm | (delta << 16u);
+                                                auto srel = var(sxt8(rd8((phys + ilen.get()) + 1u)));
+                                                auto tot = ilen.get() + 2u;
+                                                auto delta = (tot + srel.get()) & 0xFFFFu;
+                                                ux = pk_c0(aop.get(), rdst, unsignedInteger(0u), unsignedInteger(8u), unsignedInteger(1u), is8, unsignedInteger(1u), nxt.get() & 15u, tot, unsignedInteger(1u));
+                                                uy = imm.get() | (delta << 16u);
                                             },
                                             [&]
                                             {
-                                                ux = pk_c0(aop, rdst, unsignedInteger(0u), unsignedInteger(8u), unsignedInteger(1u), is8, unsignedInteger(0u), unsignedInteger(0u), ilen, unsignedInteger(1u));
-                                                uy = imm;
+                                                ux = pk_c0(aop.get(), rdst, unsignedInteger(0u), unsignedInteger(8u), unsignedInteger(1u), is8, unsignedInteger(0u), unsignedInteger(0u), ilen.get(), unsignedInteger(1u));
+                                                uy = imm.get();
                                             });
                                     },
                                     [&]
@@ -701,25 +701,25 @@ struct UopCompile final : ComputeProgram
                                         ifThen((((op.get() == 6u) || (op.get() == 14u)) || (op.get() == 22u)) || (op.get() == 30u),
                                             [&]
                                             {
-                                                auto sr = (op.get() >> 3u) & 3u;
-                                                auto nxt = rd8(phys + 1u);
-                                                auto p2 = dec_push_op(nxt);
-                                                auto q2 = dec_pop_op(nxt);
-                                                ifThen(((pfx.get() == 0u) && ((off + 2u) < 0xFF8u)) && (p2 < 12u),
+                                                auto sr = var((op.get() >> 3u) & 3u);
+                                                auto nxt = var(rd8(phys + 1u));
+                                                auto p2 = var(dec_push_op(nxt.get()));
+                                                auto q2 = var(dec_pop_op(nxt.get()));
+                                                ifThen(((pfx.get() == 0u) && ((off + 2u) < 0xFF8u)) && (p2.get() < 12u),
                                                     [&]
                                                     {
-                                                        ux = pk_c6(unsignedInteger(0u), 8u + sr, p2, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(2u));
+                                                        ux = pk_c6(unsignedInteger(0u), 8u + sr.get(), p2.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(2u));
                                                     },
                                                     [&]
                                                     {
-                                                        ifThen(((pfx.get() == 0u) && ((off + 2u) < 0xFF8u)) && (q2 < 12u),
+                                                        ifThen(((pfx.get() == 0u) && ((off + 2u) < 0xFF8u)) && (q2.get() < 12u),
                                                             [&]
                                                             {
-                                                                ux = pk_c6(unsignedInteger(4u), 8u + sr, q2, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(2u));
+                                                                ux = pk_c6(unsignedInteger(4u), 8u + sr.get(), q2.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(2u));
                                                             },
                                                             [&]
                                                             {
-                                                                ux = pk_c3(unsignedInteger(2u), sr, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 1u);
+                                                                ux = pk_c3(unsignedInteger(2u), sr.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 1u);
                                                             });
                                                     });
                                             },
@@ -728,24 +728,24 @@ struct UopCompile final : ComputeProgram
                                                 ifThen((op.get() == 7u) || (op.get() == 31u),
                                                     [&]
                                                     {
-                                                        auto sr = (op.get() >> 3u) & 3u;
-                                                        auto b1 = rd8(phys + 1u);
-                                                        auto q2 = dec_pop_op(b1);
-                                                        ifThen((((pfx.get() == 0u) && ((off + 3u) < 0xFF8u)) && (b1 == 14u)) && (rd8(phys + 2u) == (op.get() - 1u)),
+                                                        auto sr = var((op.get() >> 3u) & 3u);
+                                                        auto b1 = var(rd8(phys + 1u));
+                                                        auto q2 = var(dec_pop_op(b1.get()));
+                                                        ifThen((((pfx.get() == 0u) && ((off + 3u) < 0xFF8u)) && (b1.get() == 14u)) && (rd8(phys + 2u) == (op.get() - 1u)),
                                                             [&]
                                                             {
-                                                                ux = pk_c6(unsignedInteger(4u), sr, unsignedInteger(0u), unsignedInteger(1u), unsignedInteger(0u), unsignedInteger(3u));
+                                                                ux = pk_c6(unsignedInteger(4u), sr.get(), unsignedInteger(0u), unsignedInteger(1u), unsignedInteger(0u), unsignedInteger(3u));
                                                             },
                                                             [&]
                                                             {
-                                                                ifThen(((pfx.get() == 0u) && ((off + 2u) < 0xFF8u)) && (q2 < 12u),
+                                                                ifThen(((pfx.get() == 0u) && ((off + 2u) < 0xFF8u)) && (q2.get() < 12u),
                                                                     [&]
                                                                     {
-                                                                        ux = pk_c6(unsignedInteger(1u), 8u + sr, q2, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(2u));
+                                                                        ux = pk_c6(unsignedInteger(1u), 8u + sr.get(), q2.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(2u));
                                                                     },
                                                                     [&]
                                                                     {
-                                                                        ux = pk_c3(unsignedInteger(3u), sr, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 1u);
+                                                                        ux = pk_c3(unsignedInteger(3u), sr.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 1u);
                                                                     });
                                                             });
                                                     });
@@ -755,44 +755,44 @@ struct UopCompile final : ComputeProgram
                     }));
                     cases1.add(caseOf(4, [&]
                     {
-                        auto r = op.get() & 7u;
-                        auto aop = select(op.get() >= 72u, unsignedInteger(5u), unsignedInteger(0u));
-                        auto ilen = pfx.get() + 1u;
-                        auto nxt = rd8(phys + ilen);
-                        ifThen(((nxt & 240u) == 112u) && (((off + ilen) + 2u) < 0xFF8u),
+                        auto r = var(op.get() & 7u);
+                        auto aop = var(select(op.get() >= 72u, unsignedInteger(5u), unsignedInteger(0u)));
+                        auto ilen = var(pfx.get() + 1u);
+                        auto nxt = var(rd8(phys + ilen.get()));
+                        ifThen(((nxt.get() & 240u) == 112u) && (((off + ilen.get()) + 2u) < 0xFF8u),
                             [&]
                             {
-                                auto srel = sxt8(rd8((phys + ilen) + 1u));
-                                auto tot = ilen + 2u;
-                                auto delta = (tot + srel) & 0xFFFFu;
-                                ux = pk_c0(aop, r, r, unsignedInteger(8u), unsignedInteger(1u), unsignedInteger(0u), unsignedInteger(1u), nxt & 15u, tot, unsignedInteger(2u));
+                                auto srel = var(sxt8(rd8((phys + ilen.get()) + 1u)));
+                                auto tot = ilen.get() + 2u;
+                                auto delta = (tot + srel.get()) & 0xFFFFu;
+                                ux = pk_c0(aop.get(), r.get(), r.get(), unsignedInteger(8u), unsignedInteger(1u), unsignedInteger(0u), unsignedInteger(1u), nxt.get() & 15u, tot, unsignedInteger(2u));
                                 uy = 1u | (delta << 16u);
                             },
                             [&]
                             {
-                                ux = pk_c0(aop, r, r, unsignedInteger(8u), unsignedInteger(1u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), ilen, unsignedInteger(2u));
+                                ux = pk_c0(aop.get(), r.get(), r.get(), unsignedInteger(8u), unsignedInteger(1u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), ilen.get(), unsignedInteger(2u));
                                 uy = 1u;
                             });
                     }));
                     cases1.add(caseOf(5, [&]
                     {
-                        auto r = op.get() & 7u;
+                        auto r = var(op.get() & 7u);
                         ifThen(op.get() < 88u,
                             [&]
                             {
-                                ifThen((pfx.get() == 0u) && (r != 4u),
+                                ifThen((pfx.get() == 0u) && (r.get() != 4u),
                                     [&]
                                     {
-                                        auto b1 = rd8(phys + 1u);
-                                        auto b2 = rd8(phys + 2u);
-                                        ifThen((r == 5u) && (((b1 == 139u) && (b2 == 236u)) || ((b1 == 137u) && (b2 == 229u))),
+                                        auto b1 = var(rd8(phys + 1u));
+                                        auto b2 = var(rd8(phys + 2u));
+                                        ifThen((r.get() == 5u) && (((b1.get() == 139u) && (b2.get() == 236u)) || ((b1.get() == 137u) && (b2.get() == 229u))),
                                             [&]
                                             {
-                                                auto b3 = rd8(phys + 3u);
-                                                ifThen(((b3 >= 80u) && (b3 <= 87u)) && (b3 != 84u),
+                                                auto b3 = var(rd8(phys + 3u));
+                                                ifThen(((b3.get() >= 80u) && (b3.get() <= 87u)) && (b3.get() != 84u),
                                                     [&]
                                                     {
-                                                        ux = pk_c6(unsignedInteger(2u), b3 & 7u, unsignedInteger(0u), unsignedInteger(1u), unsignedInteger(0u), unsignedInteger(4u));
+                                                        ux = pk_c6(unsignedInteger(2u), b3.get() & 7u, unsignedInteger(0u), unsignedInteger(1u), unsignedInteger(0u), unsignedInteger(4u));
                                                     },
                                                     [&]
                                                     {
@@ -801,69 +801,69 @@ struct UopCompile final : ComputeProgram
                                             },
                                             [&]
                                             {
-                                                auto p2 = dec_push_op(b1);
-                                                auto q2 = dec_pop_op(b1);
-                                                ifThen(p2 < 12u,
+                                                auto p2 = var(dec_push_op(b1.get()));
+                                                auto q2 = var(dec_pop_op(b1.get()));
+                                                ifThen(p2.get() < 12u,
                                                     [&]
                                                     {
-                                                        ux = pk_c6(unsignedInteger(0u), r, p2, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(2u));
+                                                        ux = pk_c6(unsignedInteger(0u), r.get(), p2.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(2u));
                                                     },
                                                     [&]
                                                     {
-                                                        ifThen(q2 < 12u,
+                                                        ifThen(q2.get() < 12u,
                                                             [&]
                                                             {
-                                                                ux = pk_c6(unsignedInteger(4u), r, q2, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(2u));
+                                                                ux = pk_c6(unsignedInteger(4u), r.get(), q2.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(2u));
                                                             },
                                                             [&]
                                                             {
-                                                                ux = pk_c3(unsignedInteger(0u), r, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(1u));
+                                                                ux = pk_c3(unsignedInteger(0u), r.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(1u));
                                                             });
                                                     });
                                             });
                                     },
                                     [&]
                                     {
-                                        ux = pk_c3(unsignedInteger(0u), r, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 1u);
+                                        ux = pk_c3(unsignedInteger(0u), r.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 1u);
                                     });
                             },
                             [&]
                             {
-                                ifThen(((pfx.get() == 0u) && (r != 4u)) && ((off + 2u) < 0xFF8u),
+                                ifThen(((pfx.get() == 0u) && (r.get() != 4u)) && ((off + 2u) < 0xFF8u),
                                     [&]
                                     {
-                                        auto b1 = rd8(phys + 1u);
-                                        ifThen((r == 5u) && ((b1 == 195u) || (b1 == 203u)),
+                                        auto b1 = var(rd8(phys + 1u));
+                                        ifThen((r.get() == 5u) && ((b1.get() == 195u) || (b1.get() == 203u)),
                                             [&]
                                             {
-                                                ux = pk_c6(unsignedInteger(3u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), select(b1 == 203u, unsignedInteger(1u), unsignedInteger(0u)), unsignedInteger(2u));
+                                                ux = pk_c6(unsignedInteger(3u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), select(b1.get() == 203u, unsignedInteger(1u), unsignedInteger(0u)), unsignedInteger(2u));
                                             },
                                             [&]
                                             {
-                                                ifThen(((r == 5u) && ((b1 == 194u) || (b1 == 202u))) && ((off + 4u) < 0xFF8u),
+                                                ifThen(((r.get() == 5u) && ((b1.get() == 194u) || (b1.get() == 202u))) && ((off + 4u) < 0xFF8u),
                                                     [&]
                                                     {
-                                                        ux = pk_c6(unsignedInteger(3u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), select(b1 == 202u, unsignedInteger(1u), unsignedInteger(0u)), unsignedInteger(4u));
+                                                        ux = pk_c6(unsignedInteger(3u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), select(b1.get() == 202u, unsignedInteger(1u), unsignedInteger(0u)), unsignedInteger(4u));
                                                         uy = rd16(phys + 2u);
                                                     },
                                                     [&]
                                                     {
-                                                        auto q2 = dec_pop_op(b1);
-                                                        ifThen(q2 < 12u,
+                                                        auto q2 = var(dec_pop_op(b1.get()));
+                                                        ifThen(q2.get() < 12u,
                                                             [&]
                                                             {
-                                                                ux = pk_c6(unsignedInteger(1u), r, q2, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(2u));
+                                                                ux = pk_c6(unsignedInteger(1u), r.get(), q2.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(2u));
                                                             },
                                                             [&]
                                                             {
-                                                                ux = pk_c3(unsignedInteger(1u), r, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(1u));
+                                                                ux = pk_c3(unsignedInteger(1u), r.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(1u));
                                                             });
                                                     });
                                             });
                                     },
                                     [&]
                                     {
-                                        ux = pk_c3(unsignedInteger(1u), r, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 1u);
+                                        ux = pk_c3(unsignedInteger(1u), r.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 1u);
                                     });
                             });
                     }));
@@ -872,74 +872,74 @@ struct UopCompile final : ComputeProgram
                         ifThen((op.get() == 104u) || (op.get() == 106u),
                             [&]
                             {
-                                auto imm = select(op.get() == 104u, rd16(p.get() + 1u), sxt8(rd8(p.get() + 1u)));
-                                auto ilen = pfx.get() + select(op.get() == 104u, unsignedInteger(3u), unsignedInteger(2u));
-                                ux = pk_c3(unsignedInteger(4u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), ilen);
-                                uy = imm;
+                                auto imm = var(select(op.get() == 104u, rd16(p.get() + 1u), sxt8(rd8(p.get() + 1u))));
+                                auto ilen = var(pfx.get() + select(op.get() == 104u, unsignedInteger(3u), unsignedInteger(2u)));
+                                ux = pk_c3(unsignedInteger(4u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), ilen.get());
+                                uy = imm.get();
                             });
                     }));
                     cases1.add(caseOf(7, [&]
                     {
-                        auto ilen = pfx.get() + 2u;
-                        auto srel = sxt8(rd8(p.get() + 1u));
-                        auto delta = (ilen + srel) & 0xFFFFu;
-                        ux = pk_c0(unsignedInteger(14u), unsignedInteger(9u), unsignedInteger(8u), unsignedInteger(8u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), op.get() & 15u, ilen, unsignedInteger(0u));
+                        auto ilen = var(pfx.get() + 2u);
+                        auto srel = var(sxt8(rd8(p.get() + 1u)));
+                        auto delta = (ilen.get() + srel.get()) & 0xFFFFu;
+                        ux = pk_c0(unsignedInteger(14u), unsignedInteger(9u), unsignedInteger(8u), unsignedInteger(8u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), op.get() & 15u, ilen.get(), unsignedInteger(0u));
                         uy = delta << 16u;
                     }));
                     cases1.add(caseOf(8, [&]
                     {
-                        auto m = rd8(p.get() + 1u);
-                        auto mf = m >> 6u;
-                        auto rf = (m >> 3u) & 7u;
-                        auto rmf = m & 7u;
+                        auto m = var(rd8(p.get() + 1u));
+                        auto mf = m.get() >> 6u;
+                        auto rf = (m.get() >> 3u) & 7u;
+                        auto rmf = m.get() & 7u;
                         ifThen(op.get() <= 131u,
                             [&]
                             {
-                                auto is8 = select((op.get() & 1u) != 0u, unsignedInteger(0u), unsignedInteger(1u));
-                                auto imml = select(op.get() == 129u, unsignedInteger(2u), unsignedInteger(1u));
+                                auto is8 = var(select((op.get() & 1u) != 0u, unsignedInteger(0u), unsignedInteger(1u)));
+                                auto imml = var(select(op.get() == 129u, unsignedInteger(2u), unsignedInteger(1u)));
                                 ifThen(mf == 3u,
                                     [&]
                                     {
-                                        auto imm = var(select(imml == 2u, rd16(p.get() + 2u), rd8(p.get() + 2u)));
+                                        auto imm = var(select(imml.get() == 2u, rd16(p.get() + 2u), rd8(p.get() + 2u)));
                                         ifThen(op.get() == 131u,
                                             [&]
                                             {
                                                 imm = sxt8(imm.get());
                                             });
-                                        auto ilen = (pfx.get() + 2u) + imml;
+                                        auto ilen = var((pfx.get() + 2u) + imml.get());
                                         auto rdst = select(rf == 7u, 9u, rmf);
-                                        auto nxt = rd8(phys + ilen);
-                                        ifThen((((nxt & 240u) == 112u) && (((off + ilen) + 2u) < 0xFF8u)) && ((ilen + 2u) <= 15u),
+                                        auto nxt = var(rd8(phys + ilen.get()));
+                                        ifThen((((nxt.get() & 240u) == 112u) && (((off + ilen.get()) + 2u) < 0xFF8u)) && ((ilen.get() + 2u) <= 15u),
                                             [&]
                                             {
-                                                auto srel = sxt8(rd8((phys + ilen) + 1u));
-                                                auto tot = ilen + 2u;
-                                                auto delta = (tot + srel) & 0xFFFFu;
-                                                ux = pk_c0(rf, rdst, rmf, unsignedInteger(8u), unsignedInteger(1u), is8, unsignedInteger(1u), nxt & 15u, tot, unsignedInteger(1u));
+                                                auto srel = var(sxt8(rd8((phys + ilen.get()) + 1u)));
+                                                auto tot = ilen.get() + 2u;
+                                                auto delta = (tot + srel.get()) & 0xFFFFu;
+                                                ux = pk_c0(rf, rdst, rmf, unsignedInteger(8u), unsignedInteger(1u), is8.get(), unsignedInteger(1u), nxt.get() & 15u, tot, unsignedInteger(1u));
                                                 uy = imm.get() | (delta << 16u);
                                             },
                                             [&]
                                             {
-                                                ux = pk_c0(rf, rdst, rmf, unsignedInteger(8u), unsignedInteger(1u), is8, unsignedInteger(0u), unsignedInteger(0u), ilen, unsignedInteger(1u));
+                                                ux = pk_c0(rf, rdst, rmf, unsignedInteger(8u), unsignedInteger(1u), is8.get(), unsignedInteger(0u), unsignedInteger(0u), ilen.get(), unsignedInteger(1u));
                                                 uy = imm.get();
                                             });
                                     },
                                     [&]
                                     {
-                                        auto ea = dec_ea(p.get(), mf, rmf, seg_ovr.get());
-                                        auto mlen = ea.w() >> 16u;
-                                        auto disp = ea.w() & 0xFFFFu;
-                                        auto imm = var(select(imml == 2u, rd16(p.get() + mlen), rd8(p.get() + mlen)));
+                                        auto ea = var(dec_ea(p.get(), mf, rmf, seg_ovr.get()));
+                                        auto mlen = ea.get().w() >> 16u;
+                                        auto disp = ea.get().w() & 0xFFFFu;
+                                        auto imm = var(select(imml.get() == 2u, rd16(p.get() + mlen), rd8(p.get() + mlen)));
                                         ifThen(op.get() == 131u,
                                             [&]
                                             {
                                                 imm = sxt8(imm.get());
                                             });
-                                        auto ilen = (pfx.get() + mlen) + imml;
-                                        ifThen(ilen <= 15u,
+                                        auto ilen = var((pfx.get() + mlen) + imml.get());
+                                        ifThen(ilen.get() <= 15u,
                                             [&]
                                             {
-                                                ux = pk_c2(rf, unsignedInteger(0u), ea.x(), ea.y(), ea.z(), is8, unsignedInteger(1u), ilen);
+                                                ux = pk_c2(rf, unsignedInteger(0u), ea.get().x(), ea.get().y(), ea.get().z(), is8.get(), unsignedInteger(1u), ilen.get());
                                                 uy = disp | (imm.get() << 16u);
                                             });
                                     });
@@ -949,31 +949,31 @@ struct UopCompile final : ComputeProgram
                                 ifThen((op.get() == 132u) || (op.get() == 133u),
                                     [&]
                                     {
-                                        auto is8 = select(op.get() == 133u, unsignedInteger(0u), unsignedInteger(1u));
+                                        auto is8 = var(select(op.get() == 133u, unsignedInteger(0u), unsignedInteger(1u)));
                                         ifThen(mf == 3u,
                                             [&]
                                             {
-                                                auto ilen = pfx.get() + 2u;
-                                                auto nxt = rd8(phys + ilen);
-                                                ifThen(((nxt & 240u) == 112u) && (((off + ilen) + 2u) < 0xFF8u),
+                                                auto ilen = var(pfx.get() + 2u);
+                                                auto nxt = var(rd8(phys + ilen.get()));
+                                                ifThen(((nxt.get() & 240u) == 112u) && (((off + ilen.get()) + 2u) < 0xFF8u),
                                                     [&]
                                                     {
-                                                        auto srel = sxt8(rd8((phys + ilen) + 1u));
-                                                        auto tot = ilen + 2u;
-                                                        auto delta = (tot + srel) & 0xFFFFu;
-                                                        ux = pk_c0(unsignedInteger(4u), unsignedInteger(9u), rmf, rf, unsignedInteger(0u), is8, unsignedInteger(1u), nxt & 15u, tot, unsignedInteger(1u));
+                                                        auto srel = var(sxt8(rd8((phys + ilen.get()) + 1u)));
+                                                        auto tot = ilen.get() + 2u;
+                                                        auto delta = (tot + srel.get()) & 0xFFFFu;
+                                                        ux = pk_c0(unsignedInteger(4u), unsignedInteger(9u), rmf, rf, unsignedInteger(0u), is8.get(), unsignedInteger(1u), nxt.get() & 15u, tot, unsignedInteger(1u));
                                                         uy = delta << 16u;
                                                     },
                                                     [&]
                                                     {
-                                                        ux = pk_c0(unsignedInteger(4u), unsignedInteger(9u), rmf, rf, unsignedInteger(0u), is8, unsignedInteger(0u), unsignedInteger(0u), ilen, unsignedInteger(1u));
+                                                        ux = pk_c0(unsignedInteger(4u), unsignedInteger(9u), rmf, rf, unsignedInteger(0u), is8.get(), unsignedInteger(0u), unsignedInteger(0u), ilen.get(), unsignedInteger(1u));
                                                     });
                                             },
                                             [&]
                                             {
-                                                auto ea = dec_ea(p.get(), mf, rmf, seg_ovr.get());
-                                                ux = pk_c1(unsignedInteger(13u), rf, ea.x(), ea.y(), ea.z(), is8, unsignedInteger(0u), pfx.get() + (ea.w() >> 16u));
-                                                uy = ea.w() & 0xFFFFu;
+                                                auto ea = var(dec_ea(p.get(), mf, rmf, seg_ovr.get()));
+                                                ux = pk_c1(unsignedInteger(13u), rf, ea.get().x(), ea.get().y(), ea.get().z(), is8.get(), unsignedInteger(0u), pfx.get() + (ea.get().w() >> 16u));
+                                                uy = ea.get().w() & 0xFFFFu;
                                             });
                                     },
                                     [&]
@@ -981,37 +981,37 @@ struct UopCompile final : ComputeProgram
                                         ifThen(((op.get() == 134u) || (op.get() == 135u)) && (mf == 3u),
                                             [&]
                                             {
-                                                auto is8 = select(op.get() == 135u, unsignedInteger(0u), unsignedInteger(1u));
-                                                ux = pk_c3(unsignedInteger(18u), rf, rmf, unsignedInteger(0u), unsignedInteger(0u), is8, unsignedInteger(0u), pfx.get() + 2u);
+                                                auto is8 = var(select(op.get() == 135u, unsignedInteger(0u), unsignedInteger(1u)));
+                                                ux = pk_c3(unsignedInteger(18u), rf, rmf, unsignedInteger(0u), unsignedInteger(0u), is8.get(), unsignedInteger(0u), pfx.get() + 2u);
                                             },
                                             [&]
                                             {
                                                 ifThen((op.get() >= 136u) && (op.get() <= 139u),
                                                     [&]
                                                     {
-                                                        auto is8 = select((op.get() & 1u) != 0u, unsignedInteger(0u), unsignedInteger(1u));
-                                                        auto to_reg = (op.get() & 2u) != 0u;
+                                                        auto is8 = var(select((op.get() & 1u) != 0u, unsignedInteger(0u), unsignedInteger(1u)));
+                                                        auto to_reg = var((op.get() & 2u) != 0u);
                                                         ifThen(mf == 3u,
                                                             [&]
                                                             {
-                                                                auto dst = select(to_reg, rf, rmf);
-                                                                auto src = select(to_reg, rmf, rf);
+                                                                auto dst = select(to_reg.get(), rf, rmf);
+                                                                auto src = select(to_reg.get(), rmf, rf);
                                                                 auto pg_base = pg << 12u;
-                                                                ifThen((((pfx.get() == 0u) && (((op.get() == 139u) && (m == 229u)) || ((op.get() == 137u) && (m == 236u)))) && ((off + 4u) < 0xFF8u)) && (rd8(phys + 2u) == 93u),
+                                                                ifThen((((pfx.get() == 0u) && (((op.get() == 139u) && (m.get() == 229u)) || ((op.get() == 137u) && (m.get() == 236u)))) && ((off + 4u) < 0xFF8u)) && (rd8(phys + 2u) == 93u),
                                                                     [&]
                                                                     {
-                                                                        auto b3 = rd8(phys + 3u);
-                                                                        ifThen((b3 == 195u) || (b3 == 203u),
+                                                                        auto b3 = var(rd8(phys + 3u));
+                                                                        ifThen((b3.get() == 195u) || (b3.get() == 203u),
                                                                             [&]
                                                                             {
-                                                                                ux = pk_c6(unsignedInteger(3u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(1u), select(b3 == 203u, unsignedInteger(1u), unsignedInteger(0u)), unsignedInteger(4u));
+                                                                                ux = pk_c6(unsignedInteger(3u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(1u), select(b3.get() == 203u, unsignedInteger(1u), unsignedInteger(0u)), unsignedInteger(4u));
                                                                             },
                                                                             [&]
                                                                             {
-                                                                                ifThen(((b3 == 194u) || (b3 == 202u)) && ((off + 6u) < 0xFF8u),
+                                                                                ifThen(((b3.get() == 194u) || (b3.get() == 202u)) && ((off + 6u) < 0xFF8u),
                                                                                     [&]
                                                                                     {
-                                                                                        ux = pk_c6(unsignedInteger(3u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(1u), select(b3 == 202u, unsignedInteger(1u), unsignedInteger(0u)), unsignedInteger(6u));
+                                                                                        ux = pk_c6(unsignedInteger(3u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(1u), select(b3.get() == 202u, unsignedInteger(1u), unsignedInteger(0u)), unsignedInteger(6u));
                                                                                         uy = rd16(phys + 4u);
                                                                                     },
                                                                                     [&]
@@ -1022,36 +1022,36 @@ struct UopCompile final : ComputeProgram
                                                                     },
                                                                     [&]
                                                                     {
-                                                                        ifThen((((((pfx.get() == 0u) && (is8 == 0u)) && ((off + 4u) < 0xFF8u)) && (rd8(phys + 2u) == 142u)) && ((rd8(phys + 3u) >> 6u) == 3u)) && ((((rd8(phys + 3u) >> 3u) & 3u) == 0u) || (((rd8(phys + 3u) >> 3u) & 3u) == 3u)),
+                                                                        ifThen((((((pfx.get() == 0u) && (is8.get() == 0u)) && ((off + 4u) < 0xFF8u)) && (rd8(phys + 2u) == 142u)) && ((rd8(phys + 3u) >> 6u) == 3u)) && ((((rd8(phys + 3u) >> 3u) & 3u) == 0u) || (((rd8(phys + 3u) >> 3u) & 3u) == 3u)),
                                                                             [&]
                                                                             {
-                                                                                auto m2 = rd8(phys + 3u);
-                                                                                auto sr2 = (m2 >> 3u) & 3u;
-                                                                                auto rC = m2 & 7u;
+                                                                                auto m2 = var(rd8(phys + 3u));
+                                                                                auto sr2 = (m2.get() >> 3u) & 3u;
+                                                                                auto rC = m2.get() & 7u;
                                                                                 ux = pk_c6(unsignedInteger(5u), dst, src, select(sr2 == 3u, unsignedInteger(1u), unsignedInteger(0u)), unsignedInteger(0u), unsignedInteger(4u));
                                                                                 uy = rC;
                                                                             },
                                                                             [&]
                                                                             {
-                                                                                ifThen(((((((pfx.get() == 0u) && (is8 == 0u)) && (dst != src)) && ((off + 3u) < 0xFF8u)) && ((rd8(phys + 2u) & 240u) == 64u)) && ((rd8(phys + 2u) & 7u) == src)) && clobbers_all_flags(phys + 3u, pg_base),
+                                                                                ifThen(((((((pfx.get() == 0u) && (is8.get() == 0u)) && (dst != src)) && ((off + 3u) < 0xFF8u)) && ((rd8(phys + 2u) & 240u) == 64u)) && ((rd8(phys + 2u) & 7u) == src)) && clobbers_all_flags(phys + 3u, pg_base),
                                                                                     [&]
                                                                                     {
-                                                                                        auto is_dec = select(rd8(phys + 2u) >= 72u, unsignedInteger(1u), unsignedInteger(0u));
-                                                                                        ux = pk_c6(unsignedInteger(7u), dst, src, is_dec, unsignedInteger(0u), unsignedInteger(3u));
+                                                                                        auto is_dec = var(select(rd8(phys + 2u) >= 72u, unsignedInteger(1u), unsignedInteger(0u)));
+                                                                                        ux = pk_c6(unsignedInteger(7u), dst, src, is_dec.get(), unsignedInteger(0u), unsignedInteger(3u));
                                                                                     },
                                                                                     [&]
                                                                                     {
-                                                                                        ifThen(((((pfx.get() == 0u) && (is8 == 1u)) && ((off + 4u) < 0xFF8u)) && (rd8(phys + 2u) >= 176u)) && (rd8(phys + 2u) <= 183u),
+                                                                                        ifThen(((((pfx.get() == 0u) && (is8.get() == 1u)) && ((off + 4u) < 0xFF8u)) && (rd8(phys + 2u) >= 176u)) && (rd8(phys + 2u) <= 183u),
                                                                                             [&]
                                                                                             {
-                                                                                                auto dst2 = rd8(phys + 2u) & 7u;
-                                                                                                auto imm2 = rd8(phys + 3u);
+                                                                                                auto dst2 = var(rd8(phys + 2u) & 7u);
+                                                                                                auto imm2 = var(rd8(phys + 3u));
                                                                                                 ux = pk_c6(unsignedInteger(9u), dst, src, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(4u));
-                                                                                                uy = (dst2 << 8u) | imm2;
+                                                                                                uy = (dst2.get() << 8u) | imm2.get();
                                                                                             },
                                                                                             [&]
                                                                                             {
-                                                                                                ux = pk_c0(unsignedInteger(8u), dst, unsignedInteger(8u), src, unsignedInteger(0u), is8, unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 2u, unsignedInteger(0u));
+                                                                                                ux = pk_c0(unsignedInteger(8u), dst, unsignedInteger(8u), src, unsignedInteger(0u), is8.get(), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 2u, unsignedInteger(0u));
                                                                                             });
                                                                                     });
                                                                             });
@@ -1059,64 +1059,64 @@ struct UopCompile final : ComputeProgram
                                                             },
                                                             [&]
                                                             {
-                                                                auto ea = dec_ea(p.get(), mf, rmf, seg_ovr.get());
-                                                                auto ilen = pfx.get() + (ea.w() >> 16u);
-                                                                auto disp = ea.w() & 0xFFFFu;
-                                                                ifThen(to_reg,
+                                                                auto ea = var(dec_ea(p.get(), mf, rmf, seg_ovr.get()));
+                                                                auto ilen = var(pfx.get() + (ea.get().w() >> 16u));
+                                                                auto disp = ea.get().w() & 0xFFFFu;
+                                                                ifThen(to_reg.get(),
                                                                     [&]
                                                                     {
                                                                         auto fused32 = var(false);
-                                                                        ifThen(((((is8 == 0u) && (mf == 0u)) && (rmf == 6u)) && (ea.z() == 3u)) && (((off + ilen) + 3u) < 0xFF8u),
+                                                                        ifThen(((((is8.get() == 0u) && (mf == 0u)) && (rmf == 6u)) && (ea.get().z() == 3u)) && (((off + ilen.get()) + 3u) < 0xFF8u),
                                                                             [&]
                                                                             {
-                                                                                auto b1 = rd8(phys + ilen);
-                                                                                ifThen((b1 == 161u) && (rf != 0u),
+                                                                                auto b1 = var(rd8(phys + ilen.get()));
+                                                                                ifThen((b1.get() == 161u) && (rf != 0u),
                                                                                     [&]
                                                                                     {
-                                                                                        auto d2 = rd16((phys + ilen) + 1u);
-                                                                                        ifThen((disp < 0xFFFCu) && (d2 == ((disp + 2u) & 0xFFFFu)),
+                                                                                        auto d2 = var(rd16((phys + ilen.get()) + 1u));
+                                                                                        ifThen((disp < 0xFFFCu) && (d2.get() == ((disp + 2u) & 0xFFFFu)),
                                                                                             [&]
                                                                                             {
-                                                                                                ux = pk_c6(unsignedInteger(8u), rf, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), ilen + 3u);
+                                                                                                ux = pk_c6(unsignedInteger(8u), rf, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), ilen.get() + 3u);
                                                                                                 uy = 0x30000u | disp;
                                                                                                 fused32 = true;
                                                                                             },
                                                                                             [&]
                                                                                             {
-                                                                                                ifThen(((disp >= 2u) && (disp <= 0xFFFDu)) && (d2 == ((disp - 2u) & 0xFFFFu)),
+                                                                                                ifThen(((disp >= 2u) && (disp <= 0xFFFDu)) && (d2.get() == ((disp - 2u) & 0xFFFFu)),
                                                                                                     [&]
                                                                                                     {
-                                                                                                        ux = pk_c6(unsignedInteger(8u), unsignedInteger(0u), rf, unsignedInteger(0u), unsignedInteger(0u), ilen + 3u);
-                                                                                                        uy = 0x30000u | d2;
+                                                                                                        ux = pk_c6(unsignedInteger(8u), unsignedInteger(0u), rf, unsignedInteger(0u), unsignedInteger(0u), ilen.get() + 3u);
+                                                                                                        uy = 0x30000u | d2.get();
                                                                                                         fused32 = true;
                                                                                                     });
                                                                                             });
                                                                                     },
                                                                                     [&]
                                                                                     {
-                                                                                        ifThen((b1 == 139u) && (((off + ilen) + 4u) < 0xFF8u),
+                                                                                        ifThen((b1.get() == 139u) && (((off + ilen.get()) + 4u) < 0xFF8u),
                                                                                             [&]
                                                                                             {
-                                                                                                auto m2 = rd8((phys + ilen) + 1u);
-                                                                                                auto rf2 = (m2 >> 3u) & 7u;
-                                                                                                ifThen(((m2 & 199u) == 6u) && (rf2 != rf),
+                                                                                                auto m2 = var(rd8((phys + ilen.get()) + 1u));
+                                                                                                auto rf2 = (m2.get() >> 3u) & 7u;
+                                                                                                ifThen(((m2.get() & 199u) == 6u) && (rf2 != rf),
                                                                                                     [&]
                                                                                                     {
-                                                                                                        auto d2 = rd16((phys + ilen) + 2u);
-                                                                                                        ifThen((disp < 0xFFFCu) && (d2 == ((disp + 2u) & 0xFFFFu)),
+                                                                                                        auto d2 = var(rd16((phys + ilen.get()) + 2u));
+                                                                                                        ifThen((disp < 0xFFFCu) && (d2.get() == ((disp + 2u) & 0xFFFFu)),
                                                                                                             [&]
                                                                                                             {
-                                                                                                                ux = pk_c6(unsignedInteger(8u), rf, rf2, unsignedInteger(0u), unsignedInteger(0u), ilen + 4u);
+                                                                                                                ux = pk_c6(unsignedInteger(8u), rf, rf2, unsignedInteger(0u), unsignedInteger(0u), ilen.get() + 4u);
                                                                                                                 uy = 0x30000u | disp;
                                                                                                                 fused32 = true;
                                                                                                             },
                                                                                                             [&]
                                                                                                             {
-                                                                                                                ifThen(((disp >= 2u) && (disp <= 0xFFFDu)) && (d2 == ((disp - 2u) & 0xFFFFu)),
+                                                                                                                ifThen(((disp >= 2u) && (disp <= 0xFFFDu)) && (d2.get() == ((disp - 2u) & 0xFFFFu)),
                                                                                                                     [&]
                                                                                                                     {
-                                                                                                                        ux = pk_c6(unsignedInteger(8u), rf2, rf, unsignedInteger(0u), unsignedInteger(0u), ilen + 4u);
-                                                                                                                        uy = 0x30000u | d2;
+                                                                                                                        ux = pk_c6(unsignedInteger(8u), rf2, rf, unsignedInteger(0u), unsignedInteger(0u), ilen.get() + 4u);
+                                                                                                                        uy = 0x30000u | d2.get();
                                                                                                                         fused32 = true;
                                                                                                                     });
                                                                                                             });
@@ -1127,13 +1127,13 @@ struct UopCompile final : ComputeProgram
                                                                         ifThen(!fused32.get(),
                                                                             [&]
                                                                             {
-                                                                                ux = pk_c1(unsignedInteger(8u), rf, ea.x(), ea.y(), ea.z(), is8, unsignedInteger(0u), ilen);
+                                                                                ux = pk_c1(unsignedInteger(8u), rf, ea.get().x(), ea.get().y(), ea.get().z(), is8.get(), unsignedInteger(0u), ilen.get());
                                                                                 uy = disp;
                                                                             });
                                                                     },
                                                                     [&]
                                                                     {
-                                                                        ux = pk_c2(unsignedInteger(8u), rf, ea.x(), ea.y(), ea.z(), is8, unsignedInteger(0u), ilen);
+                                                                        ux = pk_c2(unsignedInteger(8u), rf, ea.get().x(), ea.get().y(), ea.get().z(), is8.get(), unsignedInteger(0u), ilen.get());
                                                                         uy = disp;
                                                                     });
                                                             });
@@ -1151,9 +1151,9 @@ struct UopCompile final : ComputeProgram
                                                                     },
                                                                     [&]
                                                                     {
-                                                                        auto ea = dec_ea(p.get(), mf, rmf, seg_ovr.get());
-                                                                        ux = pk_c2(unsignedInteger(11u), sr, ea.x(), ea.y(), ea.z(), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + (ea.w() >> 16u));
-                                                                        uy = ea.w() & 0xFFFFu;
+                                                                        auto ea = var(dec_ea(p.get(), mf, rmf, seg_ovr.get()));
+                                                                        ux = pk_c2(unsignedInteger(11u), sr, ea.get().x(), ea.get().y(), ea.get().z(), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + (ea.get().w() >> 16u));
+                                                                        uy = ea.get().w() & 0xFFFFu;
                                                                     });
                                                             },
                                                             [&]
@@ -1161,9 +1161,9 @@ struct UopCompile final : ComputeProgram
                                                                 ifThen((op.get() == 141u) && (mf != 3u),
                                                                     [&]
                                                                     {
-                                                                        auto ea = dec_ea(p.get(), mf, rmf, seg_ovr.get());
-                                                                        ux = pk_c1(unsignedInteger(9u), rf, ea.x(), ea.y(), ea.z(), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + (ea.w() >> 16u));
-                                                                        uy = ea.w() & 0xFFFFu;
+                                                                        auto ea = var(dec_ea(p.get(), mf, rmf, seg_ovr.get()));
+                                                                        ux = pk_c1(unsignedInteger(9u), rf, ea.get().x(), ea.get().y(), ea.get().z(), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + (ea.get().w() >> 16u));
+                                                                        uy = ea.get().w() & 0xFFFFu;
                                                                     },
                                                                     [&]
                                                                     {
@@ -1178,9 +1178,9 @@ struct UopCompile final : ComputeProgram
                                                                                     },
                                                                                     [&]
                                                                                     {
-                                                                                        auto ea = dec_ea(p.get(), mf, rmf, seg_ovr.get());
-                                                                                        ux = pk_c1(unsignedInteger(12u), sr, ea.x(), ea.y(), ea.z(), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + (ea.w() >> 16u));
-                                                                                        uy = ea.w() & 0xFFFFu;
+                                                                                        auto ea = var(dec_ea(p.get(), mf, rmf, seg_ovr.get()));
+                                                                                        ux = pk_c1(unsignedInteger(12u), sr, ea.get().x(), ea.get().y(), ea.get().z(), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + (ea.get().w() >> 16u));
+                                                                                        uy = ea.get().w() & 0xFFFFu;
                                                                                     });
                                                                             });
                                                                     });
@@ -1223,10 +1223,10 @@ struct UopCompile final : ComputeProgram
                                                         ifThen(op.get() == 154u,
                                                             [&]
                                                             {
-                                                                auto off16 = rd16(p.get() + 1u);
-                                                                auto seg16 = rd16(p.get() + 3u);
+                                                                auto off16 = var(rd16(p.get() + 1u));
+                                                                auto seg16 = var(rd16(p.get() + 3u));
                                                                 ux = pk_c3(unsignedInteger(9u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 5u);
-                                                                uy = off16 | (seg16 << 16u);
+                                                                uy = off16.get() | (seg16.get() << 16u);
                                                             },
                                                             [&]
                                                             {
@@ -1270,50 +1270,50 @@ struct UopCompile final : ComputeProgram
                         ifThen(op.get() <= 163u,
                             [&]
                             {
-                                auto is8 = select((op.get() & 1u) != 0u, unsignedInteger(0u), unsignedInteger(1u));
-                                auto seg = select(seg_ovr.get() >= 0, toUInt(seg_ovr.get()), 3u);
-                                auto moff = rd16(p.get() + 1u);
+                                auto is8 = var(select((op.get() & 1u) != 0u, unsignedInteger(0u), unsignedInteger(1u)));
+                                auto seg = var(select(seg_ovr.get() >= 0, toUInt(seg_ovr.get()), 3u));
+                                auto moff = var(rd16(p.get() + 1u));
                                 ifThen(op.get() < 162u,
                                     [&]
                                     {
-                                        ux = pk_c1(unsignedInteger(8u), unsignedInteger(0u), unsignedInteger(8u), unsignedInteger(8u), seg, is8, unsignedInteger(0u), pfx.get() + 3u);
+                                        ux = pk_c1(unsignedInteger(8u), unsignedInteger(0u), unsignedInteger(8u), unsignedInteger(8u), seg.get(), is8.get(), unsignedInteger(0u), pfx.get() + 3u);
                                     },
                                     [&]
                                     {
-                                        ux = pk_c2(unsignedInteger(8u), unsignedInteger(0u), unsignedInteger(8u), unsignedInteger(8u), seg, is8, unsignedInteger(0u), pfx.get() + 3u);
+                                        ux = pk_c2(unsignedInteger(8u), unsignedInteger(0u), unsignedInteger(8u), unsignedInteger(8u), seg.get(), is8.get(), unsignedInteger(0u), pfx.get() + 3u);
                                     });
-                                uy = moff;
+                                uy = moff.get();
                             },
                             [&]
                             {
                                 ifThen((op.get() == 164u) || (op.get() == 165u),
                                     [&]
                                     {
-                                        auto seg = select(seg_ovr.get() >= 0, toUInt(seg_ovr.get()), 3u);
-                                        ux = pk_c4(select(op.get() == 165u, unsignedInteger(1u), unsignedInteger(0u)), seg, pfx.get() + 1u);
+                                        auto seg = var(select(seg_ovr.get() >= 0, toUInt(seg_ovr.get()), 3u));
+                                        ux = pk_c4(select(op.get() == 165u, unsignedInteger(1u), unsignedInteger(0u)), seg.get(), pfx.get() + 1u);
                                     },
                                     [&]
                                     {
                                         ifThen((op.get() == 168u) || (op.get() == 169u),
                                             [&]
                                             {
-                                                auto is8 = select(op.get() == 169u, unsignedInteger(0u), unsignedInteger(1u));
-                                                auto imm = select(is8 == 1u, rd8(p.get() + 1u), rd16(p.get() + 1u));
-                                                auto ilen = pfx.get() + select(is8 == 1u, unsignedInteger(2u), unsignedInteger(3u));
-                                                auto nxt = rd8(phys + ilen);
-                                                ifThen(((nxt & 240u) == 112u) && (((off + ilen) + 2u) < 0xFF8u),
+                                                auto is8 = var(select(op.get() == 169u, unsignedInteger(0u), unsignedInteger(1u)));
+                                                auto imm = var(select(is8.get() == 1u, rd8(p.get() + 1u), rd16(p.get() + 1u)));
+                                                auto ilen = var(pfx.get() + select(is8.get() == 1u, unsignedInteger(2u), unsignedInteger(3u)));
+                                                auto nxt = var(rd8(phys + ilen.get()));
+                                                ifThen(((nxt.get() & 240u) == 112u) && (((off + ilen.get()) + 2u) < 0xFF8u),
                                                     [&]
                                                     {
-                                                        auto srel = sxt8(rd8((phys + ilen) + 1u));
-                                                        auto tot = ilen + 2u;
-                                                        auto delta = (tot + srel) & 0xFFFFu;
-                                                        ux = pk_c0(unsignedInteger(4u), unsignedInteger(9u), unsignedInteger(0u), unsignedInteger(8u), unsignedInteger(1u), is8, unsignedInteger(1u), nxt & 15u, tot, unsignedInteger(1u));
-                                                        uy = imm | (delta << 16u);
+                                                        auto srel = var(sxt8(rd8((phys + ilen.get()) + 1u)));
+                                                        auto tot = ilen.get() + 2u;
+                                                        auto delta = (tot + srel.get()) & 0xFFFFu;
+                                                        ux = pk_c0(unsignedInteger(4u), unsignedInteger(9u), unsignedInteger(0u), unsignedInteger(8u), unsignedInteger(1u), is8.get(), unsignedInteger(1u), nxt.get() & 15u, tot, unsignedInteger(1u));
+                                                        uy = imm.get() | (delta << 16u);
                                                     },
                                                     [&]
                                                     {
-                                                        ux = pk_c0(unsignedInteger(4u), unsignedInteger(9u), unsignedInteger(0u), unsignedInteger(8u), unsignedInteger(1u), is8, unsignedInteger(0u), unsignedInteger(0u), ilen, unsignedInteger(1u));
-                                                        uy = imm;
+                                                        ux = pk_c0(unsignedInteger(4u), unsignedInteger(9u), unsignedInteger(0u), unsignedInteger(8u), unsignedInteger(1u), is8.get(), unsignedInteger(0u), unsignedInteger(0u), ilen.get(), unsignedInteger(1u));
+                                                        uy = imm.get();
                                                     });
                                             },
                                             [&]
@@ -1328,8 +1328,8 @@ struct UopCompile final : ComputeProgram
                                                         ifThen((op.get() == 172u) || (op.get() == 173u),
                                                             [&]
                                                             {
-                                                                auto seg = select(seg_ovr.get() >= 0, toUInt(seg_ovr.get()), 3u);
-                                                                ux = pk_c4(select(op.get() == 173u, unsignedInteger(5u), unsignedInteger(4u)), seg, pfx.get() + 1u);
+                                                                auto seg = var(select(seg_ovr.get() >= 0, toUInt(seg_ovr.get()), 3u));
+                                                                ux = pk_c4(select(op.get() == 173u, unsignedInteger(5u), unsignedInteger(4u)), seg.get(), pfx.get() + 1u);
                                                             });
                                                     });
                                             });
@@ -1355,24 +1355,24 @@ struct UopCompile final : ComputeProgram
                         ifThen((op.get() == 192u) || (op.get() == 193u),
                             [&]
                             {
-                                auto m = rd8(p.get() + 1u);
-                                auto mf = m >> 6u;
-                                auto rf = (m >> 3u) & 7u;
-                                auto rmf = m & 7u;
-                                auto is8 = select(op.get() == 193u, unsignedInteger(0u), unsignedInteger(1u));
+                                auto m = var(rd8(p.get() + 1u));
+                                auto mf = m.get() >> 6u;
+                                auto rf = (m.get() >> 3u) & 7u;
+                                auto rmf = m.get() & 7u;
+                                auto is8 = var(select(op.get() == 193u, unsignedInteger(0u), unsignedInteger(1u)));
                                 ifThen(mf == 3u,
                                     [&]
                                     {
-                                        auto cnt = rd8(p.get() + 2u) & 31u;
+                                        auto cnt = var(rd8(p.get() + 2u) & 31u);
                                         ifThen((rf == 2u) || (rf == 3u),
                                             [&]
                                             {
-                                                ux = pk_c3(unsignedInteger(17u), rmf, rf, unsignedInteger(0u), unsignedInteger(0u), is8, unsignedInteger(1u), pfx.get() + 3u);
-                                                uy = cnt;
+                                                ux = pk_c3(unsignedInteger(17u), rmf, rf, unsignedInteger(0u), unsignedInteger(0u), is8.get(), unsignedInteger(1u), pfx.get() + 3u);
+                                                uy = cnt.get();
                                             },
                                             [&]
                                             {
-                                                ifThen(cnt < select(is8 == 1u, unsignedInteger(8u), unsignedInteger(16u)),
+                                                ifThen(cnt.get() < select(is8.get() == 1u, unsignedInteger(8u), unsignedInteger(16u)),
                                                     [&]
                                                     {
                                                         auto aop = var(9u);
@@ -1405,8 +1405,8 @@ struct UopCompile final : ComputeProgram
                                                                             });
                                                                     });
                                                             });
-                                                        ux = pk_c0(aop.get(), rmf, rmf, unsignedInteger(8u), unsignedInteger(1u), is8, unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 3u, unsignedInteger(3u));
-                                                        uy = cnt;
+                                                        ux = pk_c0(aop.get(), rmf, rmf, unsignedInteger(8u), unsignedInteger(1u), is8.get(), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 3u, unsignedInteger(3u));
+                                                        uy = cnt.get();
                                                     });
                                             });
                                     });
@@ -1424,16 +1424,16 @@ struct UopCompile final : ComputeProgram
                                         ifThen((op.get() == 196u) || (op.get() == 197u),
                                             [&]
                                             {
-                                                auto m = rd8(p.get() + 1u);
-                                                auto mf = m >> 6u;
-                                                auto rf = (m >> 3u) & 7u;
-                                                auto rmf = m & 7u;
+                                                auto m = var(rd8(p.get() + 1u));
+                                                auto mf = m.get() >> 6u;
+                                                auto rf = (m.get() >> 3u) & 7u;
+                                                auto rmf = m.get() & 7u;
                                                 ifThen(mf != 3u,
                                                     [&]
                                                     {
-                                                        auto ea = dec_ea(p.get(), mf, rmf, seg_ovr.get());
-                                                        ux = pk_c1(select(op.get() == 197u, unsignedInteger(11u), unsignedInteger(10u)), rf, ea.x(), ea.y(), ea.z(), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + (ea.w() >> 16u));
-                                                        uy = ea.w() & 0xFFFFu;
+                                                        auto ea = var(dec_ea(p.get(), mf, rmf, seg_ovr.get()));
+                                                        ux = pk_c1(select(op.get() == 197u, unsignedInteger(11u), unsignedInteger(10u)), rf, ea.get().x(), ea.get().y(), ea.get().z(), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + (ea.get().w() >> 16u));
+                                                        uy = ea.get().w() & 0xFFFFu;
                                                     });
                                             },
                                             [&]
@@ -1441,33 +1441,33 @@ struct UopCompile final : ComputeProgram
                                                 ifThen((op.get() == 198u) || (op.get() == 199u),
                                                     [&]
                                                     {
-                                                        auto m = rd8(p.get() + 1u);
-                                                        auto mf = m >> 6u;
-                                                        auto rf = (m >> 3u) & 7u;
-                                                        auto rmf = m & 7u;
-                                                        auto is8 = select(op.get() == 199u, unsignedInteger(0u), unsignedInteger(1u));
+                                                        auto m = var(rd8(p.get() + 1u));
+                                                        auto mf = m.get() >> 6u;
+                                                        auto rf = (m.get() >> 3u) & 7u;
+                                                        auto rmf = m.get() & 7u;
+                                                        auto is8 = var(select(op.get() == 199u, unsignedInteger(0u), unsignedInteger(1u)));
                                                         ifThen(rf == 0u,
                                                             [&]
                                                             {
                                                                 ifThen(mf == 3u,
                                                                     [&]
                                                                     {
-                                                                        auto imm = select(is8 == 1u, rd8(p.get() + 2u), rd16(p.get() + 2u));
-                                                                        ux = pk_c0(unsignedInteger(8u), rmf, unsignedInteger(8u), unsignedInteger(8u), unsignedInteger(1u), is8, unsignedInteger(0u), unsignedInteger(0u), pfx.get() + select(is8 == 1u, unsignedInteger(3u), unsignedInteger(4u)), unsignedInteger(0u));
-                                                                        uy = imm;
+                                                                        auto imm = var(select(is8.get() == 1u, rd8(p.get() + 2u), rd16(p.get() + 2u)));
+                                                                        ux = pk_c0(unsignedInteger(8u), rmf, unsignedInteger(8u), unsignedInteger(8u), unsignedInteger(1u), is8.get(), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + select(is8.get() == 1u, unsignedInteger(3u), unsignedInteger(4u)), unsignedInteger(0u));
+                                                                        uy = imm.get();
                                                                     },
                                                                     [&]
                                                                     {
-                                                                        auto ea = dec_ea(p.get(), mf, rmf, seg_ovr.get());
-                                                                        auto mlen = ea.w() >> 16u;
-                                                                        auto disp = ea.w() & 0xFFFFu;
-                                                                        auto imm = select(is8 == 1u, rd8(p.get() + mlen), rd16(p.get() + mlen));
-                                                                        auto ilen = (pfx.get() + mlen) + select(is8 == 1u, unsignedInteger(1u), unsignedInteger(2u));
-                                                                        ifThen(ilen <= 15u,
+                                                                        auto ea = var(dec_ea(p.get(), mf, rmf, seg_ovr.get()));
+                                                                        auto mlen = ea.get().w() >> 16u;
+                                                                        auto disp = ea.get().w() & 0xFFFFu;
+                                                                        auto imm = var(select(is8.get() == 1u, rd8(p.get() + mlen), rd16(p.get() + mlen)));
+                                                                        auto ilen = var((pfx.get() + mlen) + select(is8.get() == 1u, unsignedInteger(1u), unsignedInteger(2u)));
+                                                                        ifThen(ilen.get() <= 15u,
                                                                             [&]
                                                                             {
-                                                                                ux = pk_c2(unsignedInteger(8u), unsignedInteger(0u), ea.x(), ea.y(), ea.z(), is8, unsignedInteger(1u), ilen);
-                                                                                uy = disp | (imm << 16u);
+                                                                                ux = pk_c2(unsignedInteger(8u), unsignedInteger(0u), ea.get().x(), ea.get().y(), ea.get().z(), is8.get(), unsignedInteger(1u), ilen.get());
+                                                                                uy = disp | (imm.get() << 16u);
                                                                             });
                                                                     });
                                                             });
@@ -1477,8 +1477,8 @@ struct UopCompile final : ComputeProgram
                                                         ifThen(op.get() == 200u,
                                                             [&]
                                                             {
-                                                                auto lvl = rd8(p.get() + 3u) & 31u;
-                                                                ifThen(lvl == 0u,
+                                                                auto lvl = var(rd8(p.get() + 3u) & 31u);
+                                                                ifThen(lvl.get() == 0u,
                                                                     [&]
                                                                     {
                                                                         ux = pk_c6(unsignedInteger(11u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 4u);
@@ -1490,18 +1490,18 @@ struct UopCompile final : ComputeProgram
                                                                 ifThen(op.get() == 201u,
                                                                     [&]
                                                                     {
-                                                                        auto b1 = rd8((phys + pfx.get()) + 1u);
-                                                                        ifThen(((pfx.get() == 0u) && ((off + 2u) < 0xFF8u)) && ((b1 == 195u) || (b1 == 203u)),
+                                                                        auto b1 = var(rd8((phys + pfx.get()) + 1u));
+                                                                        ifThen(((pfx.get() == 0u) && ((off + 2u) < 0xFF8u)) && ((b1.get() == 195u) || (b1.get() == 203u)),
                                                                             [&]
                                                                             {
-                                                                                ux = pk_c6(unsignedInteger(3u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(1u), select(b1 == 203u, unsignedInteger(1u), unsignedInteger(0u)), unsignedInteger(2u));
+                                                                                ux = pk_c6(unsignedInteger(3u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(1u), select(b1.get() == 203u, unsignedInteger(1u), unsignedInteger(0u)), unsignedInteger(2u));
                                                                             },
                                                                             [&]
                                                                             {
-                                                                                ifThen(((pfx.get() == 0u) && ((off + 4u) < 0xFF8u)) && ((b1 == 194u) || (b1 == 202u)),
+                                                                                ifThen(((pfx.get() == 0u) && ((off + 4u) < 0xFF8u)) && ((b1.get() == 194u) || (b1.get() == 202u)),
                                                                                     [&]
                                                                                     {
-                                                                                        ux = pk_c6(unsignedInteger(3u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(1u), select(b1 == 202u, unsignedInteger(1u), unsignedInteger(0u)), unsignedInteger(4u));
+                                                                                        ux = pk_c6(unsignedInteger(3u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(1u), select(b1.get() == 202u, unsignedInteger(1u), unsignedInteger(0u)), unsignedInteger(4u));
                                                                                         uy = rd16(phys + 2u);
                                                                                     },
                                                                                     [&]
@@ -1547,19 +1547,19 @@ struct UopCompile final : ComputeProgram
                         ifThen((op.get() >= 208u) && (op.get() <= 211u),
                             [&]
                             {
-                                auto m = rd8(p.get() + 1u);
-                                auto mf = m >> 6u;
-                                auto rf = (m >> 3u) & 7u;
-                                auto rmf = m & 7u;
-                                auto is8 = select((op.get() & 1u) != 0u, unsignedInteger(0u), unsignedInteger(1u));
-                                auto by_cl = op.get() >= 210u;
+                                auto m = var(rd8(p.get() + 1u));
+                                auto mf = m.get() >> 6u;
+                                auto rf = (m.get() >> 3u) & 7u;
+                                auto rmf = m.get() & 7u;
+                                auto is8 = var(select((op.get() & 1u) != 0u, unsignedInteger(0u), unsignedInteger(1u)));
+                                auto by_cl = var(op.get() >= 210u);
                                 ifThen(mf == 3u,
                                     [&]
                                     {
                                         ifThen((rf == 2u) || (rf == 3u),
                                             [&]
                                             {
-                                                ux = pk_c3(unsignedInteger(17u), rmf, rf, unsignedInteger(0u), unsignedInteger(0u), is8, select(by_cl, unsignedInteger(0u), unsignedInteger(1u)), pfx.get() + 2u);
+                                                ux = pk_c3(unsignedInteger(17u), rmf, rf, unsignedInteger(0u), unsignedInteger(0u), is8.get(), select(by_cl.get(), unsignedInteger(0u), unsignedInteger(1u)), pfx.get() + 2u);
                                                 uy = 1u;
                                             },
                                             [&]
@@ -1594,7 +1594,7 @@ struct UopCompile final : ComputeProgram
                                                                     });
                                                             });
                                                     });
-                                                ifThen(!by_cl,
+                                                ifThen(!by_cl.get(),
                                                     [&]
                                                     {
                                                         ifThen(((((((pfx.get() == 0u) && (op.get() == 209u)) && (rf == 4u)) && ((off + 4u) < 0xFF8u)) && (rd8(p.get() + 2u) == 209u)) && ((rd8(p.get() + 3u) & 248u) == 208u)) && ((rd8(p.get() + 3u) & 7u) != rmf),
@@ -1617,7 +1617,7 @@ struct UopCompile final : ComputeProgram
                                                                                 },
                                                                                 [&]
                                                                                 {
-                                                                                    ifThen((((off + ((k.get() + 1u) * 2u)) < 0xFF8u) && (rd8(p.get() + (k.get() * 2u)) == op.get())) && (rd8((p.get() + (k.get() * 2u)) + 1u) == m),
+                                                                                    ifThen((((off + ((k.get() + 1u) * 2u)) < 0xFF8u) && (rd8(p.get() + (k.get() * 2u)) == op.get())) && (rd8((p.get() + (k.get() * 2u)) + 1u) == m.get()),
                                                                                         [&]
                                                                                         {
                                                                                             cnt = cnt.get() + 1u;
@@ -1629,14 +1629,14 @@ struct UopCompile final : ComputeProgram
                                                                                 });
                                                                         }
                                                                     });
-                                                                auto tot = pfx.get() + (cnt.get() * 2u);
-                                                                ux = pk_c0(aop.get(), rmf, rmf, unsignedInteger(8u), unsignedInteger(1u), is8, unsignedInteger(0u), unsignedInteger(0u), tot, unsignedInteger(3u));
+                                                                auto tot = var(pfx.get() + (cnt.get() * 2u));
+                                                                ux = pk_c0(aop.get(), rmf, rmf, unsignedInteger(8u), unsignedInteger(1u), is8.get(), unsignedInteger(0u), unsignedInteger(0u), tot.get(), unsignedInteger(3u));
                                                                 uy = cnt.get();
                                                             });
                                                     },
                                                     [&]
                                                     {
-                                                        ux = pk_c0(aop.get(), rmf, rmf, unsignedInteger(1u), unsignedInteger(0u), is8, unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 2u, unsignedInteger(3u));
+                                                        ux = pk_c0(aop.get(), rmf, rmf, unsignedInteger(1u), unsignedInteger(0u), is8.get(), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 2u, unsignedInteger(3u));
                                                     });
                                             });
                                     },
@@ -1645,13 +1645,13 @@ struct UopCompile final : ComputeProgram
                                         ifThen((rf != 2u) && (rf != 3u),
                                             [&]
                                             {
-                                                auto ea = dec_ea(p.get(), mf, rmf, seg_ovr.get());
-                                                auto ilen = pfx.get() + (ea.w() >> 16u);
-                                                ifThen(ilen <= 15u,
+                                                auto ea = var(dec_ea(p.get(), mf, rmf, seg_ovr.get()));
+                                                auto ilen = var(pfx.get() + (ea.get().w() >> 16u));
+                                                ifThen(ilen.get() <= 15u,
                                                     [&]
                                                     {
-                                                        ux = pk_c3(unsignedInteger(19u), rf, ea.x(), ea.y(), ea.z(), is8, select(by_cl, unsignedInteger(0u), unsignedInteger(1u)), ilen);
-                                                        uy = (ea.w() & 0xFFFFu) | 0x10000u;
+                                                        ux = pk_c3(unsignedInteger(19u), rf, ea.get().x(), ea.get().y(), ea.get().z(), is8.get(), select(by_cl.get(), unsignedInteger(0u), unsignedInteger(1u)), ilen.get());
+                                                        uy = (ea.get().w() & 0xFFFFu) | 0x10000u;
                                                     });
                                             });
                                     });
@@ -1662,32 +1662,32 @@ struct UopCompile final : ComputeProgram
                         ifThen(op.get() == 226u,
                             [&]
                             {
-                                auto ilen = pfx.get() + 2u;
-                                auto delta = (ilen + sxt8(rd8(p.get() + 1u))) & 0xFFFFu;
-                                ux = pk_c0(unsignedInteger(5u), unsignedInteger(1u), unsignedInteger(1u), unsignedInteger(8u), unsignedInteger(1u), unsignedInteger(0u), unsignedInteger(1u), unsignedInteger(5u), ilen, unsignedInteger(0u));
-                                uy = 1u | (delta << 16u);
+                                auto ilen = var(pfx.get() + 2u);
+                                auto delta = var((ilen.get() + sxt8(rd8(p.get() + 1u))) & 0xFFFFu);
+                                ux = pk_c0(unsignedInteger(5u), unsignedInteger(1u), unsignedInteger(1u), unsignedInteger(8u), unsignedInteger(1u), unsignedInteger(0u), unsignedInteger(1u), unsignedInteger(5u), ilen.get(), unsignedInteger(0u));
+                                uy = 1u | (delta.get() << 16u);
                             },
                             [&]
                             {
                                 ifThen(op.get() == 227u,
                                     [&]
                                     {
-                                        auto ilen = pfx.get() + 2u;
-                                        auto delta = (ilen + sxt8(rd8(p.get() + 1u))) & 0xFFFFu;
-                                        ux = pk_c0(unsignedInteger(8u), unsignedInteger(9u), unsignedInteger(8u), unsignedInteger(1u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(1u), unsignedInteger(4u), ilen, unsignedInteger(0u));
-                                        uy = delta << 16u;
+                                        auto ilen = var(pfx.get() + 2u);
+                                        auto delta = var((ilen.get() + sxt8(rd8(p.get() + 1u))) & 0xFFFFu);
+                                        ux = pk_c0(unsignedInteger(8u), unsignedInteger(9u), unsignedInteger(8u), unsignedInteger(1u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(1u), unsignedInteger(4u), ilen.get(), unsignedInteger(0u));
+                                        uy = delta.get() << 16u;
                                     },
                                     [&]
                                     {
                                         ifThen(op.get() == 228u,
                                             [&]
                                             {
-                                                auto port = rd8(p.get() + 1u);
-                                                ifThen(port == 97u,
+                                                auto port = var(rd8(p.get() + 1u));
+                                                ifThen(port.get() == 97u,
                                                     [&]
                                                     {
                                                         ux = pk_c4(unsignedInteger(15u), unsignedInteger(0u), pfx.get() + 2u);
-                                                        uy = port;
+                                                        uy = port.get();
                                                     });
                                             },
                                             [&]
@@ -1695,12 +1695,12 @@ struct UopCompile final : ComputeProgram
                                                 ifThen(op.get() == 230u,
                                                     [&]
                                                     {
-                                                        auto port = rd8(p.get() + 1u);
-                                                        ifThen((port == 32u) || (port == 97u),
+                                                        auto port = var(rd8(p.get() + 1u));
+                                                        ifThen((port.get() == 32u) || (port.get() == 97u),
                                                             [&]
                                                             {
                                                                 ux = pk_c4(unsignedInteger(15u), unsignedInteger(1u), pfx.get() + 2u);
-                                                                uy = port;
+                                                                uy = port.get();
                                                             });
                                                     },
                                                     [&]
@@ -1716,30 +1716,30 @@ struct UopCompile final : ComputeProgram
                                                                 ifThen(op.get() == 233u,
                                                                     [&]
                                                                     {
-                                                                        auto ilen = pfx.get() + 3u;
-                                                                        auto delta = (ilen + rd16(p.get() + 1u)) & 0xFFFFu;
-                                                                        ux = pk_c0(unsignedInteger(15u), unsignedInteger(9u), unsignedInteger(8u), unsignedInteger(8u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), ilen, unsignedInteger(0u));
-                                                                        uy = delta << 16u;
+                                                                        auto ilen = var(pfx.get() + 3u);
+                                                                        auto delta = var((ilen.get() + rd16(p.get() + 1u)) & 0xFFFFu);
+                                                                        ux = pk_c0(unsignedInteger(15u), unsignedInteger(9u), unsignedInteger(8u), unsignedInteger(8u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), ilen.get(), unsignedInteger(0u));
+                                                                        uy = delta.get() << 16u;
                                                                     },
                                                                     [&]
                                                                     {
                                                                         ifThen(op.get() == 234u,
                                                                             [&]
                                                                             {
-                                                                                auto off16 = rd16(p.get() + 1u);
-                                                                                auto seg16 = rd16(p.get() + 3u);
+                                                                                auto off16 = var(rd16(p.get() + 1u));
+                                                                                auto seg16 = var(rd16(p.get() + 3u));
                                                                                 ux = pk_c3(unsignedInteger(10u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 5u);
-                                                                                uy = off16 | (seg16 << 16u);
+                                                                                uy = off16.get() | (seg16.get() << 16u);
                                                                             },
                                                                             [&]
                                                                             {
                                                                                 ifThen(op.get() == 235u,
                                                                                     [&]
                                                                                     {
-                                                                                        auto ilen = pfx.get() + 2u;
-                                                                                        auto delta = (ilen + sxt8(rd8(p.get() + 1u))) & 0xFFFFu;
-                                                                                        ux = pk_c0(unsignedInteger(15u), unsignedInteger(9u), unsignedInteger(8u), unsignedInteger(8u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), ilen, unsignedInteger(0u));
-                                                                                        uy = delta << 16u;
+                                                                                        auto ilen = var(pfx.get() + 2u);
+                                                                                        auto delta = var((ilen.get() + sxt8(rd8(p.get() + 1u))) & 0xFFFFu);
+                                                                                        ux = pk_c0(unsignedInteger(15u), unsignedInteger(9u), unsignedInteger(8u), unsignedInteger(8u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), ilen.get(), unsignedInteger(0u));
+                                                                                        uy = delta.get() << 16u;
                                                                                     },
                                                                                     [&]
                                                                                     {
@@ -1797,37 +1797,37 @@ struct UopCompile final : ComputeProgram
                                 ifThen(op.get() == 243u,
                                     [&]
                                     {
-                                        auto sub = rd8(p.get() + 1u);
-                                        auto seg = select(seg_ovr.get() >= 0, toUInt(seg_ovr.get()), 3u);
-                                        ifThen(sub == 164u,
+                                        auto sub = var(rd8(p.get() + 1u));
+                                        auto seg = var(select(seg_ovr.get() >= 0, toUInt(seg_ovr.get()), 3u));
+                                        ifThen(sub.get() == 164u,
                                             [&]
                                             {
-                                                ux = pk_c4(unsignedInteger(6u), seg, pfx.get() + 2u);
+                                                ux = pk_c4(unsignedInteger(6u), seg.get(), pfx.get() + 2u);
                                             },
                                             [&]
                                             {
-                                                ifThen(sub == 165u,
+                                                ifThen(sub.get() == 165u,
                                                     [&]
                                                     {
-                                                        ux = pk_c4(unsignedInteger(7u), seg, pfx.get() + 2u);
+                                                        ux = pk_c4(unsignedInteger(7u), seg.get(), pfx.get() + 2u);
                                                     },
                                                     [&]
                                                     {
-                                                        ifThen(sub == 170u,
+                                                        ifThen(sub.get() == 170u,
                                                             [&]
                                                             {
                                                                 ux = pk_c4(unsignedInteger(8u), unsignedInteger(0u), pfx.get() + 2u);
                                                             },
                                                             [&]
                                                             {
-                                                                ifThen(sub == 171u,
+                                                                ifThen(sub.get() == 171u,
                                                                     [&]
                                                                     {
                                                                         ux = pk_c4(unsignedInteger(9u), unsignedInteger(0u), pfx.get() + 2u);
                                                                     },
                                                                     [&]
                                                                     {
-                                                                        ifThen(sub == 174u,
+                                                                        ifThen(sub.get() == 174u,
                                                                             [&]
                                                                             {
                                                                                 ux = pk_c4(unsignedInteger(15u), unsignedInteger(3u), pfx.get() + 2u);
@@ -1842,47 +1842,47 @@ struct UopCompile final : ComputeProgram
                                         ifThen((op.get() == 246u) || (op.get() == 247u),
                                             [&]
                                             {
-                                                auto m = rd8(p.get() + 1u);
-                                                auto mf = m >> 6u;
-                                                auto rf = (m >> 3u) & 7u;
-                                                auto rmf = m & 7u;
-                                                auto is8 = select(op.get() == 247u, unsignedInteger(0u), unsignedInteger(1u));
+                                                auto m = var(rd8(p.get() + 1u));
+                                                auto mf = m.get() >> 6u;
+                                                auto rf = (m.get() >> 3u) & 7u;
+                                                auto rmf = m.get() & 7u;
+                                                auto is8 = var(select(op.get() == 247u, unsignedInteger(0u), unsignedInteger(1u)));
                                                 ifThen(rf <= 1u,
                                                     [&]
                                                     {
                                                         ifThen(mf == 3u,
                                                             [&]
                                                             {
-                                                                auto imm = select(is8 == 1u, rd8(p.get() + 2u), rd16(p.get() + 2u));
-                                                                auto ilen = pfx.get() + select(is8 == 1u, unsignedInteger(3u), unsignedInteger(4u));
-                                                                auto nxt = rd8(phys + ilen);
-                                                                ifThen((((nxt & 240u) == 112u) && (((off + ilen) + 2u) < 0xFF8u)) && ((ilen + 2u) <= 15u),
+                                                                auto imm = var(select(is8.get() == 1u, rd8(p.get() + 2u), rd16(p.get() + 2u)));
+                                                                auto ilen = var(pfx.get() + select(is8.get() == 1u, unsignedInteger(3u), unsignedInteger(4u)));
+                                                                auto nxt = var(rd8(phys + ilen.get()));
+                                                                ifThen((((nxt.get() & 240u) == 112u) && (((off + ilen.get()) + 2u) < 0xFF8u)) && ((ilen.get() + 2u) <= 15u),
                                                                     [&]
                                                                     {
-                                                                        auto srel = sxt8(rd8((phys + ilen) + 1u));
-                                                                        auto tot = ilen + 2u;
-                                                                        auto delta = (tot + srel) & 0xFFFFu;
-                                                                        ux = pk_c0(unsignedInteger(4u), unsignedInteger(9u), rmf, unsignedInteger(8u), unsignedInteger(1u), is8, unsignedInteger(1u), nxt & 15u, tot, unsignedInteger(1u));
-                                                                        uy = imm | (delta << 16u);
+                                                                        auto srel = var(sxt8(rd8((phys + ilen.get()) + 1u)));
+                                                                        auto tot = ilen.get() + 2u;
+                                                                        auto delta = (tot + srel.get()) & 0xFFFFu;
+                                                                        ux = pk_c0(unsignedInteger(4u), unsignedInteger(9u), rmf, unsignedInteger(8u), unsignedInteger(1u), is8.get(), unsignedInteger(1u), nxt.get() & 15u, tot, unsignedInteger(1u));
+                                                                        uy = imm.get() | (delta << 16u);
                                                                     },
                                                                     [&]
                                                                     {
-                                                                        ux = pk_c0(unsignedInteger(4u), unsignedInteger(9u), rmf, unsignedInteger(8u), unsignedInteger(1u), is8, unsignedInteger(0u), unsignedInteger(0u), ilen, unsignedInteger(1u));
-                                                                        uy = imm;
+                                                                        ux = pk_c0(unsignedInteger(4u), unsignedInteger(9u), rmf, unsignedInteger(8u), unsignedInteger(1u), is8.get(), unsignedInteger(0u), unsignedInteger(0u), ilen.get(), unsignedInteger(1u));
+                                                                        uy = imm.get();
                                                                     });
                                                             },
                                                             [&]
                                                             {
-                                                                auto ea = dec_ea(p.get(), mf, rmf, seg_ovr.get());
-                                                                auto mlen = ea.w() >> 16u;
-                                                                auto disp = ea.w() & 0xFFFFu;
-                                                                auto imm = select(is8 == 1u, rd8(p.get() + mlen), rd16(p.get() + mlen));
-                                                                auto ilen = (pfx.get() + mlen) + select(is8 == 1u, unsignedInteger(1u), unsignedInteger(2u));
-                                                                ifThen(ilen <= 15u,
+                                                                auto ea = var(dec_ea(p.get(), mf, rmf, seg_ovr.get()));
+                                                                auto mlen = ea.get().w() >> 16u;
+                                                                auto disp = ea.get().w() & 0xFFFFu;
+                                                                auto imm = var(select(is8.get() == 1u, rd8(p.get() + mlen), rd16(p.get() + mlen)));
+                                                                auto ilen = var((pfx.get() + mlen) + select(is8.get() == 1u, unsignedInteger(1u), unsignedInteger(2u)));
+                                                                ifThen(ilen.get() <= 15u,
                                                                     [&]
                                                                     {
-                                                                        ux = pk_c2(unsignedInteger(12u), unsignedInteger(0u), ea.x(), ea.y(), ea.z(), is8, unsignedInteger(1u), ilen);
-                                                                        uy = disp | (imm << 16u);
+                                                                        ux = pk_c2(unsignedInteger(12u), unsignedInteger(0u), ea.get().x(), ea.get().y(), ea.get().z(), is8.get(), unsignedInteger(1u), ilen.get());
+                                                                        uy = disp | (imm.get() << 16u);
                                                                     });
                                                             });
                                                     },
@@ -1894,14 +1894,14 @@ struct UopCompile final : ComputeProgram
                                                                 ifThen(mf == 3u,
                                                                     [&]
                                                                     {
-                                                                        ux = pk_c0(unsignedInteger(6u), rmf, rmf, unsignedInteger(8u), unsignedInteger(1u), is8, unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 2u, unsignedInteger(0u));
+                                                                        ux = pk_c0(unsignedInteger(6u), rmf, rmf, unsignedInteger(8u), unsignedInteger(1u), is8.get(), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 2u, unsignedInteger(0u));
                                                                         uy = 0xFFFFu;
                                                                     },
                                                                     [&]
                                                                     {
-                                                                        auto ea = dec_ea(p.get(), mf, rmf, seg_ovr.get());
-                                                                        ux = pk_c2(unsignedInteger(13u), unsignedInteger(0u), ea.x(), ea.y(), ea.z(), is8, unsignedInteger(0u), pfx.get() + (ea.w() >> 16u));
-                                                                        uy = ea.w() & 0xFFFFu;
+                                                                        auto ea = var(dec_ea(p.get(), mf, rmf, seg_ovr.get()));
+                                                                        ux = pk_c2(unsignedInteger(13u), unsignedInteger(0u), ea.get().x(), ea.get().y(), ea.get().z(), is8.get(), unsignedInteger(0u), pfx.get() + (ea.get().w() >> 16u));
+                                                                        uy = ea.get().w() & 0xFFFFu;
                                                                     });
                                                             },
                                                             [&]
@@ -1912,13 +1912,13 @@ struct UopCompile final : ComputeProgram
                                                                         ifThen(mf == 3u,
                                                                             [&]
                                                                             {
-                                                                                ux = pk_c0(unsignedInteger(5u), rmf, unsignedInteger(8u), rmf, unsignedInteger(0u), is8, unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 2u, unsignedInteger(1u));
+                                                                                ux = pk_c0(unsignedInteger(5u), rmf, unsignedInteger(8u), rmf, unsignedInteger(0u), is8.get(), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 2u, unsignedInteger(1u));
                                                                             },
                                                                             [&]
                                                                             {
-                                                                                auto ea = dec_ea(p.get(), mf, rmf, seg_ovr.get());
-                                                                                ux = pk_c2(unsignedInteger(14u), unsignedInteger(0u), ea.x(), ea.y(), ea.z(), is8, unsignedInteger(0u), pfx.get() + (ea.w() >> 16u));
-                                                                                uy = ea.w() & 0xFFFFu;
+                                                                                auto ea = var(dec_ea(p.get(), mf, rmf, seg_ovr.get()));
+                                                                                ux = pk_c2(unsignedInteger(14u), unsignedInteger(0u), ea.get().x(), ea.get().y(), ea.get().z(), is8.get(), unsignedInteger(0u), pfx.get() + (ea.get().w() >> 16u));
+                                                                                uy = ea.get().w() & 0xFFFFu;
                                                                             });
                                                                     },
                                                                     [&]
@@ -1929,13 +1929,13 @@ struct UopCompile final : ComputeProgram
                                                                                 ifThen(mf == 3u,
                                                                                     [&]
                                                                                     {
-                                                                                        ux = pk_c3(unsignedInteger(15u), rmf, rf, unsignedInteger(0u), unsignedInteger(0u), is8, unsignedInteger(0u), pfx.get() + 2u);
+                                                                                        ux = pk_c3(unsignedInteger(15u), rmf, rf, unsignedInteger(0u), unsignedInteger(0u), is8.get(), unsignedInteger(0u), pfx.get() + 2u);
                                                                                     },
                                                                                     [&]
                                                                                     {
-                                                                                        auto ea = dec_ea(p.get(), mf, rmf, seg_ovr.get());
-                                                                                        ux = pk_c3(unsignedInteger(16u), rf, ea.x(), ea.y(), ea.z(), is8, unsignedInteger(0u), pfx.get() + (ea.w() >> 16u));
-                                                                                        uy = ea.w() & 0xFFFFu;
+                                                                                        auto ea = var(dec_ea(p.get(), mf, rmf, seg_ovr.get()));
+                                                                                        ux = pk_c3(unsignedInteger(16u), rf, ea.get().x(), ea.get().y(), ea.get().z(), is8.get(), unsignedInteger(0u), pfx.get() + (ea.get().w() >> 16u));
+                                                                                        uy = ea.get().w() & 0xFFFFu;
                                                                                     });
                                                                             });
                                                                     });
@@ -1961,44 +1961,44 @@ struct UopCompile final : ComputeProgram
                                                                 ifThen((op.get() == 254u) || (op.get() == 255u),
                                                                     [&]
                                                                     {
-                                                                        auto m = rd8(p.get() + 1u);
-                                                                        auto mf = m >> 6u;
-                                                                        auto rf = (m >> 3u) & 7u;
-                                                                        auto rmf = m & 7u;
-                                                                        auto is8 = select(op.get() == 255u, unsignedInteger(0u), unsignedInteger(1u));
+                                                                        auto m = var(rd8(p.get() + 1u));
+                                                                        auto mf = m.get() >> 6u;
+                                                                        auto rf = (m.get() >> 3u) & 7u;
+                                                                        auto rmf = m.get() & 7u;
+                                                                        auto is8 = var(select(op.get() == 255u, unsignedInteger(0u), unsignedInteger(1u)));
                                                                         ifThen(rf <= 1u,
                                                                             [&]
                                                                             {
                                                                                 ifThen(mf == 3u,
                                                                                     [&]
                                                                                     {
-                                                                                        auto ilen = pfx.get() + 2u;
-                                                                                        auto nxt = rd8(phys + ilen);
-                                                                                        ifThen((((nxt & 240u) == 112u) && (((off + ilen) + 2u) < 0xFF8u)) && ((ilen + 2u) <= 15u),
+                                                                                        auto ilen = var(pfx.get() + 2u);
+                                                                                        auto nxt = var(rd8(phys + ilen.get()));
+                                                                                        ifThen((((nxt.get() & 240u) == 112u) && (((off + ilen.get()) + 2u) < 0xFF8u)) && ((ilen.get() + 2u) <= 15u),
                                                                                             [&]
                                                                                             {
-                                                                                                auto srel = sxt8(rd8((phys + ilen) + 1u));
-                                                                                                auto tot = ilen + 2u;
-                                                                                                auto delta = (tot + srel) & 0xFFFFu;
-                                                                                                ux = pk_c0(select(rf == 1u, unsignedInteger(5u), unsignedInteger(0u)), rmf, rmf, unsignedInteger(8u), unsignedInteger(1u), is8, unsignedInteger(1u), nxt & 15u, tot, unsignedInteger(2u));
+                                                                                                auto srel = var(sxt8(rd8((phys + ilen.get()) + 1u)));
+                                                                                                auto tot = ilen.get() + 2u;
+                                                                                                auto delta = (tot + srel.get()) & 0xFFFFu;
+                                                                                                ux = pk_c0(select(rf == 1u, unsignedInteger(5u), unsignedInteger(0u)), rmf, rmf, unsignedInteger(8u), unsignedInteger(1u), is8.get(), unsignedInteger(1u), nxt.get() & 15u, tot, unsignedInteger(2u));
                                                                                                 uy = 1u | (delta << 16u);
                                                                                             },
                                                                                             [&]
                                                                                             {
-                                                                                                ux = pk_c0(select(rf == 1u, unsignedInteger(5u), unsignedInteger(0u)), rmf, rmf, unsignedInteger(8u), unsignedInteger(1u), is8, unsignedInteger(0u), unsignedInteger(0u), ilen, unsignedInteger(2u));
+                                                                                                ux = pk_c0(select(rf == 1u, unsignedInteger(5u), unsignedInteger(0u)), rmf, rmf, unsignedInteger(8u), unsignedInteger(1u), is8.get(), unsignedInteger(0u), unsignedInteger(0u), ilen.get(), unsignedInteger(2u));
                                                                                                 uy = 1u;
                                                                                             });
                                                                                     },
                                                                                     [&]
                                                                                     {
-                                                                                        auto ea = dec_ea(p.get(), mf, rmf, seg_ovr.get());
-                                                                                        ux = pk_c2(select(rf == 1u, unsignedInteger(10u), unsignedInteger(9u)), unsignedInteger(0u), ea.x(), ea.y(), ea.z(), is8, unsignedInteger(0u), pfx.get() + (ea.w() >> 16u));
-                                                                                        uy = ea.w() & 0xFFFFu;
+                                                                                        auto ea = var(dec_ea(p.get(), mf, rmf, seg_ovr.get()));
+                                                                                        ux = pk_c2(select(rf == 1u, unsignedInteger(10u), unsignedInteger(9u)), unsignedInteger(0u), ea.get().x(), ea.get().y(), ea.get().z(), is8.get(), unsignedInteger(0u), pfx.get() + (ea.get().w() >> 16u));
+                                                                                        uy = ea.get().w() & 0xFFFFu;
                                                                                     });
                                                                             },
                                                                             [&]
                                                                             {
-                                                                                ifThen((is8 == 0u) && ((((rf == 2u) || (rf == 4u)) || (rf == 6u)) || ((rf == 3u) && (mf != 3u))),
+                                                                                ifThen((is8.get() == 0u) && ((((rf == 2u) || (rf == 4u)) || (rf == 6u)) || ((rf == 3u) && (mf != 3u))),
                                                                                     [&]
                                                                                     {
                                                                                         auto kind = select(rf == 3u, 3u, select(rf == 6u, 2u, select(rf == 4u, unsignedInteger(1u), unsignedInteger(0u))));
@@ -2009,9 +2009,9 @@ struct UopCompile final : ComputeProgram
                                                                                             },
                                                                                             [&]
                                                                                             {
-                                                                                                auto ea = dec_ea(p.get(), mf, rmf, seg_ovr.get());
-                                                                                                ux = pk_c3(unsignedInteger(12u), kind, ea.x(), ea.y(), ea.z(), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + (ea.w() >> 16u));
-                                                                                                uy = ea.w() & 0xFFFFu;
+                                                                                                auto ea = var(dec_ea(p.get(), mf, rmf, seg_ovr.get()));
+                                                                                                ux = pk_c3(unsignedInteger(12u), kind, ea.get().x(), ea.get().y(), ea.get().z(), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + (ea.get().w() >> 16u));
+                                                                                                uy = ea.get().w() & 0xFFFFu;
                                                                                             });
                                                                                     });
                                                                             });
@@ -2025,18 +2025,18 @@ struct UopCompile final : ComputeProgram
                     cases1.add(defaultCase([&] {}));
                     switchOn(op.get() >> 4u, cases1);
                 }
-                auto f_cls = ux.get() & 7u;
-                auto fm_orig = ux.get() >> 30u;
+                auto f_cls = var(ux.get() & 7u);
+                auto fm_orig = var(ux.get() >> 30u);
                 auto pg_base = pg << 12u;
-                ifThen(((f_cls == 0u) || (f_cls == 5u)) && (fm_orig != 0u),
+                ifThen(((f_cls.get() == 0u) || (f_cls.get() == 5u)) && (fm_orig.get() != 0u),
                     [&]
                     {
-                        auto aop_f = (ux.get() >> 3u) & 15u;
-                        auto ilen_f = (ux.get() >> 26u) & 15u;
+                        auto aop_f = var((ux.get() >> 3u) & 15u);
+                        auto ilen_f = var((ux.get() >> 26u) & 15u);
                         ifThen((ux.get() & 0x200000u) == 0u,
                             [&]
                             {
-                                ifThen((aop_f <= 13u) && clobbers_all_flags(phys + ilen_f, pg_base),
+                                ifThen((aop_f.get() <= 13u) && clobbers_all_flags(phys + ilen_f.get(), pg_base),
                                     [&]
                                     {
                                         ux = ux.get() & 0x3FFFFFFFu;
@@ -2044,14 +2044,14 @@ struct UopCompile final : ComputeProgram
                             },
                             [&]
                             {
-                                auto cc_f = (ux.get() >> 22u) & 15u;
-                                auto no_cf_cc = (((cc_f != 2u) && (cc_f != 3u)) && (cc_f != 6u)) && (cc_f != 7u);
-                                ifThen((((((aop_f <= 7u) && (aop_f != 2u)) && (aop_f != 3u)) && (cc_f != 10u)) && (cc_f != 11u)) && ((fm_orig == 1u) || no_cf_cc),
+                                auto cc_f = var((ux.get() >> 22u) & 15u);
+                                auto no_cf_cc = (((cc_f.get() != 2u) && (cc_f.get() != 3u)) && (cc_f.get() != 6u)) && (cc_f.get() != 7u);
+                                ifThen((((((aop_f.get() <= 7u) && (aop_f.get() != 2u)) && (aop_f.get() != 3u)) && (cc_f.get() != 10u)) && (cc_f.get() != 11u)) && ((fm_orig.get() == 1u) || no_cf_cc),
                                     [&]
                                     {
-                                        auto sdelta = toInt((uy.get() >> 16u) << 16u) >> 16;
-                                        auto tgt_off = toInt(off) + sdelta;
-                                        ifThen((((tgt_off >= 0) && (tgt_off < 4088)) && clobbers_all_flags(phys + ilen_f, pg_base)) && clobbers_all_flags(pg_base + toUInt(tgt_off), pg_base),
+                                        auto sdelta = var(toInt((uy.get() >> 16u) << 16u) >> 16);
+                                        auto tgt_off = toInt(off) + sdelta.get();
+                                        ifThen((((tgt_off >= 0) && (tgt_off < 4088)) && clobbers_all_flags(phys + ilen_f.get(), pg_base)) && clobbers_all_flags(pg_base + toUInt(tgt_off), pg_base),
                                             [&]
                                             {
                                                 ux = ux.get() & 0x3FFFFFFFu;
@@ -2061,12 +2061,12 @@ struct UopCompile final : ComputeProgram
                     },
                     [&]
                     {
-                        ifThen(f_cls == 1u,
+                        ifThen(f_cls.get() == 1u,
                             [&]
                             {
-                                auto aop_f = (ux.get() >> 3u) & 15u;
-                                auto ilen_f = (ux.get() >> 26u) & 15u;
-                                ifThen((aop_f <= 6u) && clobbers_all_flags(phys + ilen_f, pg_base),
+                                auto aop_f = var((ux.get() >> 3u) & 15u);
+                                auto ilen_f = var((ux.get() >> 26u) & 15u);
+                                ifThen((aop_f.get() <= 6u) && clobbers_all_flags(phys + ilen_f.get(), pg_base),
                                     [&]
                                     {
                                         ux = ux.get() | 0x40000000u;
@@ -2074,12 +2074,12 @@ struct UopCompile final : ComputeProgram
                             },
                             [&]
                             {
-                                ifThen(f_cls == 2u,
+                                ifThen(f_cls.get() == 2u,
                                     [&]
                                     {
-                                        auto aop_f = (ux.get() >> 3u) & 15u;
-                                        auto ilen_f = (ux.get() >> 26u) & 15u;
-                                        ifThen((((aop_f <= 6u) || (aop_f == 9u)) || (aop_f == 10u)) && clobbers_all_flags(phys + ilen_f, pg_base),
+                                        auto aop_f = var((ux.get() >> 3u) & 15u);
+                                        auto ilen_f = var((ux.get() >> 26u) & 15u);
+                                        ifThen((((aop_f.get() <= 6u) || (aop_f.get() == 9u)) || (aop_f.get() == 10u)) && clobbers_all_flags(phys + ilen_f.get(), pg_base),
                                             [&]
                                             {
                                                 ux = ux.get() | 0x40000000u;
@@ -2279,9 +2279,9 @@ struct UopCompile final : ComputeProgram
                     {
                         auto aop = (ux >> 3u) & 15u;
                         auto reg = (ux >> 7u) & 15u;
-                        auto ei = ea_to_br_ir((ux >> 11u) & 15u, (ux >> 15u) & 15u);
+                        auto ei = var(ea_to_br_ir((ux >> 11u) & 15u, (ux >> 15u) & 15u));
                         auto seg = (ux >> 19u) & 3u;
-                        ifThen(ei.x() > 2u,
+                        ifThen(ei.get().x() > 2u,
                             [&]
                             {
                                 returnEarly(cold);
@@ -2289,12 +2289,12 @@ struct UopCompile final : ComputeProgram
                         ifThen(((aop == 10u) || (aop == 11u)) && (reg < 8u),
                             [&]
                             {
-                                returnEarly(uint4(pk_rare_ux(unsignedInteger(10u), select(aop == 11u, unsignedInteger(1u), unsignedInteger(0u)), reg, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), seg, ei.x(), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(ei.y(), clen, unsignedInteger(1u), unsignedInteger(6u)), 0u));
+                                returnEarly(uint4(pk_rare_ux(unsignedInteger(10u), select(aop == 11u, unsignedInteger(1u), unsignedInteger(0u)), reg, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), seg, ei.get().x(), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(ei.get().y(), clen, unsignedInteger(1u), unsignedInteger(6u)), 0u));
                             });
                         ifThen((aop == 12u) && ((reg == 0u) || (reg == 3u)),
                             [&]
                             {
-                                returnEarly(uint4(pk_rare_ux(unsignedInteger(10u), unsignedInteger(3u), reg, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), seg, ei.x(), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(ei.y(), clen, unsignedInteger(1u), unsignedInteger(5u)), 0u));
+                                returnEarly(uint4(pk_rare_ux(unsignedInteger(10u), unsignedInteger(3u), reg, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), seg, ei.get().x(), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(ei.get().y(), clen, unsignedInteger(1u), unsignedInteger(5u)), 0u));
                             });
                         returnEarly(cold);
                     }));
@@ -2302,12 +2302,12 @@ struct UopCompile final : ComputeProgram
                     {
                         auto aop = (ux >> 3u) & 15u;
                         auto reg = (ux >> 7u) & 15u;
-                        auto ei = ea_to_br_ir((ux >> 11u) & 15u, (ux >> 15u) & 15u);
+                        auto ei = var(ea_to_br_ir((ux >> 11u) & 15u, (ux >> 15u) & 15u));
                         auto seg = (ux >> 19u) & 3u;
-                        ifThen((aop == 11u) && (ei.x() <= 2u),
+                        ifThen((aop == 11u) && (ei.get().x() <= 2u),
                             [&]
                             {
-                                returnEarly(uint4(pk_rare_ux(unsignedInteger(8u), unsignedInteger(8u), reg & 3u, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), seg, ei.x(), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(ei.y(), clen, unsignedInteger(1u), unsignedInteger(4u)), 0u));
+                                returnEarly(uint4(pk_rare_ux(unsignedInteger(8u), unsignedInteger(8u), reg & 3u, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), seg, ei.get().x(), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(ei.get().y(), clen, unsignedInteger(1u), unsignedInteger(4u)), 0u));
                             });
                         returnEarly(cold);
                     }));
@@ -2359,11 +2359,11 @@ struct UopCompile final : ComputeProgram
                                 ifThen(((((((((reg == 3u) && (clen == 1u)) && ((off + 9u) <= 0xFF0u)) && (rd8(phys + 1u) == 38u)) && (rd8(phys + 2u) == 137u)) && (rd8(phys + 4u) == 38u)) && (rd8(phys + 5u) == 137u)) && (rd8(phys + 7u) == 2u)) && (rd8(phys + 8u) == 203u),
                                     [&]
                                     {
-                                        auto m1 = rd8(phys + 3u);
-                                        auto m2 = rd8(phys + 6u);
-                                        auto rLo = (m1 >> 3u) & 7u;
-                                        auto rHi = (m2 >> 3u) & 7u;
-                                        ifThen(((((((m1 & 199u) == 7u) && ((m2 & 199u) == 71u)) && (rLo != 3u)) && (rLo != 4u)) && (rHi != 3u)) && (rHi != 4u),
+                                        auto m1 = var(rd8(phys + 3u));
+                                        auto m2 = var(rd8(phys + 6u));
+                                        auto rLo = (m1.get() >> 3u) & 7u;
+                                        auto rHi = (m2.get() >> 3u) & 7u;
+                                        ifThen(((((((m1.get() & 199u) == 7u) && ((m2.get() & 199u) == 71u)) && (rLo != 3u)) && (rLo != 4u)) && (rHi != 3u)) && (rHi != 4u),
                                             [&]
                                             {
                                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(14u), unsignedInteger(4u), rLo, rHi, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), unsignedInteger(9u), unsignedInteger(4u), unsignedInteger(18u)), 0u));
@@ -2410,13 +2410,13 @@ struct UopCompile final : ComputeProgram
                                     {
                                         returnEarly(cold);
                                     });
-                                auto ei = ea_to_br_ir(auxA, (ux >> 15u) & 15u);
-                                ifThen(ei.x() > 2u,
+                                auto ei = var(ea_to_br_ir(auxA, (ux >> 15u) & 15u));
+                                ifThen(ei.get().x() > 2u,
                                     [&]
                                     {
                                         returnEarly(cold);
                                     });
-                                returnEarly(uint4(pk_rare_ux(unsignedInteger(13u), reg | 4u, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), (ux >> 19u) & 3u, ei.x(), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(ei.y(), clen, unsignedInteger(1u), select(reg == 3u, unsignedInteger(10u), unsignedInteger(6u))), 0u));
+                                returnEarly(uint4(pk_rare_ux(unsignedInteger(13u), reg | 4u, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), (ux >> 19u) & 3u, ei.get().x(), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(ei.get().y(), clen, unsignedInteger(1u), select(reg == 3u, unsignedInteger(10u), unsignedInteger(6u))), 0u));
                             }));
                             cases1.add(caseOf(13, [&]
                             {
@@ -2526,11 +2526,11 @@ struct UopCompile final : ComputeProgram
                             cases1.add(caseOf(16, [&]
                             {
                                 auto is8 = (ux >> 21u) & 1u;
-                                auto ei = ea_to_br_ir(auxA, (ux >> 15u) & 15u);
-                                ifThen((((is8 == 0u) && (reg >= 4u)) && (reg <= 7u)) && (ei.x() <= 2u),
+                                auto ei = var(ea_to_br_ir(auxA, (ux >> 15u) & 15u));
+                                ifThen((((is8 == 0u) && (reg >= 4u)) && (reg <= 7u)) && (ei.get().x() <= 2u),
                                     [&]
                                     {
-                                        returnEarly(uint4(pk_rare_ux(unsignedInteger(15u), (reg - 4u) | 4u, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), (ux >> 19u) & 3u, ei.x(), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(ei.y(), clen, unsignedInteger(1u), unsignedInteger(16u)), 0u));
+                                        returnEarly(uint4(pk_rare_ux(unsignedInteger(15u), (reg - 4u) | 4u, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), (ux >> 19u) & 3u, ei.get().x(), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(ei.get().y(), clen, unsignedInteger(1u), unsignedInteger(16u)), 0u));
                                     });
                                 returnEarly(cold);
                             }));
@@ -2544,8 +2544,8 @@ struct UopCompile final : ComputeProgram
                                         ifThen(((((auxA == 2u) && (clen == 2u)) && ((off + 4u) <= 0xFF0u)) && (rd8(phys + 2u) == 209u)) && ((rd8(phys + 3u) & 248u) == 208u),
                                             [&]
                                             {
-                                                auto rB = rd8(phys + 3u) & 7u;
-                                                returnEarly(uint4(pk_rare_ux(unsignedInteger(11u), unsignedInteger(3u), reg, rB, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), unsignedInteger(4u), unsignedInteger(2u), unsignedInteger(6u)), 0u));
+                                                auto rB = var(rd8(phys + 3u) & 7u);
+                                                returnEarly(uint4(pk_rare_ux(unsignedInteger(11u), unsignedInteger(3u), reg, rB.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), unsignedInteger(4u), unsignedInteger(2u), unsignedInteger(6u)), 0u));
                                             });
                                         returnEarly(uint4(pk_rare_ux(unsignedInteger(11u), select(auxA == 2u, unsignedInteger(1u), unsignedInteger(2u)), reg, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(1u), unsignedInteger(3u)), 0u));
                                     });
@@ -2555,12 +2555,12 @@ struct UopCompile final : ComputeProgram
                             {
                                 auto is8 = (ux >> 21u) & 1u;
                                 auto is_imm = (ux >> 22u) & 1u;
-                                auto ei = ea_to_br_ir(auxA, (ux >> 15u) & 15u);
-                                ifThen((ei.x() <= 2u) && ((((reg == 4u) || (reg == 5u)) || (reg == 6u)) || (reg == 7u)),
+                                auto ei = var(ea_to_br_ir(auxA, (ux >> 15u) & 15u));
+                                ifThen((ei.get().x() <= 2u) && ((((reg == 4u) || (reg == 5u)) || (reg == 6u)) || (reg == 7u)),
                                     [&]
                                     {
                                         auto sk = select(reg == 7u, 6u, select(reg == 5u, unsignedInteger(5u), unsignedInteger(4u)));
-                                        returnEarly(uint4(pk_rare_ux(unsignedInteger(11u), sk, unsignedInteger(0u), unsignedInteger(0u), is_imm, unsignedInteger(1u), (ux >> 19u) & 3u, ei.x(), is8), uy, pk_rare_uz(ei.y(), clen, unsignedInteger(1u), unsignedInteger(6u)), 0u));
+                                        returnEarly(uint4(pk_rare_ux(unsignedInteger(11u), sk, unsignedInteger(0u), unsignedInteger(0u), is_imm, unsignedInteger(1u), (ux >> 19u) & 3u, ei.get().x(), is8), uy, pk_rare_uz(ei.get().y(), clen, unsignedInteger(1u), unsignedInteger(6u)), 0u));
                                     });
                                 returnEarly(cold);
                             }));
@@ -2638,9 +2638,9 @@ struct UopCompile final : ComputeProgram
                             }));
                             cases2.add(caseOf(1, [&]
                             {
-                                auto mA = map_sreg_idx(rA);
-                                auto mB = map_sreg_idx(rB);
-                                ifThen((((((mA == 4u) || (mB == 4u)) || (mA == 11u)) || (mA == 12u)) || (mB == 11u)) || (mB == 12u),
+                                auto mA = var(map_sreg_idx(rA));
+                                auto mB = var(map_sreg_idx(rB));
+                                ifThen((((((mA.get() == 4u) || (mB.get() == 4u)) || (mA.get() == 11u)) || (mA.get() == 12u)) || (mB.get() == 11u)) || (mB.get() == 12u),
                                     [&]
                                     {
                                         returnEarly(cold);
@@ -2648,9 +2648,9 @@ struct UopCompile final : ComputeProgram
                                 ifThen((((clen + 3u) <= 15u) && (((off + clen) + 3u) <= 0xFF0u)) && (rd8(phys + clen) == 232u),
                                     [&]
                                     {
-                                        returnEarly(uint4(pk_rare_ux(unsignedInteger(5u), unsignedInteger(2u), mA, mB, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), rd16((phys + clen) + 1u), pk_rare_uz(unsignedInteger(0u), clen + 3u, unsignedInteger(3u), unsignedInteger(14u)), 0u));
+                                        returnEarly(uint4(pk_rare_ux(unsignedInteger(5u), unsignedInteger(2u), mA.get(), mB.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), rd16((phys + clen) + 1u), pk_rare_uz(unsignedInteger(0u), clen + 3u, unsignedInteger(3u), unsignedInteger(14u)), 0u));
                                     });
-                                returnEarly(uint4(pk_rare_ux(unsignedInteger(5u), unsignedInteger(1u), mA, mB, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(2u), unsignedInteger(8u)), 0u));
+                                returnEarly(uint4(pk_rare_ux(unsignedInteger(5u), unsignedInteger(1u), mA.get(), mB.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(2u), unsignedInteger(8u)), 0u));
                             }));
                             cases2.add(caseOf(2, [&]
                             {
@@ -2674,42 +2674,42 @@ struct UopCompile final : ComputeProgram
                                         ifThen(((((rA == 0u) && (clen == 3u)) && ((off + 5u) <= 0xFF0u)) && (rd8(phys + 3u) == 142u)) && ((rd8(phys + 4u) & 248u) == 192u),
                                             [&]
                                             {
-                                                auto rB2 = rd8(phys + 4u) & 7u;
+                                                auto rB2 = var(rd8(phys + 4u) & 7u);
                                                 ifThen((off + 6u) <= 0xFF0u,
                                                     [&]
                                                     {
-                                                        auto b5 = rd8(phys + 5u);
-                                                        ifThen((b5 >= 145u) && (b5 <= 151u),
+                                                        auto b5 = var(rd8(phys + 5u));
+                                                        ifThen((b5.get() >= 145u) && (b5.get() <= 151u),
                                                             [&]
                                                             {
-                                                                returnEarly(uint4(pk_rare_ux(unsignedInteger(14u), unsignedInteger(3u), rB2, b5 & 7u, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), unsignedInteger(6u), unsignedInteger(5u), unsignedInteger(18u)), 0u));
+                                                                returnEarly(uint4(pk_rare_ux(unsignedInteger(14u), unsignedInteger(3u), rB2.get(), b5.get() & 7u, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), unsignedInteger(6u), unsignedInteger(5u), unsignedInteger(18u)), 0u));
                                                             });
                                                     });
-                                                returnEarly(uint4(pk_rare_ux(unsignedInteger(14u), unsignedInteger(2u), rB2, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), unsignedInteger(5u), unsignedInteger(4u), unsignedInteger(15u)), 0u));
+                                                returnEarly(uint4(pk_rare_ux(unsignedInteger(14u), unsignedInteger(2u), rB2.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), unsignedInteger(5u), unsignedInteger(4u), unsignedInteger(15u)), 0u));
                                             });
                                         returnEarly(uint4(pk_rare_ux(unsignedInteger(14u), unsignedInteger(1u), rA, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(3u), unsignedInteger(12u)), 0u));
                                     });
-                                auto mA = map_sreg_idx(rA);
-                                auto mB = map_sreg_idx(rB);
-                                ifThen(((mB == 4u) || (mB == 11u)) || (mB == 12u),
+                                auto mA = var(map_sreg_idx(rA));
+                                auto mB = var(map_sreg_idx(rB));
+                                ifThen(((mB.get() == 4u) || (mB.get() == 11u)) || (mB.get() == 12u),
                                     [&]
                                     {
                                         returnEarly(cold);
                                     });
-                                returnEarly(uint4(pk_rare_ux(unsignedInteger(14u), unsignedInteger(0u), mA, mB, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(2u), unsignedInteger(8u)), 0u));
+                                returnEarly(uint4(pk_rare_ux(unsignedInteger(14u), unsignedInteger(0u), mA.get(), mB.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(2u), unsignedInteger(8u)), 0u));
                             }));
                             cases2.add(caseOf(5, [&]
                             {
                                 ifThen((((!flg0 && ((rA & 7u) == 3u)) && (clen == 4u)) && ((off + 7u) <= 0xFF0u)) && (rd8(phys + 4u) == 38u),
                                     [&]
                                     {
-                                        auto op5 = rd8(phys + 5u);
-                                        auto m6 = rd8(phys + 6u);
-                                        ifThen(((op5 == 138u) || (op5 == 139u)) && ((m6 & 199u) == 7u),
+                                        auto op5 = var(rd8(phys + 5u));
+                                        auto m6 = var(rd8(phys + 6u));
+                                        ifThen(((op5.get() == 138u) || (op5.get() == 139u)) && ((m6.get() & 199u) == 7u),
                                             [&]
                                             {
-                                                auto rD = (m6 >> 3u) & 7u;
-                                                auto is8_d = select(op5 == 138u, unsignedInteger(1u), unsignedInteger(0u));
+                                                auto rD = (m6.get() >> 3u) & 7u;
+                                                auto is8_d = select(op5.get() == 138u, unsignedInteger(1u), unsignedInteger(0u));
                                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(10u), unsignedInteger(2u), rB & 7u, uy & 7u, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), is8_d), rD, pk_rare_uz(unsignedInteger(0u), unsignedInteger(7u), unsignedInteger(3u), unsignedInteger(9u)), 0u));
                                             });
                                     });
@@ -2724,8 +2724,8 @@ struct UopCompile final : ComputeProgram
                                 ifThen((((((rA & 7u) != 4u) && ((rB & 7u) != 4u)) && ((clen + 3u) <= 15u)) && (((off + clen) + 3u) <= 0xFF0u)) && (rd8(phys + clen) == 232u),
                                     [&]
                                     {
-                                        auto rel = rd16((phys + clen) + 1u);
-                                        returnEarly(uint4(pk_rare_ux(unsignedInteger(12u), unsignedInteger(3u), rA & 7u, rB & 7u, unsignedInteger(0u), unsignedInteger(0u), (uy >> 16u) & 3u, unsignedInteger(0u), unsignedInteger(0u)), ((uy & 0xFFFFu) | (rel << 16u)), pk_rare_uz(unsignedInteger(0u), clen + 3u, unsignedInteger(3u), unsignedInteger(12u)), 0u));
+                                        auto rel = var(rd16((phys + clen) + 1u));
+                                        returnEarly(uint4(pk_rare_ux(unsignedInteger(12u), unsignedInteger(3u), rA & 7u, rB & 7u, unsignedInteger(0u), unsignedInteger(0u), (uy >> 16u) & 3u, unsignedInteger(0u), unsignedInteger(0u)), ((uy & 0xFFFFu) | (rel.get() << 16u)), pk_rare_uz(unsignedInteger(0u), clen + 3u, unsignedInteger(3u), unsignedInteger(12u)), 0u));
                                     });
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(12u), unsignedInteger(0u), rA & 7u, rB & 7u, unsignedInteger(0u), unsignedInteger(0u), (uy >> 16u) & 3u, unsignedInteger(0u), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(2u), unsignedInteger(6u)), 0u));
                             }));
@@ -2804,8 +2804,8 @@ struct UopCompile final : ComputeProgram
                     {
                         auto aop = (ux >> 3u) & 15u;
                         auto reg = (ux >> 7u) & 15u;
-                        auto ei = ea_to_br_ir((ux >> 11u) & 15u, (ux >> 15u) & 15u);
-                        returnEarly(((ei.x() <= 2u) && (reg < 8u)) && ((aop <= 9u) || (aop == 13u)));
+                        auto ei = var(ea_to_br_ir((ux >> 11u) & 15u, (ux >> 15u) & 15u));
+                        returnEarly(((ei.get().x() <= 2u) && (reg < 8u)) && ((aop <= 9u) || (aop == 13u)));
                     });
                 ifThen(cls == 2u,
                     [&]
@@ -2813,8 +2813,8 @@ struct UopCompile final : ComputeProgram
                         auto aop = (ux >> 3u) & 15u;
                         auto reg = (ux >> 7u) & 15u;
                         auto ui = (ux & 0x400000u) != 0u;
-                        auto ei = ea_to_br_ir((ux >> 11u) & 15u, (ux >> 15u) & 15u);
-                        ifThen(ei.x() > 2u,
+                        auto ei = var(ea_to_br_ir((ux >> 11u) & 15u, (ux >> 15u) & 15u));
+                        ifThen(ei.get().x() > 2u,
                             [&]
                             {
                                 returnEarly(wgslBool(false));
@@ -2873,9 +2873,9 @@ struct UopCompile final : ComputeProgram
                                 {
                                     breakLoop();
                                 });
-                            auto pair = rd16(cur.get()) == load;
-                            auto pos = cur.get() + select(pair, l, 0u);
-                            ifThen((((pos + s) > end) || (rd16(pos) != 0x8826u)) || (rd8(pos + 2u) != (store >> 16u)),
+                            auto pair = var(rd16(cur.get()) == load);
+                            auto pos = var(cur.get() + select(pair.get(), l, 0u));
+                            ifThen((((pos.get() + s) > end) || (rd16(pos.get()) != 0x8826u)) || (rd8(pos.get() + 2u) != (store >> 16u)),
                                 [&]
                                 {
                                     breakLoop();
@@ -2884,12 +2884,12 @@ struct UopCompile final : ComputeProgram
                             ifThen(s == 4u,
                                 [&]
                                 {
-                                    d = sxt8(rd8(pos + 3u));
+                                    d = sxt8(rd8(pos.get() + 3u));
                                 });
                             ifThen(s == 5u,
                                 [&]
                                 {
-                                    d = rd16(pos + 3u);
+                                    d = rd16(pos.get() + 3u);
                                 });
                             ifThen(k.get() == 0u,
                                 [&]
@@ -2906,28 +2906,28 @@ struct UopCompile final : ComputeProgram
                                 {
                                     breakLoop();
                                 });
-                            ifThen(pair,
+                            ifThen(pair.get(),
                                 [&]
                                 {
                                     src = select(l == 3u, rd8(cur.get() + 2u), 0u);
                                 });
-                            auto word = k.get() / 7u;
-                            auto i = k.get() % 7u;
-                            auto diff = (src.get() - (select((word) == 0u, offsets.get().x(), offsets.get().y()) & 255u)) & 255u;
-                            ifThen(i == 0u,
+                            auto word = var(k.get() / 7u);
+                            auto i = var(k.get() % 7u);
+                            auto diff = var((src.get() - (select((word.get()) == 0u, offsets.get().x(), offsets.get().y()) & 255u)) & 255u);
+                            ifThen(i.get() == 0u,
                                 [&]
                                 {
                                     auto component1 = src.get();
-                                    auto componentIndex2 = UInt(word);
+                                    auto componentIndex2 = UInt(word.get());
                                     offsets = uint2(select(componentIndex2 == 0u, component1, offsets.get().x()), select(componentIndex2 == 1u, component1, offsets.get().y()));
                                 },
                                 [&]
                                 {
-                                    ifThen(diff < 16u,
+                                    ifThen(diff.get() < 16u,
                                         [&]
                                         {
-                                            auto component3 = select((word) == 0u, offsets.get().x(), offsets.get().y()) | wgslShl(diff, 4u + (i * 4u));
-                                            auto componentIndex4 = UInt(word);
+                                            auto component3 = select((word.get()) == 0u, offsets.get().x(), offsets.get().y()) | wgslShl(diff.get(), 4u + (i.get() * 4u));
+                                            auto componentIndex4 = UInt(word.get());
                                             offsets = uint2(select(componentIndex4 == 0u, component3, offsets.get().x()), select(componentIndex4 == 1u, component3, offsets.get().y()));
                                         },
                                         [&]
@@ -2935,8 +2935,8 @@ struct UopCompile final : ComputeProgram
                                             breakLoop();
                                         });
                                 });
-                            loads = loads.get() + select(pair, 1u, 0u);
-                            cur = pos + s;
+                            loads = loads.get() + select(pair.get(), 1u, 0u);
+                            cur = pos.get() + s;
                         });
                 }
                 return uint4((((cur.get() - p) | (loads.get() << 8u)) | (k.get() << 12u)) | (load << 16u), (first.get() | (delta.get() << 16u)), offsets.get());
@@ -2946,26 +2946,26 @@ struct UopCompile final : ComputeProgram
         {
             case Entry::CompilePage:
             {
-                auto pg = st[Layout::PcStateHeader::comp_page];
-                auto valid_pg = pg < 0x100u;
+                auto pg = var(st[Layout::PcStateHeader::comp_page]);
+                auto valid_pg = pg.get() < 0x100u;
                 auto off = threadId();
                 auto lid = localId();
-                auto phys = (pg << 12u) | (off & 0xFFFu);
-                auto base = pg << 12u;
-                auto pc = ((st[Layout::PcStateHeader::sregs + 1u] << 4u) + st[Layout::PcStateHeader::ip]) & 0xFFFFFu;
-                auto sp = ((st[Layout::PcStateHeader::sregs + 2u] << 4u) + st[Layout::PcStateHeader::regs + 4u]) & 0xFFFFFu;
-                auto stack_page = (((pc >> 12u) == pg) && ((sp >> 12u) == pg)) && ((pc + 0x140u) < sp);
-                auto decode_end = select(stack_page, (sp - 64u), (base + 0x1000u));
+                auto phys = (pg.get() << 12u) | (off & 0xFFFu);
+                auto base = pg.get() << 12u;
+                auto pc = var(((st[Layout::PcStateHeader::sregs + 1u] << 4u) + st[Layout::PcStateHeader::ip]) & 0xFFFFFu);
+                auto sp = var(((st[Layout::PcStateHeader::sregs + 2u] << 4u) + st[Layout::PcStateHeader::regs + 4u]) & 0xFFFFFu);
+                auto stack_page = (((pc.get() >> 12u) == pg.get()) && ((sp.get() >> 12u) == pg.get())) && ((pc.get() + 0x140u) < sp.get());
+                auto decode_end = select(stack_page, (sp.get() - 64u), (base + 0x1000u));
                 ifThen(valid_pg && (off == 0u),
                     [&]
                     {
-                        write(st, pg + Layout::PcStateHeader::code_end, decode_end - base);
-                        ifThen((st[Layout::PcStateHeader::smc_addr] >> 12u) == pg,
+                        write(st, pg.get() + Layout::PcStateHeader::code_end, decode_end - base);
+                        ifThen((st[Layout::PcStateHeader::smc_addr] >> 12u) == pg.get(),
                             [&]
                             {
                                 write(st, Layout::PcStateHeader::smc_addr, unsignedInteger(0xFFFFFFFFu));
                             });
-                        write(st, (pg >> 5u) + Layout::PcStateHeader::page_valid, st[(pg >> 5u) + Layout::PcStateHeader::page_valid] | wgslShl(unsignedInteger(1u), pg & 31u));
+                        write(st, (pg.get() >> 5u) + Layout::PcStateHeader::page_valid, st[(pg.get() >> 5u) + Layout::PcStateHeader::page_valid] | wgslShl(unsignedInteger(1u), pg.get() & 31u));
                         write(st, Layout::PcStateHeader::fs_state, unsignedInteger(1u));
                         write(ind_fast, Layout::DispatchArgs::x, unsignedInteger(1u));
                         write(ind_cold, Layout::DispatchArgs::x, unsignedInteger(0u));
@@ -2975,7 +2975,7 @@ struct UopCompile final : ComputeProgram
                 ifThen(valid_pg,
                     [&]
                     {
-                        u1 = compile_one(phys, off & 0xFFFu, pg);
+                        u1 = compile_one(phys, off & 0xFFFu, pg.get());
                     });
                 ifThen(uncached,
                     [&]
@@ -2998,82 +2998,82 @@ struct UopCompile final : ComputeProgram
                     });
                 write(uops, (0x100000u + phys), uint4(unsignedInteger(0u), 0u, 0u, 0u));
                 auto cold_word = uint4(unsignedInteger(0x80000000u), 0u, 0u, 0u);
-                auto len0 = (u1.get().x() >> 26u) & 15u;
+                auto len0 = var((u1.get().x() >> 26u) & 15u);
                 ifThen(uncached,
                     [&]
                     {
                         write(uops, phys, cold_word);
                         returnEarly();
                     });
-                ifThen((len0 == 0u) && ((rd8(phys) & 254u) == 96u),
+                ifThen((len0.get() == 0u) && ((rd8(phys) & 254u) == 96u),
                     [&]
                     {
                         write(uops, phys, uint4(pk_rare_ux(unsignedInteger(0u), unsignedInteger(11u), rd8(phys) & 1u, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), unsignedInteger(1u), unsignedInteger(1u), unsignedInteger(12u)), 0u));
                         returnEarly();
                     });
-                ifThen(((len0 == 0u) || ((phys + len0) > 0x100000u)) || ((phys < 0xA0000u) && ((phys + len0) > 0xA0000u)),
+                ifThen(((len0.get() == 0u) || ((phys + len0.get()) > 0x100000u)) || ((phys < 0xA0000u) && ((phys + len0.get()) > 0xA0000u)),
                     [&]
                     {
                         write(uops, phys, cold_word);
                         returnEarly();
                     });
-                ifThen(!is_hot_eligible(u1.get(), len0),
+                ifThen(!is_hot_eligible(u1.get(), len0.get()),
                     [&]
                     {
-                        write(uops, phys, encode_rare(u1.get(), len0, phys, off));
+                        write(uops, phys, encode_rare(u1.get(), len0.get(), phys, off));
                         returnEarly();
                     });
-                ifThen(((((u1.get().x() & 0x78007Fu) == 0x380041u) && (len0 <= 3u)) && ((off + len0) < 0x1000u)) && (rd8(phys) == 138u),
+                ifThen(((((u1.get().x() & 0x78007Fu) == 0x380041u) && (len0.get() <= 3u)) && ((off + len0.get()) < 0x1000u)) && (rd8(phys) == 138u),
                     [&]
                     {
-                        auto next = decoded(phys + len0, off + len0, pg, lid + len0);
-                        auto src = (u1.get().x() >> 11u) & 15u;
-                        auto dst = (next.x() >> 11u) & 15u;
-                        auto reg = (u1.get().x() >> 7u) & 7u;
-                        auto bx_ok = (reg & 3u) != 3u;
-                        ifThen(((((((((next.x() & 0x78007Fu) == 0x200042u) && (((next.x() >> 7u) & 7u) == reg)) && (((off + len0) + ((next.x() >> 26u) & 15u)) <= 0x1000u)) && (rd16(phys + len0) == 0x8826u)) && (((u1.get().x() >> 15u) & 15u) == 8u)) && (((next.x() >> 15u) & 15u) == 8u)) && (((src == 6u) || (src == 7u)) || (bx_ok && (src == 3u)))) && (((dst == 6u) || (dst == 7u)) || (bx_ok && (dst == 3u))),
+                        auto next = var(decoded(phys + len0.get(), off + len0.get(), pg.get(), lid + len0.get()));
+                        auto src = var((u1.get().x() >> 11u) & 15u);
+                        auto dst = (next.get().x() >> 11u) & 15u;
+                        auto reg = var((u1.get().x() >> 7u) & 7u);
+                        auto bx_ok = (reg.get() & 3u) != 3u;
+                        ifThen(((((((((next.get().x() & 0x78007Fu) == 0x200042u) && (((next.get().x() >> 7u) & 7u) == reg.get())) && (((off + len0.get()) + ((next.get().x() >> 26u) & 15u)) <= 0x1000u)) && (rd16(phys + len0.get()) == 0x8826u)) && (((u1.get().x() >> 15u) & 15u) == 8u)) && (((next.get().x() >> 15u) & 15u) == 8u)) && (((src.get() == 6u) || (src.get() == 7u)) || (bx_ok && (src.get() == 3u)))) && (((dst == 6u) || (dst == 7u)) || (bx_ok && (dst == 3u))),
                             [&]
                             {
-                                auto store = 0x8826u | (rd8((phys + len0) + 2u) << 16u);
-                                write(uops, (0x100000u + phys), strided(phys, rd16(phys), store));
-                                write(uops, phys, uint4(unsignedInteger(0x80000010u), rd16(phys), (src | (dst << 4u)), store));
+                                auto store = var(0x8826u | (rd8((phys + len0.get()) + 2u) << 16u));
+                                write(uops, (0x100000u + phys), strided(phys, rd16(phys), store.get()));
+                                write(uops, phys, uint4(unsignedInteger(0x80000010u), rd16(phys), (src.get() | (dst << 4u)), store.get()));
                                 returnEarly();
                             });
                     });
-                ifThen((((((((((u1.get().x() & 7u) == 1u) && (((u1.get().x() >> 3u) & 15u) == 8u)) && ((u1.get().x() & 0x200000u) == 0u)) && (((u1.get().x() >> 11u) & 15u) == 3u)) && (((u1.get().x() >> 15u) & 15u) == 8u)) && (((u1.get().x() >> 19u) & 3u) == 0u)) && ((u1.get().y() & 0xFFFFu) == 2u)) && (len0 == 4u)) && ((off + 8u) <= 0x1000u),
+                ifThen((((((((((u1.get().x() & 7u) == 1u) && (((u1.get().x() >> 3u) & 15u) == 8u)) && ((u1.get().x() & 0x200000u) == 0u)) && (((u1.get().x() >> 11u) & 15u) == 3u)) && (((u1.get().x() >> 15u) & 15u) == 8u)) && (((u1.get().x() >> 19u) & 3u) == 0u)) && ((u1.get().y() & 0xFFFFu) == 2u)) && (len0.get() == 4u)) && ((off + 8u) <= 0x1000u),
                     [&]
                     {
-                        auto rHi = (u1.get().x() >> 7u) & 7u;
-                        ifThen((((((rHi != 3u) && (rHi != 4u)) && (rd8(phys + 4u) == 83u)) && (rd8(phys + 5u) == 38u)) && (rd8(phys + 6u) == 139u)) && (rd8(phys + 7u) == 31u),
+                        auto rHi = var((u1.get().x() >> 7u) & 7u);
+                        ifThen((((((rHi.get() != 3u) && (rHi.get() != 4u)) && (rd8(phys + 4u) == 83u)) && (rd8(phys + 5u) == 38u)) && (rd8(phys + 6u) == 139u)) && (rd8(phys + 7u) == 31u),
                             [&]
                             {
-                                write(uops, phys, uint4(pk_rare_ux(unsignedInteger(12u), unsignedInteger(2u), unsignedInteger(0u), rHi, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(1u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), unsignedInteger(8u), unsignedInteger(3u), unsignedInteger(10u)), 0u));
+                                write(uops, phys, uint4(pk_rare_ux(unsignedInteger(12u), unsignedInteger(2u), unsignedInteger(0u), rHi.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(1u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), unsignedInteger(8u), unsignedInteger(3u), unsignedInteger(10u)), 0u));
                                 returnEarly();
                             });
                     });
-                auto transfer = u1.get().x() & 0x60007Fu;
-                auto load = transfer == 65u;
-                ifThen((load || (transfer == 66u)) && ((off + len0) < 0x1000u),
+                auto transfer = var(u1.get().x() & 0x60007Fu);
+                auto load = transfer.get() == 65u;
+                ifThen((load || (transfer.get() == 66u)) && ((off + len0.get()) < 0x1000u),
                     [&]
                     {
-                        auto u2 = decoded(phys + len0, off + len0, pg, lid + len0);
-                        auto len = len0 + ((u2.x() >> 26u) & 15u);
-                        ifThen((((((u2.x() & 0x60007Fu) == transfer) && (((u1.get().x() ^ u2.x()) & 0x1FF800u) == 0u)) && (len > len0)) && (len <= 15u)) && ((off + len) <= 0x1000u),
+                        auto u2 = var(decoded(phys + len0.get(), off + len0.get(), pg.get(), lid + len0.get()));
+                        auto len = len0.get() + ((u2.get().x() >> 26u) & 15u);
+                        ifThen((((((u2.get().x() & 0x60007Fu) == transfer.get()) && (((u1.get().x() ^ u2.get().x()) & 0x1FF800u) == 0u)) && (len > len0.get())) && (len <= 15u)) && ((off + len) <= 0x1000u),
                             [&]
                             {
-                                auto ea = ea_to_br_ir((u1.get().x() >> 11u) & 15u, (u1.get().x() >> 15u) & 15u);
-                                auto seg = (u1.get().x() >> 19u) & 3u;
-                                auto a = (u1.get().x() >> 7u) & 7u;
-                                auto b = (u2.x() >> 7u) & 7u;
-                                auto d1 = u1.get().y() & 0xFFFFu;
-                                auto d2 = u2.y() & 0xFFFFu;
-                                ifThen(((ea.x() <= 2u) && ((max(d1, d2) - min(d1, d2)) == 2u)) && (!load || ((a != b) && ((ea_reg_mask(ea.x(), ea.y()) & wgslShl(unsignedInteger(1u), a)) == 0u))),
+                                auto ea = var(ea_to_br_ir((u1.get().x() >> 11u) & 15u, (u1.get().x() >> 15u) & 15u));
+                                auto seg = var((u1.get().x() >> 19u) & 3u);
+                                auto a = var((u1.get().x() >> 7u) & 7u);
+                                auto b = (u2.get().x() >> 7u) & 7u;
+                                auto d1 = var(u1.get().y() & 0xFFFFu);
+                                auto d2 = u2.get().y() & 0xFFFFu;
+                                ifThen(((ea.get().x() <= 2u) && ((max(d1.get(), d2) - min(d1.get(), d2)) == 2u)) && (!load || ((a.get() != b) && ((ea_reg_mask(ea.get().x(), ea.get().y()) & wgslShl(unsignedInteger(1u), a.get())) == 0u))),
                                     [&]
                                     {
-                                        auto lo = select(d1 > d2, b, a);
-                                        auto hi = select(d1 > d2, a, b);
-                                        auto op = pk_rare_ux(unsignedInteger(12u), select(load, unsignedInteger(0u), unsignedInteger(1u)), lo, hi, unsignedInteger(0u), unsignedInteger(0u), seg, ea.x(), unsignedInteger(0u));
-                                        write(uops, phys, uint4(op, min(d1, d2), pk_rare_uz(ea.y(), len, unsignedInteger(2u), select(load, unsignedInteger(8u), unsignedInteger(6u))), 0u));
+                                        auto lo = select(d1.get() > d2, b, a.get());
+                                        auto hi = select(d1.get() > d2, a.get(), b);
+                                        auto op = var(pk_rare_ux(unsignedInteger(12u), select(load, unsignedInteger(0u), unsignedInteger(1u)), lo, hi, unsignedInteger(0u), unsignedInteger(0u), seg.get(), ea.get().x(), unsignedInteger(0u)));
+                                        write(uops, phys, uint4(op.get(), min(d1.get(), d2), pk_rare_uz(ea.get().y(), len, unsignedInteger(2u), select(load, unsignedInteger(8u), unsignedInteger(6u))), 0u));
                                         returnEarly();
                                     });
                             });
@@ -3130,20 +3130,20 @@ struct UopCompile final : ComputeProgram
                                 {
                                     breakLoop();
                                 });
-                            auto cu = decoded(cphys.get(), coff.get(), pg, (lid + coff.get()) - off);
-                            auto clen = (cu.x() >> 26u) & 15u;
+                            auto cu = var(decoded(cphys.get(), coff.get(), pg.get(), (lid + coff.get()) - off));
+                            auto clen = (cu.get().x() >> 26u) & 15u;
                             ifThen(((clen == 0u) || ((step.get() > 0u) && ((coff.get() + clen) > 0x1000u))) || ((v_ilen.get() + clen) > 15u),
                                 [&]
                                 {
                                     breakLoop();
                                 });
-                            ifThen((step.get() > 0u) && !is_hot_eligible(cu, clen),
+                            ifThen((step.get() > 0u) && !is_hot_eligible(cu.get(), clen),
                                 [&]
                                 {
                                     breakLoop();
                                 });
-                            auto ux = cu.x();
-                            auto uy = cu.y();
+                            auto ux = cu.get().x();
+                            auto uy = cu.get().y();
                             auto cls = ux & 7u;
                             auto packed_ = var(false);
                             ifThen((cls == 0u) || (cls == 5u),
@@ -3162,12 +3162,12 @@ struct UopCompile final : ComputeProgram
                                     auto u_delta = uy >> 16u;
                                     auto ic = var(select(fj, unsignedInteger(2u), unsignedInteger(1u)));
                                     auto cy = var(select(fj, unsignedInteger(6u), unsignedInteger(3u)));
-                                    auto is_sh_op = (aop.get() == 9u) || (aop.get() == 10u);
-                                    ifThen(is_sh_op,
+                                    auto is_sh_op = var((aop.get() == 9u) || (aop.get() == 10u));
+                                    ifThen(is_sh_op.get(),
                                         [&]
                                         {
-                                            auto cnt = imm.get() & 31u;
-                                            ifThen((((aop.get() == 9u) && ui.get()) && (cnt == 1u)) && (fm.get() == 0u),
+                                            auto cnt = var(imm.get() & 31u);
+                                            ifThen((((aop.get() == 9u) && ui.get()) && (cnt.get() == 1u)) && (fm.get() == 0u),
                                                 [&]
                                                 {
                                                     aop = 0u;
@@ -3181,9 +3181,9 @@ struct UopCompile final : ComputeProgram
                                                     aop = select(aop.get() == 9u, unsignedInteger(10u), unsignedInteger(11u));
                                                     sa = dst.get();
                                                     sb = select(ui.get(), unsignedInteger(8u), unsignedInteger(1u));
-                                                    imm = cnt;
-                                                    ic = select(ui.get() && (clen >= 4u), max(unsignedInteger(1u), cnt), 1u);
-                                                    cy = 3u + select(ui.get(), cnt, 2u);
+                                                    imm = cnt.get();
+                                                    ic = select(ui.get() && (clen >= 4u), max(unsignedInteger(1u), cnt.get()), 1u);
+                                                    cy = 3u + select(ui.get(), cnt.get(), 2u);
                                                 });
                                         });
                                     ifThen(aop.get() >= 14u,
@@ -3216,23 +3216,23 @@ struct UopCompile final : ComputeProgram
                                                 {
                                                     dst = 8u;
                                                 });
-                                            auto dst_b = select(dst.get() < 8u, reg_bit(dst.get(), op_is8), 0u);
-                                            auto sa_b = select((aop.get() != 8u) && (sa.get() < 8u), reg_bit(sa.get(), op_is8), 0u);
-                                            auto sb_b = select(!ui.get() && (sb.get() < 8u), reg_bit(sb.get(), op_is8), 0u);
-                                            auto cl_ok = ((aop.get() < 10u) || ui.get()) || ((wr_mask.get() & 2u) == 0u);
-                                            auto can_a2 = ((((((!op_is8 && (fm.get() == 0u)) && !fj) && !has_alu2.get()) && (!v_uw_imm1.get() || !ui.get())) && ((dst_b & st_r_mask.get()) == 0u)) && ((aop.get() <= 6u) || (aop.get() == 8u))) && (has_alu1.get() || (((step.get() > 0u) && (aop.get() != 2u)) && (aop.get() != 3u)));
-                                            ifThen((can_a2 && ((v_icnt.get() + ic.get()) <= 15u)) && ((v_cyc.get() + cy.get()) <= 63u),
+                                            auto dst_b = var(select(dst.get() < 8u, reg_bit(dst.get(), op_is8), 0u));
+                                            auto sa_b = var(select((aop.get() != 8u) && (sa.get() < 8u), reg_bit(sa.get(), op_is8), 0u));
+                                            auto sb_b = var(select(!ui.get() && (sb.get() < 8u), reg_bit(sb.get(), op_is8), 0u));
+                                            auto cl_ok = var(((aop.get() < 10u) || ui.get()) || ((wr_mask.get() & 2u) == 0u));
+                                            auto can_a2 = var(((((((!op_is8 && (fm.get() == 0u)) && !fj) && !has_alu2.get()) && (!v_uw_imm1.get() || !ui.get())) && ((dst_b.get() & st_r_mask.get()) == 0u)) && ((aop.get() <= 6u) || (aop.get() == 8u))) && (has_alu1.get() || (((step.get() > 0u) && (aop.get() != 2u)) && (aop.get() != 3u))));
+                                            ifThen((can_a2.get() && ((v_icnt.get() + ic.get()) <= 15u)) && ((v_cyc.get() + cy.get()) <= 63u),
                                                 [&]
                                                 {
-                                                    auto a2_op = select(aop.get() == 8u, 0u, aop.get());
-                                                    auto a2_sa = select(aop.get() == 8u, 8u, sa.get());
-                                                    auto a2_sb = select(ui.get(), 8u, sb.get());
-                                                    v_uw = (((((a2_op & 7u) | ((dst.get() & 15u) << 3u)) | ((a2_sa & 15u) << 7u)) | ((a2_sb & 15u) << 11u)) | select(ui.get(), unsignedInteger(0x8000u), unsignedInteger(0u))) | ((imm.get() & 0xFFFFu) << 16u);
+                                                    auto a2_op = var(select(aop.get() == 8u, 0u, aop.get()));
+                                                    auto a2_sa = var(select(aop.get() == 8u, 8u, sa.get()));
+                                                    auto a2_sb = var(select(ui.get(), 8u, sb.get()));
+                                                    v_uw = (((((a2_op.get() & 7u) | ((dst.get() & 15u) << 3u)) | ((a2_sa.get() & 15u) << 7u)) | ((a2_sb.get() & 15u) << 11u)) | select(ui.get(), unsignedInteger(0x8000u), unsignedInteger(0u))) | ((imm.get() & 0xFFFFu) << 16u);
                                                     has_alu2 = true;
                                                     a2_has_imm = ui.get();
-                                                    wr_mask = wr_mask.get() | dst_b;
-                                                    a2_w_mask = a2_w_mask.get() | dst_b;
-                                                    a2_r_mask = (a2_r_mask.get() | sa_b) | sb_b;
+                                                    wr_mask = wr_mask.get() | dst_b.get();
+                                                    a2_w_mask = a2_w_mask.get() | dst_b.get();
+                                                    a2_r_mask = (a2_r_mask.get() | sa_b.get()) | sb_b.get();
                                                     v_ilen = v_ilen.get() + clen;
                                                     v_icnt = v_icnt.get() + ic.get();
                                                     v_cyc = v_cyc.get() + cy.get();
@@ -3240,20 +3240,20 @@ struct UopCompile final : ComputeProgram
                                                 },
                                                 [&]
                                                 {
-                                                    ifThen((((!has_alu1.get() && cl_ok) && (!w_locked.get() || (v_is8.get() == op_is8))) && ((v_icnt.get() + ic.get()) <= 15u)) && ((v_cyc.get() + cy.get()) <= 63u),
+                                                    ifThen((((!has_alu1.get() && cl_ok.get()) && (!w_locked.get() || (v_is8.get() == op_is8))) && ((v_icnt.get() + ic.get()) <= 15u)) && ((v_cyc.get() + cy.get()) <= 63u),
                                                         [&]
                                                         {
-                                                            auto a2_ok = !has_alu2.get() || ((((sa_b | sb_b) & a2_w_mask.get()) == 0u) && ((dst_b & (a2_r_mask.get() | a2_w_mask.get())) == 0u));
-                                                            auto st_ok = (dst_b & st_r_mask.get()) == 0u;
-                                                            auto imm_ok = (!ui.get() || !has_ea.get()) || !a2_has_imm.get();
-                                                            ifThen((a2_ok && st_ok) && imm_ok,
+                                                            auto a2_ok = var(!has_alu2.get() || ((((sa_b.get() | sb_b.get()) & a2_w_mask.get()) == 0u) && ((dst_b.get() & (a2_r_mask.get() | a2_w_mask.get())) == 0u)));
+                                                            auto st_ok = var((dst_b.get() & st_r_mask.get()) == 0u);
+                                                            auto imm_ok = var((!ui.get() || !has_ea.get()) || !a2_has_imm.get());
+                                                            ifThen((a2_ok.get() && st_ok.get()) && imm_ok.get(),
                                                                 [&]
                                                                 {
                                                                     ifThen(fj && (fm.get() == 0u),
                                                                         [&]
                                                                         {
-                                                                            auto is_id = (((aop.get() == 0u) || (aop.get() == 5u)) && ui.get()) && (imm.get() == 1u);
-                                                                            fm = select(is_id, unsignedInteger(2u), unsignedInteger(1u));
+                                                                            auto is_id = var((((aop.get() == 0u) || (aop.get() == 5u)) && ui.get()) && (imm.get() == 1u));
+                                                                            fm = select(is_id.get(), unsignedInteger(2u), unsignedInteger(1u));
                                                                         });
                                                                     v_aop1 = aop.get();
                                                                     v_dst1 = dst.get();
@@ -3281,9 +3281,9 @@ struct UopCompile final : ComputeProgram
                                                                     has_alu1 = true;
                                                                     w_locked = true;
                                                                     v_is8 = op_is8;
-                                                                    a1_r_mask = sa_b | sb_b;
-                                                                    a1_w_mask = dst_b;
-                                                                    wr_mask = wr_mask.get() | dst_b;
+                                                                    a1_r_mask = sa_b.get() | sb_b.get();
+                                                                    a1_w_mask = dst_b.get();
+                                                                    wr_mask = wr_mask.get() | dst_b.get();
                                                                     v_ilen = v_ilen.get() + clen;
                                                                     v_icnt = v_icnt.get() + ic.get();
                                                                     v_cyc = v_cyc.get() + cy.get();
@@ -3292,21 +3292,21 @@ struct UopCompile final : ComputeProgram
                                                         },
                                                         [&]
                                                         {
-                                                            ifThen(((((((((((((((has_alu1.get() && !has_alu2.get()) && cl_ok) && (v_aop1.get() == 8u)) && (v_uimm1.get() == 0u)) && (v_fm1.get() == 0u)) && (v_dst1.get() < 8u)) && (v_sb1.get() < 8u)) && (v_br.get() == 0u)) && (v_jmp.get() == 0u)) && (v_is8.get() == op_is8)) && (dst.get() == v_dst1.get())) && ((a1_w_mask.get() & st_r_mask.get()) == 0u)) && ((!ui.get() || !has_ea.get()) || !a2_has_imm.get())) && ((v_icnt.get() + ic.get()) <= 15u)) && ((v_cyc.get() + cy.get()) <= 63u),
+                                                            ifThen(((((((((((((((has_alu1.get() && !has_alu2.get()) && cl_ok.get()) && (v_aop1.get() == 8u)) && (v_uimm1.get() == 0u)) && (v_fm1.get() == 0u)) && (v_dst1.get() < 8u)) && (v_sb1.get() < 8u)) && (v_br.get() == 0u)) && (v_jmp.get() == 0u)) && (v_is8.get() == op_is8)) && (dst.get() == v_dst1.get())) && ((a1_w_mask.get() & st_r_mask.get()) == 0u)) && ((!ui.get() || !has_ea.get()) || !a2_has_imm.get())) && ((v_icnt.get() + ic.get()) <= 15u)) && ((v_cyc.get() + cy.get()) <= 63u),
                                                                 [&]
                                                                 {
-                                                                    auto eff_sa = select((aop.get() != 8u) && (sa.get() == v_dst1.get()), v_sb1.get(), sa.get());
-                                                                    auto eff_sb = select(!ui.get() && (sb.get() == v_dst1.get()), v_sb1.get(), sb.get());
+                                                                    auto eff_sa = var(select((aop.get() != 8u) && (sa.get() == v_dst1.get()), v_sb1.get(), sa.get()));
+                                                                    auto eff_sb = var(select(!ui.get() && (sb.get() == v_dst1.get()), v_sb1.get(), sb.get()));
                                                                     ifThen(fj && (fm.get() == 0u),
                                                                         [&]
                                                                         {
-                                                                            auto is_id = (((aop.get() == 0u) || (aop.get() == 5u)) && ui.get()) && (imm.get() == 1u);
-                                                                            fm = select(is_id, unsignedInteger(2u), unsignedInteger(1u));
+                                                                            auto is_id = var((((aop.get() == 0u) || (aop.get() == 5u)) && ui.get()) && (imm.get() == 1u));
+                                                                            fm = select(is_id.get(), unsignedInteger(2u), unsignedInteger(1u));
                                                                         });
                                                                     v_aop1 = aop.get();
                                                                     v_dst1 = dst.get();
-                                                                    v_sa1 = eff_sa;
-                                                                    v_sb1 = eff_sb;
+                                                                    v_sa1 = eff_sa.get();
+                                                                    v_sb1 = eff_sb.get();
                                                                     v_uimm1 = select(ui.get(), unsignedInteger(1u), unsignedInteger(0u));
                                                                     v_fm1 = fm.get();
                                                                     ifThen(ui.get(),
@@ -3326,9 +3326,9 @@ struct UopCompile final : ComputeProgram
                                                                             v_cc = cc;
                                                                             v_delta = ((coff.get() - off) + u_delta) & 0xFFFFu;
                                                                         });
-                                                                    a1_r_mask = select((aop.get() != 8u) && (eff_sa < 8u), reg_bit(eff_sa, op_is8), 0u) | select(!ui.get() && (eff_sb < 8u), reg_bit(eff_sb, op_is8), 0u);
-                                                                    a1_w_mask = dst_b;
-                                                                    wr_mask = wr_mask.get() | dst_b;
+                                                                    a1_r_mask = select((aop.get() != 8u) && (eff_sa.get() < 8u), reg_bit(eff_sa.get(), op_is8), 0u) | select(!ui.get() && (eff_sb.get() < 8u), reg_bit(eff_sb.get(), op_is8), 0u);
+                                                                    a1_w_mask = dst_b.get();
+                                                                    wr_mask = wr_mask.get() | dst_b.get();
                                                                     v_ilen = v_ilen.get() + clen;
                                                                     v_icnt = v_icnt.get() + ic.get();
                                                                     v_cyc = v_cyc.get() + cy.get();
@@ -3336,7 +3336,7 @@ struct UopCompile final : ComputeProgram
                                                                 },
                                                                 [&]
                                                                 {
-                                                                    ifThen(((((((((((((has_alu1.get() && !has_alu2.get()) && cl_ok) && !v_is8.get()) && (v_fm1.get() == 0u)) && ((v_aop1.get() <= 6u) || (v_aop1.get() == 8u))) && (v_dst1.get() < 8u)) && (v_sa1.get() != 9u)) && (v_sb1.get() != 9u)) && (v_br.get() == 0u)) && (v_jmp.get() == 0u)) && (((v_ld.get() == 0u) && (v_st.get() == 0u)) || (v_is8.get() == op_is8))) && ((v_icnt.get() + ic.get()) <= 15u)) && ((v_cyc.get() + cy.get()) <= 63u),
+                                                                    ifThen(((((((((((((has_alu1.get() && !has_alu2.get()) && cl_ok.get()) && !v_is8.get()) && (v_fm1.get() == 0u)) && ((v_aop1.get() <= 6u) || (v_aop1.get() == 8u))) && (v_dst1.get() < 8u)) && (v_sa1.get() != 9u)) && (v_sb1.get() != 9u)) && (v_br.get() == 0u)) && (v_jmp.get() == 0u)) && (((v_ld.get() == 0u) && (v_st.get() == 0u)) || (v_is8.get() == op_is8))) && ((v_icnt.get() + ic.get()) <= 15u)) && ((v_cyc.get() + cy.get()) <= 63u),
                                                                         [&]
                                                                         {
                                                                             auto eff_sa = var(sa.get());
@@ -3355,18 +3355,18 @@ struct UopCompile final : ComputeProgram
                                                                                             eff_sb = v_sb1.get();
                                                                                         });
                                                                                 });
-                                                                            auto esa_b = select((aop.get() != 8u) && (eff_sa.get() < 8u), reg_bit(eff_sa.get(), op_is8), 0u);
-                                                                            auto esb_b = select(!ui.get() && (eff_sb.get() < 8u), reg_bit(eff_sb.get(), op_is8), 0u);
-                                                                            auto dep_ok = (((esa_b | esb_b) & a1_w_mask.get()) == 0u) && ((dst_b & ((a1_r_mask.get() | a1_w_mask.get()) | st_r_mask.get())) == 0u);
-                                                                            auto cf_ok = ((v_aop1.get() != 2u) && (v_aop1.get() != 3u)) || ((fm.get() == 0u) && !fj);
-                                                                            auto imm_ok = !((ui.get() && has_ea.get()) && (v_uimm1.get() != 0u));
-                                                                            ifThen((dep_ok && cf_ok) && imm_ok,
+                                                                            auto esa_b = var(select((aop.get() != 8u) && (eff_sa.get() < 8u), reg_bit(eff_sa.get(), op_is8), 0u));
+                                                                            auto esb_b = var(select(!ui.get() && (eff_sb.get() < 8u), reg_bit(eff_sb.get(), op_is8), 0u));
+                                                                            auto dep_ok = var((((esa_b.get() | esb_b.get()) & a1_w_mask.get()) == 0u) && ((dst_b.get() & ((a1_r_mask.get() | a1_w_mask.get()) | st_r_mask.get())) == 0u));
+                                                                            auto cf_ok = var(((v_aop1.get() != 2u) && (v_aop1.get() != 3u)) || ((fm.get() == 0u) && !fj));
+                                                                            auto imm_ok = var(!((ui.get() && has_ea.get()) && (v_uimm1.get() != 0u)));
+                                                                            ifThen((dep_ok.get() && cf_ok.get()) && imm_ok.get(),
                                                                                 [&]
                                                                                 {
-                                                                                    auto d_op = select(v_aop1.get() == 8u, 0u, v_aop1.get());
-                                                                                    auto d_sa = select(v_aop1.get() == 8u, 8u, v_sa1.get());
-                                                                                    auto d_sb = select(v_uimm1.get() != 0u, 8u, v_sb1.get());
-                                                                                    v_uw = (((((d_op & 7u) | ((v_dst1.get() & 15u) << 3u)) | ((d_sa & 15u) << 7u)) | ((d_sb & 15u) << 11u)) | select(v_uimm1.get() != 0u, unsignedInteger(0x8000u), unsignedInteger(0u))) | ((v_imm1.get() & 0xFFFFu) << 16u);
+                                                                                    auto d_op = var(select(v_aop1.get() == 8u, 0u, v_aop1.get()));
+                                                                                    auto d_sa = var(select(v_aop1.get() == 8u, 8u, v_sa1.get()));
+                                                                                    auto d_sb = var(select(v_uimm1.get() != 0u, 8u, v_sb1.get()));
+                                                                                    v_uw = (((((d_op.get() & 7u) | ((v_dst1.get() & 15u) << 3u)) | ((d_sa.get() & 15u) << 7u)) | ((d_sb.get() & 15u) << 11u)) | select(v_uimm1.get() != 0u, unsignedInteger(0x8000u), unsignedInteger(0u))) | ((v_imm1.get() & 0xFFFFu) << 16u);
                                                                                     has_alu2 = true;
                                                                                     a2_has_imm = v_uimm1.get() != 0u;
                                                                                     a2_r_mask = a1_r_mask.get();
@@ -3375,8 +3375,8 @@ struct UopCompile final : ComputeProgram
                                                                                     ifThen(fj && (fm.get() == 0u),
                                                                                         [&]
                                                                                         {
-                                                                                            auto is_id = (((aop.get() == 0u) || (aop.get() == 5u)) && ui.get()) && (imm.get() == 1u);
-                                                                                            fm = select(is_id, unsignedInteger(2u), unsignedInteger(1u));
+                                                                                            auto is_id = var((((aop.get() == 0u) || (aop.get() == 5u)) && ui.get()) && (imm.get() == 1u));
+                                                                                            fm = select(is_id.get(), unsignedInteger(2u), unsignedInteger(1u));
                                                                                         });
                                                                                     v_aop1 = aop.get();
                                                                                     v_dst1 = dst.get();
@@ -3403,9 +3403,9 @@ struct UopCompile final : ComputeProgram
                                                                                         });
                                                                                     w_locked = true;
                                                                                     v_is8 = op_is8;
-                                                                                    a1_r_mask = esa_b | esb_b;
-                                                                                    a1_w_mask = dst_b;
-                                                                                    wr_mask = wr_mask.get() | dst_b;
+                                                                                    a1_r_mask = esa_b.get() | esb_b.get();
+                                                                                    a1_w_mask = dst_b.get();
+                                                                                    wr_mask = wr_mask.get() | dst_b.get();
                                                                                     v_ilen = v_ilen.get() + clen;
                                                                                     v_icnt = v_icnt.get() + ic.get();
                                                                                     v_cyc = v_cyc.get() + cy.get();
@@ -3424,23 +3424,23 @@ struct UopCompile final : ComputeProgram
                                         {
                                             auto aop = (ux >> 3u) & 15u;
                                             auto reg = (ux >> 7u) & 15u;
-                                            auto ei = ea_to_br_ir((ux >> 11u) & 15u, (ux >> 15u) & 15u);
+                                            auto ei = var(ea_to_br_ir((ux >> 11u) & 15u, (ux >> 15u) & 15u));
                                             auto seg = (ux >> 19u) & 3u;
                                             auto op_is8 = (ux & 0x200000u) != 0u;
                                             auto rev = (ux & 0x400000u) != 0u;
                                             auto dfe = (ux & 0x40000000u) != 0u;
                                             auto disp = uy & 0xFFFFu;
-                                            auto emask = ea_reg_mask(ei.x(), ei.y());
+                                            auto emask = var(ea_reg_mask(ei.get().x(), ei.get().y()));
                                             ifThen(aop == 9u,
                                                 [&]
                                                 {
-                                                    auto dst_b = reg_bit(reg, wgslBool(false));
-                                                    auto a2_ok = !has_alu2.get() || ((dst_b & (a2_r_mask.get() | a2_w_mask.get())) == 0u);
-                                                    ifThen(((((((!has_alu1.get() && !has_ea.get()) && (!w_locked.get() || !v_is8.get())) && ((emask & wr_mask.get()) == 0u)) && ((dst_b & st_r_mask.get()) == 0u)) && a2_ok) && ((v_icnt.get() + 1u) <= 15u)) && ((v_cyc.get() + 3u) <= 63u),
+                                                    auto dst_b = var(reg_bit(reg, wgslBool(false)));
+                                                    auto a2_ok = var(!has_alu2.get() || ((dst_b.get() & (a2_r_mask.get() | a2_w_mask.get())) == 0u));
+                                                    ifThen(((((((!has_alu1.get() && !has_ea.get()) && (!w_locked.get() || !v_is8.get())) && ((emask.get() & wr_mask.get()) == 0u)) && ((dst_b.get() & st_r_mask.get()) == 0u)) && a2_ok.get()) && ((v_icnt.get() + 1u) <= 15u)) && ((v_cyc.get() + 3u) <= 63u),
                                                         [&]
                                                         {
-                                                            v_br2 = ei.x();
-                                                            v_ir2 = ei.y();
+                                                            v_br2 = ei.get().x();
+                                                            v_ir2 = ei.get().y();
                                                             v_seg = seg;
                                                             v_disp = disp;
                                                             has_ea = true;
@@ -3450,9 +3450,9 @@ struct UopCompile final : ComputeProgram
                                                             has_alu1 = true;
                                                             w_locked = true;
                                                             v_is8 = false;
-                                                            a1_r_mask = emask;
-                                                            a1_w_mask = dst_b;
-                                                            wr_mask = wr_mask.get() | dst_b;
+                                                            a1_r_mask = emask.get();
+                                                            a1_w_mask = dst_b.get();
+                                                            wr_mask = wr_mask.get() | dst_b.get();
                                                             v_ilen = v_ilen.get() + clen;
                                                             v_icnt = v_icnt.get() + 1u;
                                                             v_cyc = v_cyc.get() + 3u;
@@ -3467,8 +3467,8 @@ struct UopCompile final : ComputeProgram
                                                             ifThen(step.get() == 0u,
                                                                 [&]
                                                                 {
-                                                                    v_br2 = ei.x();
-                                                                    v_ir2 = ei.y();
+                                                                    v_br2 = ei.get().x();
+                                                                    v_ir2 = ei.get().y();
                                                                     v_seg = seg;
                                                                     v_disp = disp;
                                                                     has_ea = true;
@@ -3490,8 +3490,8 @@ struct UopCompile final : ComputeProgram
                                                                 {
                                                                     auto is_cmp_test = (aop == 7u) || (aop == 13u);
                                                                     auto eff_aop = select(aop == 13u, 4u, aop);
-                                                                    v_br2 = ei.x();
-                                                                    v_ir2 = ei.y();
+                                                                    v_br2 = ei.get().x();
+                                                                    v_ir2 = ei.get().y();
                                                                     v_seg = seg;
                                                                     v_disp = disp;
                                                                     has_ea = true;
@@ -3528,21 +3528,21 @@ struct UopCompile final : ComputeProgram
                                                 {
                                                     auto aop = (ux >> 3u) & 15u;
                                                     auto reg = (ux >> 7u) & 15u;
-                                                    auto ei = ea_to_br_ir((ux >> 11u) & 15u, (ux >> 15u) & 15u);
+                                                    auto ei = var(ea_to_br_ir((ux >> 11u) & 15u, (ux >> 15u) & 15u));
                                                     auto seg = (ux >> 19u) & 3u;
                                                     auto op_is8 = (ux & 0x200000u) != 0u;
                                                     auto ui = (ux & 0x400000u) != 0u;
                                                     auto dfe = (ux & 0x40000000u) != 0u;
                                                     auto disp = uy & 0xFFFFu;
                                                     auto imm = uy >> 16u;
-                                                    auto emask = ea_reg_mask(ei.x(), ei.y());
+                                                    auto emask = var(ea_reg_mask(ei.get().x(), ei.get().y()));
                                                     ifThen(aop == 8u,
                                                         [&]
                                                         {
-                                                            auto same_ea = (((has_ea.get() && (v_br2.get() == ei.x())) && (v_ir2.get() == ei.y())) && (v_seg.get() == seg)) && (v_disp.get() == disp);
-                                                            auto ea_ok = (!has_ea.get() || same_ea) && ((emask & wr_mask.get()) == 0u);
-                                                            auto imm_mv_ok = ((v_uimm1.get() == 0u) || has_ea.get()) || !a2_has_imm.get();
-                                                            ifThen((((((v_st.get() == 0u) && ea_ok) && imm_mv_ok) && (!w_locked.get() || (v_is8.get() == op_is8))) && ((v_icnt.get() + 1u) <= 15u)) && ((v_cyc.get() + 4u) <= 63u),
+                                                            auto same_ea = var((((has_ea.get() && (v_br2.get() == ei.get().x())) && (v_ir2.get() == ei.get().y())) && (v_seg.get() == seg)) && (v_disp.get() == disp));
+                                                            auto ea_ok = var((!has_ea.get() || same_ea.get()) && ((emask.get() & wr_mask.get()) == 0u));
+                                                            auto imm_mv_ok = var(((v_uimm1.get() == 0u) || has_ea.get()) || !a2_has_imm.get());
+                                                            ifThen((((((v_st.get() == 0u) && ea_ok.get()) && imm_mv_ok.get()) && (!w_locked.get() || (v_is8.get() == op_is8))) && ((v_icnt.get() + 1u) <= 15u)) && ((v_cyc.get() + 4u) <= 63u),
                                                                 [&]
                                                                 {
                                                                     ifThen(!ui,
@@ -3553,8 +3553,8 @@ struct UopCompile final : ComputeProgram
                                                                                 {
                                                                                     v_uw_imm1 = true;
                                                                                 });
-                                                                            v_br2 = ei.x();
-                                                                            v_ir2 = ei.y();
+                                                                            v_br2 = ei.get().x();
+                                                                            v_ir2 = ei.get().y();
                                                                             v_seg = seg;
                                                                             v_disp = disp;
                                                                             has_ea = true;
@@ -3578,8 +3578,8 @@ struct UopCompile final : ComputeProgram
                                                                                         {
                                                                                             v_uw_imm1 = true;
                                                                                         });
-                                                                                    v_br2 = ei.x();
-                                                                                    v_ir2 = ei.y();
+                                                                                    v_br2 = ei.get().x();
+                                                                                    v_ir2 = ei.get().y();
                                                                                     v_seg = seg;
                                                                                     v_disp = disp;
                                                                                     has_ea = true;
@@ -3597,8 +3597,8 @@ struct UopCompile final : ComputeProgram
                                                                                     ifThen(!has_alu1.get() && !a2_has_imm.get(),
                                                                                         [&]
                                                                                         {
-                                                                                            v_br2 = ei.x();
-                                                                                            v_ir2 = ei.y();
+                                                                                            v_br2 = ei.get().x();
+                                                                                            v_ir2 = ei.get().y();
                                                                                             v_seg = seg;
                                                                                             v_disp = disp;
                                                                                             has_ea = true;
@@ -3677,8 +3677,8 @@ struct UopCompile final : ComputeProgram
                                                                                         });
                                                                                 });
                                                                         });
-                                                                    v_br2 = ei.x();
-                                                                    v_ir2 = ei.y();
+                                                                    v_br2 = ei.get().x();
+                                                                    v_ir2 = ei.get().y();
                                                                     v_seg = seg;
                                                                     v_disp = disp;
                                                                     has_ea = true;
@@ -3755,12 +3755,12 @@ struct UopCompile final : ComputeProgram
                             cphys = cphys.get() + clen;
                         });
                 }
-                auto out_ux = ((((((((((((v_aop1.get() & 15u) | ((v_dst1.get() & 15u) << 4u)) | ((v_sa1.get() & 15u) << 8u)) | ((v_sb1.get() & 15u) << 12u)) | ((v_uimm1.get() & 1u) << 16u)) | ((v_ld.get() & 1u) << 17u)) | ((v_st.get() & 1u) << 18u)) | ((v_br.get() & 1u) << 19u)) | ((v_cc.get() & 15u) << 20u)) | ((v_fm1.get() & 3u) << 24u)) | ((v_seg.get() & 3u) << 26u)) | ((v_br2.get() & 3u) << 28u)) | select(v_is8.get(), unsignedInteger(0x40000000u), unsignedInteger(0u));
-                auto lo_uy = select(v_uw_imm1.get(), v_disp.get(), select(!has_ea.get() && (v_uimm1.get() != 0u), v_imm1.get(), v_disp.get()));
-                auto out_uy = (lo_uy & 0xFFFFu) | ((v_delta.get() & 0xFFFFu) << 16u);
-                auto out_uz = (((((((v_ir2.get() & 3u) | ((v_li.get() & 15u) << 4u)) | ((v_si.get() & 15u) << 8u)) | ((v_ilen.get() & 15u) << 12u)) | ((v_icnt.get() & 15u) << 16u)) | ((min(v_cyc.get(), 63u) & 63u) << 20u)) | select(v_uw_imm1.get(), unsignedInteger(0x40000000u), unsignedInteger(0u))) | select(v_jmp.get() != 0u, unsignedInteger(0x80000000u), unsignedInteger(0u));
-                auto out_uw = select(v_uw_imm1.get(), ((v_uw.get() & 0xFFFFu) | ((v_imm1.get() & 0xFFFFu) << 16u)), v_uw.get());
-                write(uops, phys, uint4(out_ux, out_uy, out_uz, out_uw));
+                auto out_ux = var(((((((((((((v_aop1.get() & 15u) | ((v_dst1.get() & 15u) << 4u)) | ((v_sa1.get() & 15u) << 8u)) | ((v_sb1.get() & 15u) << 12u)) | ((v_uimm1.get() & 1u) << 16u)) | ((v_ld.get() & 1u) << 17u)) | ((v_st.get() & 1u) << 18u)) | ((v_br.get() & 1u) << 19u)) | ((v_cc.get() & 15u) << 20u)) | ((v_fm1.get() & 3u) << 24u)) | ((v_seg.get() & 3u) << 26u)) | ((v_br2.get() & 3u) << 28u)) | select(v_is8.get(), unsignedInteger(0x40000000u), unsignedInteger(0u)));
+                auto lo_uy = var(select(v_uw_imm1.get(), v_disp.get(), select(!has_ea.get() && (v_uimm1.get() != 0u), v_imm1.get(), v_disp.get())));
+                auto out_uy = var((lo_uy.get() & 0xFFFFu) | ((v_delta.get() & 0xFFFFu) << 16u));
+                auto out_uz = var((((((((v_ir2.get() & 3u) | ((v_li.get() & 15u) << 4u)) | ((v_si.get() & 15u) << 8u)) | ((v_ilen.get() & 15u) << 12u)) | ((v_icnt.get() & 15u) << 16u)) | ((min(v_cyc.get(), 63u) & 63u) << 20u)) | select(v_uw_imm1.get(), unsignedInteger(0x40000000u), unsignedInteger(0u))) | select(v_jmp.get() != 0u, unsignedInteger(0x80000000u), unsignedInteger(0u)));
+                auto out_uw = var(select(v_uw_imm1.get(), ((v_uw.get() & 0xFFFFu) | ((v_imm1.get() & 0xFFFFu) << 16u)), v_uw.get()));
+                write(uops, phys, uint4(out_ux.get(), out_uy.get(), out_uz.get(), out_uw.get()));
                 break;
             }
         }
