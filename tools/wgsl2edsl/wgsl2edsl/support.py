@@ -61,15 +61,18 @@ inline Int wgslShr(const Int& a, const UInt& amount)
 
 // A WGSL switch with more than switchTreeMinimum() case values is recorded as a
 // balanced binary tree of ifs over its case values instead of a switch: Mesa
-// lowers a SPIR-V OpSwitch to a linear chain of compares (see
-// native/Spike/RESULTS.md). 0 keeps every switch a switch. The default is
-// SWITCH_TREE_DEFAULT below; WGSL2EDSL_SWITCH_TREE=<n> in the environment, or
-// setting switchTreeMinimum() before a kernel is defined, overrides it.
+// lowers a SPIR-V OpSwitch to a linear chain of compares, and Metal is a few
+// percent faster with trees too (see native/Spike/RESULTS.md, "Switches as
+// if-trees"). 0 keeps every switch a switch. The default is
+// WGSL2EDSL_SWITCH_TREE_DEFAULT below: on for Vulkan and Metal, off for D3D12,
+// where DXC gains nothing and compiles a third longer. WGSL2EDSL_SWITCH_TREE=<n>
+// in the environment, or setting switchTreeMinimum() before a kernel is
+// recorded, overrides it.
 #ifndef WGSL2EDSL_SWITCH_TREE_DEFAULT
-#if defined(__linux__)
-#define WGSL2EDSL_SWITCH_TREE_DEFAULT 8
-#else
+#if defined(_WIN32)
 #define WGSL2EDSL_SWITCH_TREE_DEFAULT 0
+#else
+#define WGSL2EDSL_SWITCH_TREE_DEFAULT 1
 #endif
 #endif
 
