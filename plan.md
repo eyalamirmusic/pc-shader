@@ -7,6 +7,20 @@ Every shader is written once in EACP's C++ shader EDSL and runs on all platforms
 Metal (macOS), D3D12 (Windows), Vulkan (Linux), and WebGPU in the browser. The web version
 moves to the EDSL as well, as a build target. This fork is not connected to the live site.
 
+## Status (2026-12-17)
+
+- The native app runs on macOS (Metal), Linux (Vulkan) and Windows (D3D12), and boots
+  FreeDOS. The EDSL web build boots FreeDOS in Chrome. Nothing deploys.
+- Approach change: `tools/wgsl2edsl` translates all the WGSL (`pc_cpu`, `fast_exec`,
+  `uop_compile`, `translate`, `speaker`, `vga_render`) to the EDSL mechanically, into
+  `native/Kernels/Generated`. The app runs the generated kernels in main.js's order:
+  cold_init, compile_page, fast_main, cold_step, cold_finish. The hand-written `PcCpuKernel`
+  remains only in the spike.
+- Results: replays are bit-exact on Metal and Vulkan. E2E passes on Studio, Linux and
+  Windows. Speed (MIPS, generated kernels): Studio ~1.9-3.1, Linux 0.65-1.16 (after the
+  if-tree switch lowering), Windows 3.9-6, web on Studio ~1.9.
+- Details and numbers: `native/Spike/RESULTS.md`.
+
 ## Shape
 
 - The whole emulator becomes EDSL compute and render programs: CPU interpreter, chipset,
@@ -48,6 +62,17 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
 - Optional: an on-disk pipeline cache so JIT kernels survive a relaunch.
 - Optional: `Dxc::enableFromOnlineResourceAsync(onProgress, onDone)`, plus a README fix (the
   first launch no longer has to block).
+- Status: done in EACP, except struct-typed workgroup memory (flattened to u32 arrays
+  instead) and the on-disk pipeline cache. Both are optional.
+- EACP gaps found along the way (not fixed yet):
+  - no integer clamp
+  - no `break` in the middle of a switch case
+  - `a && f()` evaluates `f()` even when `f` touches shared state
+  - workgroup memory is not zeroed, unlike WGSL
+  - Mesa lowers switches to linear if-chains (tree-lowering proposal in
+    `native/Spike/RESULTS.md`)
+  - no async or callback GPU readback (the web build works around it)
+  - the shader warm-up thread cannot use the device on the web
 
 ## Phase 1: spike
 
@@ -55,6 +80,7 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
   text-mode rendering. Boot to the BIOS screen on macOS.
 - Measure dispatch and readback cost per 13 ms packet, and compare speed with the current
   web version.
+- Status: done (`native/Spike`).
 
 ## Phase 2: core port
 
@@ -80,6 +106,20 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
     numbers in `native/Spike/RESULTS.md`). FXC cannot build the full interpreter in 30
     minutes, so it is no real fallback. Next: precompile DXIL at build time, since eacp keeps
     compiled libraries in memory only and every Windows launch pays ~20 s of DXC.
+- Status: partial.
+  - Done: all six WGSL files, through `wgsl2edsl` rather than by hand. Parity tests. Native
+    host with pacing, async packets on a 4-slot ring, GPU-side ingest, pacing and speaker,
+    and a headless mode. Loading screen with background kernel compile. Async DXC download.
+  - Left: the JIT (`translate.wgsl` to micro-ops to runtime EDSL kernels) is not started.
+    It is needed for Wolf3D at 30 fps (now ~22-24 on Studio).
+  - Left: precompiled DXIL at build time. Windows pays ~70 s of DXC per launch, and FXC
+    cannot build the CPU kernel.
+  - Left: on D3D12, fast_main falls back to the cold path early, so Windows is not
+    bit-exact (still correct, but slower). Checking on WARP is next.
+  - Left: the speaker and VGA parity tests regressed on Vulkan and FXC. First suspect is
+    9316fc3 (`let` snapshots); see `native/Spike/RESULTS.md`.
+  - Left: Linux is still 2.4-2.9x slower than Studio.
+  - Left: disks mounted during the loading screen get replaced when the emulator starts.
 
 ## Phase 3: audio and input
 
@@ -89,6 +129,8 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
 - A table from eacp `KeyCode` to the emulator's key IDs. Pointer lock with `rawDelta` for
   the mouse. Release held keys when focus is lost.
 - Native file picker and file drop for disk images. Save A: and C: to files.
+- Status: mostly done. Audio, pacing and keyboard work. Left: verify the file picker, file
+  drop and disk save.
 
 ## Phase 4: CRT scene
 
@@ -96,6 +138,8 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
   tube shader (curvature, scanlines, glow, degauss).
 - Baked textures replace the reflection video and the Canvas2D labels.
 - Bezel buttons are hit-tested natively. GitHub and magazine links open in the system browser.
+- Status: done. The CRT scene is in the EDSL with baked textures and bezel buttons; VGA
+  output comes from the generated `vga_render`.
 
 ## Phase 5: tests and platforms
 
@@ -103,6 +147,9 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
   criteria: CPUTEST 10/10, PCM waveform, and Wolf3D at 30 or more flips a second with no
   underruns.
 - macOS first, then Windows (`win` builds, `win-desktop` tests), then Linux.
+- Status: mostly done. The E2E suite (`native/Tests/E2E`) and the golden replay test pass on
+  Studio and Linux; Windows E2E passes. Left: Wolf3D at 30 fps (needs the JIT), and the
+  parity regression above.
 
 ## Phase 6: web version on the EDSL
 
@@ -113,6 +160,10 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
 - The existing WGSL web version stays as the baseline: the EDSL web build must pass the
   same tests and match its speed.
 - Remove the old WGSL and JS only once the EDSL web build passes and matches that baseline.
+- Status: partial. `scripts/build-web.sh` builds it, `scripts/serve-web.mjs` serves it and
+  `scripts/check-web.mjs` boots FreeDOS headless in Chrome. Left: it measured about 0.65x
+  the WGSL version's speed before the generated kernels and has not been measured under
+  load since (idle at the DOS prompt both run paced at 3.8 MHz). The old WGSL and JS stay.
 
 ## Risks
 
@@ -123,7 +174,7 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
 
 ## Open questions
 
-- Is the magazine in scope for the native app, or does it stay web-only?
+- Is the magazine in scope for the native app, or does it stay web-only? Still open.
 
 ## References
 
