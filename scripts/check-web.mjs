@@ -6,6 +6,10 @@
 //   node scripts/check-web.mjs [site dir] [--seconds N] [--shot out.png]
 //                               [--chrome path] [--arg <app argument>]...
 //                               [--wgsl] [--probe <JS expression>]
+//                               [--type <text>]
+//
+// --type focuses the canvas halfway through the run and types the text as
+// key presses (letters, digits, space, \n for Enter), e.g. --type $'ver\n'.
 //
 // --probe evaluates an expression in the page every second and prints it as
 // JSON (e.g. the audio contexts: "Object.values(EmAudio).map(c => c.state)").
@@ -34,6 +38,32 @@ let chromePath = process.platform === 'darwin'
 const appArgs = [];
 let wgsl = false;
 let probe = '';
+let typeText = '';
+
+// Key events for --type: letters, digits, space and \n (Enter).
+function keyFor(ch) {
+  if (ch === '\n') return { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' };
+  if (ch === ' ') return { key: ' ', code: 'Space', keyCode: 32, text: ' ' };
+  if (/[a-z]/i.test(ch)) {
+    const upper = ch.toUpperCase();
+    return { key: ch.toLowerCase(), code: `Key${upper}`, keyCode: upper.charCodeAt(0), text: ch.toLowerCase() };
+  }
+  if (/[0-9]/.test(ch)) return { key: ch, code: `Digit${ch}`, keyCode: ch.charCodeAt(0), text: ch };
+  return null;
+}
+
+async function typeInto(cdp, text) {
+  await cdp.eval("document.getElementById('canvas')?.focus()");
+  for (const ch of text) {
+    const k = keyFor(ch);
+    if (!k) continue;
+    const base = { key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, nativeVirtualKeyCode: k.keyCode };
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', text: k.text, ...base });
+    await sleep(60);
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    await sleep(60);
+  }
+}
 
 for (let i = 0; i < argv.length; ++i) {
   if (argv[i] === '--wgsl') wgsl = true;
@@ -42,6 +72,7 @@ for (let i = 0; i < argv.length; ++i) {
   else if (argv[i] === '--chrome') chromePath = argv[++i];
   else if (argv[i] === '--arg') appArgs.push(argv[++i]);
   else if (argv[i] === '--probe') probe = argv[++i];
+  else if (argv[i] === '--type') typeText = argv[++i];
   else site = path.resolve(argv[i]);
 }
 
@@ -144,8 +175,17 @@ try {
   const titles = [];
   const t0 = Date.now();
 
+  let typed = !typeText;
+
   while (Date.now() - t0 < seconds * 1000) {
     await sleep(1000);
+
+    if (!typed && Date.now() - t0 >= seconds * 500) {
+      typed = true;
+      console.log(`typing ${JSON.stringify(typeText)}`);
+      await typeInto(cdp, typeText);
+    }
+
     const state = await cdp.eval(`(() => ({
       title: ${wgsl ? "document.getElementById('status-left')?.textContent || ''" : 'document.title'},
       isolated: self.crossOriginIsolated,
