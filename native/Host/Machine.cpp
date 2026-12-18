@@ -1,0 +1,177 @@
+#include "Machine.h"
+
+#include <chrono>
+
+namespace PcShader
+{
+namespace
+{
+double steadyMs()
+{
+    using namespace std::chrono;
+    return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
+}
+} // namespace
+
+Machine::Machine(EmulatorCore& core, PcmRing& ringToUse, Clock clock)
+    : core_(core)
+    , ring(ringToUse)
+    , now(clock ? std::move(clock) : Clock(steadyMs))
+{
+}
+
+bool Machine::loadBios(std::span<const std::uint8_t> rom)
+{
+    if (rom.size() != biosBytes)
+        return false;
+
+    core_.loadBios(rom);
+    return true;
+}
+
+void Machine::mount(std::span<const std::uint8_t> raw, DriveTarget target, std::string name)
+{
+    auto image = prepareImage(raw, target);
+    core_.writeDisk(image.byteOffset, image.bytes);
+
+    if (image.drive == Drive::A)
+    {
+        floppyBytes = image.reportedBytes;
+        floppyName = std::move(name);
+    }
+    else
+    {
+        hddBytes = image.reportedBytes;
+        hddName = std::move(name);
+    }
+}
+
+void Machine::unmount(Drive drive)
+{
+    (drive == Drive::A ? floppyBytes : hddBytes) = 0;
+    (drive == Drive::A ? floppyName : hddName).clear();
+}
+
+void Machine::reset()
+{
+    resetPending = true;
+    input_.clearQueue();
+}
+
+std::vector<std::uint8_t> Machine::diskContents(Drive drive)
+{
+    auto bytes = savableBytes(diskBytes(drive));
+
+    if (bytes == 0)
+        return {};
+
+    return core_.readDisk(driveOffset(drive), bytes);
+}
+
+void Machine::readAudioStatus(bool playing)
+{
+    auto status = ring.status();
+    pacer_.audioPlayed(status.played);
+
+    if (status.low != seenLow)
+    {
+        seenLow = status.low;
+
+        if (seenLow)
+            pacer_.audioLow();
+        else
+            pacer_.audioReady();
+    }
+
+    if (status.underruns != seenUnderruns)
+    {
+        seenUnderruns = status.underruns;
+
+        if (playing)
+            pacer_.audioUnderrun();
+    }
+}
+
+void Machine::frame(bool audioRunning)
+{
+    core_.poll();
+
+    auto playing = audioEnabled && audioRunning;
+    auto capture = audioEnabled;
+    readAudioStatus(playing);
+
+    completedSincePump = 0;
+    auto plan = pacer_.tick(now(), playing, capture, false, resetPending);
+
+    // Refill on completions, as main.js does from each delivered readback.
+    for (int round = 0; round < 4; ++round)
+    {
+        for (int i = 0; i < plan.count; ++i)
+            submit(plan.samples[i], capture);
+
+        if (!playing || completedSincePump == 0 || !pacer_.isAutoLoop())
+            break;
+
+        completedSincePump = 0;
+        readAudioStatus(playing);
+        plan = pacer_.pump(true, 0, capture, resetPending);
+    }
+}
+
+void Machine::submit(std::uint32_t samples, bool capture)
+{
+    auto chunks = planChunks(samples, pacer_.cyclesPerSample());
+    auto packets = std::vector<InputPacket> {};
+    auto clock = WallClock::now();
+    auto offset = std::uint32_t {0};
+
+    for (std::size_t i = 0; i < chunks.size(); ++i)
+    {
+        auto context = DispatchContext {};
+        context.dispatchSamples = chunks[i];
+        context.audioOffset = offset;
+        context.isFirst = i == 0;
+        context.reset = i == 0 && resetPending;
+        context.bootDrive = bootDrive;
+        context.floppyBytes = floppyBytes;
+        context.hddBytes = hddBytes;
+        context.clock = clock;
+
+        auto packet = buildPacket(input_, context);
+        pacer_.fill(packet, TranslatorPhase::Idle, audioEnabled);
+        packets.push_back(packet);
+        offset += chunks[i];
+    }
+
+    resetPending = false;
+
+    auto request = PacketRequest {};
+    request.chunks = packets;
+    request.slots = pacer_.slots();
+    request.totalSamples = samples;
+    request.captureAudio = capture;
+    // main.js measures single-dispatch packets only.
+    request.measure = packets.size() == 1;
+
+    auto submitTime = now();
+    ++submitted;
+
+    core_.submit(request,
+                 [this, submitTime, samples, capture](PacketResult&& result)
+                 {
+                     if (result.ok && result.hasReport)
+                         pacer_.report(result.report);
+
+                     if (capture)
+                     {
+                         if (result.ok && !result.pcm.empty())
+                             ring.push(result.pcm.data(), static_cast<std::uint32_t>(result.pcm.size()));
+                         else
+                             pacer_.audioLost(samples);
+                     }
+
+                     pacer_.completed(submitTime, samples, now());
+                     ++completedSincePump;
+                 });
+}
+} // namespace PcShader
