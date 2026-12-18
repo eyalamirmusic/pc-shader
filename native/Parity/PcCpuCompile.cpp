@@ -6,6 +6,8 @@
 
 #include "PcCpu.h"
 
+#include <eacp/GPU/Dxc/DxcResource.h>
+
 #include <NanoTest/NanoTest.h>
 
 #include <cstdio>
@@ -20,8 +22,32 @@ namespace
 {
 using Kernel = PcShader::Generated::PcCpu::PcCpu;
 
+// On Windows, PARITY_DXC=1 compiles through DXC (fetched into eacp's per-user
+// cache) instead of FXC.
+void useDxcIfAsked()
+{
+    static auto once = []
+    {
+        if (std::getenv("PARITY_DXC"))
+        {
+            GPU::Dxc::enableFromOnlineResource();
+            auto status = GPU::Dxc::load();
+            std::printf("DXC: %s %s %s\n",
+                        std::string(GPU::Dxc::stateName(status.state)).c_str(),
+                        status.version.c_str(),
+                        status.error.c_str());
+        }
+
+        return true;
+    }();
+
+    (void) once;
+}
+
 void compileEntry(Kernel::Entry entry, const char* name)
 {
+    useDxcIfAsked();
+
     auto& device = GPU::Device::shared();
 
     if (!device.isValid())
