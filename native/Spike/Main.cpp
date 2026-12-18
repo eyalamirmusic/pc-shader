@@ -16,6 +16,10 @@
 //
 // --dump-only exits after writing the --dump-shaders sources, before the
 // native pipeline is built.
+//
+// --spin-op HH (with --spin) replaces the busy loop with 64 copies of the
+// one-byte opcode HH (hex, e.g. 90 for NOP) and a JMP back: the cost of one
+// opcode, to see whether it depends on where the opcode sits in the switch.
 
 #include <PcCpuKernel.h>
 #include <PcReset.h>
@@ -62,6 +66,7 @@ struct Options
     unsigned cyclesPerSample = 800;
     std::string floppy;
     bool spin = false;
+    int spinOp = -1;
     std::string png;
     std::string dumpShaders;
     int overheadPackets = 200;
@@ -93,6 +98,8 @@ Options parse(int argc, char* argv[])
             options.floppy = next();
         else if (arg == "--spin")
             options.spin = true;
+        else if (arg == "--spin-op")
+            options.spinOp = std::stoi(next(), nullptr, 16);
         else if (arg == "--png")
             options.png = next();
         else if (arg == "--dump-shaders")
@@ -126,9 +133,23 @@ std::vector<std::uint8_t> readFile(const std::filesystem::path& path)
 
 // A boot sector that never stops: ADD/XOR/INC/MOV [mem]/DEC/JNZ/JMP, for a
 // steady-state instruction rate on a mix of register, memory and branch work.
-std::vector<std::uint8_t> spinFloppy()
+std::vector<std::uint8_t> spinFloppy(int op = -1)
 {
     auto image = std::vector<std::uint8_t>(1474560, 0);
+
+    if (op >= 0)
+    {
+        // 64 x op, then jmp back to the first (EB rel8: -66).
+        auto at = 0;
+        for (; at < 64; ++at)
+            image[(std::size_t) at] = (std::uint8_t) op;
+        image[(std::size_t) at++] = 0xEB;
+        image[(std::size_t) at] = (std::uint8_t) (-66);
+        image[510] = 0x55;
+        image[511] = 0xAA;
+        return image;
+    }
+
     const std::uint8_t code[] = {
         0xB9, 0x34, 0x12, // start: mov cx, 0x1234
         0x01, 0xC8, //       loop: add ax, cx
@@ -309,7 +330,7 @@ int runGenerated(const Options& options)
     auto bios = readFile(options.root / "bios" / "bios.bin");
     std::memcpy(memInit.data() + biosAddress, bios.data(), std::min<std::size_t>(bios.size(), 65536));
     auto diskInit = zeros(19 * 1024 * 1024);
-    auto floppy = options.spin ? spinFloppy() : readFile(options.floppy);
+    auto floppy = options.spin ? spinFloppy(options.spinOp) : readFile(options.floppy);
     std::memcpy(diskInit.data(), floppy.data(), std::min(floppy.size(), diskInit.size()));
     auto vramInit = zeros(256 * 1024);
     auto audioInit = zeros(4096 * 4);
@@ -488,7 +509,7 @@ int run()
     // --- Buffers ---
     auto floppy = std::vector<std::uint8_t>();
     if (options.spin)
-        floppy = spinFloppy();
+        floppy = spinFloppy(options.spinOp);
     else if (!options.floppy.empty())
         floppy = readFile(options.floppy);
     floppy.resize((floppy.size() + 3) & ~std::size_t(3));
