@@ -81,4 +81,9 @@ option(PCSHADER_BUILD_TESTS "Build the host unit tests" ON)
 if (PCSHADER_BUILD_TESTS)
     enable_testing()
     add_subdirectory(Host/Tests)
+
+    # The end-to-end suite (verify_gpu.mjs's checks) on the real GPU core.
+    if (PCSHADER_HAS_KERNELS AND EACP_HAS_GPU)
+        add_subdirectory(Tests/E2E)
+    endif ()
 endif ()
