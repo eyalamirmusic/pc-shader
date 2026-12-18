@@ -46,4 +46,16 @@ if (PARITY_COMPILE_PC_CPU)
     target_include_directories(PcCpuCompile PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/../Kernels/Generated")
     set_default_target_setting(PcCpuCompile)
+
+    # Runs the generated pc_cpu main on a BIOS boot and compares it with the
+    # WGSL's per-packet trace (data/pccpu_spin.trace.bin). PARITY_DXC=1 on Windows.
+    nano_add_executable(PcCpuParity
+            SOURCES PcCpuParity.cpp
+            TARGETS eacp-gpu eacp-gpu-dxc)
+    target_include_directories(PcCpuParity PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/../Kernels/Generated")
+    target_compile_definitions(PcCpuParity PRIVATE
+            PARITY_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+            PC_SHADER_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../..")
+    set_default_target_setting(PcCpuParity)
 endif ()
