@@ -313,6 +313,7 @@ void dumpShaders(const std::string& directory, const eacp::GPU::ShaderGraph& gra
 //   2: switch over `cases` cases picked pseudo-randomly, each `work` dependent
 //      ALU steps with their own constants: same work per iteration whatever
 //      `cases` is, but `cases` times the code.
+//   3: the cases of 2 behind a balanced tree of ifs instead of a switch.
 struct MicroKernel final : ComputeProgram
 {
     MicroKernel(int casesToUse, int workToUse)
@@ -368,6 +369,35 @@ struct MicroKernel final : ComputeProgram
                                                            }
                                                        })));
                             switchOn((i.get() * 2654435761u) >> (32u - (unsigned) caseBits()), clauses);
+                            i += 1u;
+                        });
+               });
+        // 3: the same cases as 2, reached by a balanced tree of ifs on the
+        // selector's bits instead of a switch.
+        ifThen(mode == 3u,
+               [&]
+               {
+                   loop(i.get() < n,
+                        [&]
+                        {
+                            auto sel = var((i.get() * 2654435761u) >> (32u - (unsigned) caseBits())).get();
+                            std::function<void(int, int)> tree = [&](int low, int count)
+                            {
+                                if (count == 1)
+                                {
+                                    for (auto w = 0; w < work; ++w)
+                                    {
+                                        auto k = (unsigned) (low * 7919 + w * 104729 + 1);
+                                        x = (x.get() ^ k) * (k | 1u) + (k >> 3u);
+                                    }
+                                    return;
+                                }
+                                auto half = count / 2;
+                                ifThen(sel < (unsigned) (low + half),
+                                       [&] { tree(low, half); },
+                                       [&] { tree(low + half, count - half); });
+                            };
+                            tree(0, cases);
                             i += 1u;
                         });
                });
@@ -431,6 +461,9 @@ int runMicro()
         {"switch 256 cases x 64 ops", 256, 64, 2, 64},
         {"switch 256 cases x 1 op", 256, 1, 2, 64},
         {"switch 4 cases x 1 op", 4, 1, 2, 64},
+        {"if-tree 256 cases x 64 ops", 256, 64, 3, 64},
+        {"if-tree 256 cases x 1 op", 256, 1, 3, 64},
+        {"if-tree 4 cases x 64 ops", 4, 64, 3, 64},
     };
 
     auto outInit = std::vector<std::uint32_t>(4, 0);
