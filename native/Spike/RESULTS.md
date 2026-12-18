@@ -146,6 +146,54 @@ FreeDOS (`--floppy disks/freedos.img`, 300 packets at 800 cps) reaches the same 
 with 4.3M instructions instead of the hand-written kernel's 30M: the WGSL `main` skips HLT idle,
 VSync polls and keyboard waits in O(1), which the hand-written port does not.
 
+### Why linux (Asahi) is 5-10x slower than the Studio (orch/linux-perf, 2026-12-17)
+
+mbp-linux runs on the GPU (Mesa 26.2.6 Honeykrisp, kernel 7.2.12 asahi 16K, not llvmpipe).
+Release build, `pc-spike --generated --spin`: 0.38 MIPS (packet p50 267 ms), Studio 1.90.
+
+**Cause: Mesa turns every `switch` into a linear chain of ifs.** Mesa's SPIR-V front end
+lowers `OpSwitch` to one `if (sel == case)` per case in order (NIR has no switch or jump table),
+and each test sits after the previous case's body, so reaching case k costs k compares and up to
+k instruction-cache misses. Metal compiles the same switch to a jump table or tree.
+
+`--micro` (new; one thread, ns per iteration, Mesa / Metal):
+
+| loop | linux (M1 Max, Mesa) | Studio (M4 Max, Metal) |
+|---|---|---|
+| dependent load, 64 words / 16 MB | 45-58 / 380-434 | 40-42 / 241-262 |
+| dependent ALU (mad) | 28.6 | 12.7 |
+| switch, 4 cases x 64 ops | 493 | 351-355 |
+| switch, 256 cases x 64 ops (same work, 64x the code) | **34,400** | 1,321 |
+| switch, 256 cases x 1 op | 1,526 | 234 |
+| balanced if-tree, 256 cases x 64 ops | **2,059** | 1,343 |
+| balanced if-tree, 256 cases x 1 op | 608 | 161 |
+
+Straight-line code and memory are 1.1-2.2x apart (the hardware gap); a large switch is 26x
+apart, and the same cases behind a balanced if-tree bring Mesa back to 1.5x of Metal (Metal does
+not change). In the real kernel, `--spin-op HH` (new: 64 copies of one opcode and a JMP), the
+hand-written Workgroup kernel (its 256-way opcode switch is the dispatch):
+
+| opcode | linux | Studio |
+|---|---|---|
+| 40 (INC AX) / 90 (NOP) / F8 (CLC) | 0.49 / 0.48 / **0.06** MIPS | 1.02 / 1.09 / 0.94 MIPS |
+
+The generated kernel's fast burst dispatches on the high nibble (16 cases) and is flat by opcode
+(0.60-0.65 MIPS on linux, 2.1-3.1 on the Studio): its 5x gap is most likely the other switches
+on the path (ALU flags, conditions, cpu_step's 256-way switch whenever the burst falls back) and
+code size, not yet measured one by one (AGX shaderdb: 215k instructions, 1.4 MB, vs 1.0 MB Workgroup and 2.0 MB
+Split, which is why Split is slower than Workgroup here and faster on Metal).
+
+Ruled out: register spilling (`AGX_MESA_DEBUG=shaderdb`: 26 spills / 2 fills, 400 B scratch in
+the generated kernel; none in the hand-written ones), robustness (eacp enables none), memory type
+(both Honeykrisp types are device-local; storage buffers are host-visible coherent), dispatch
+overhead (a packet is 267 ms). SPIR-V optimisation: eacp runs glslang with the optimizer off and
+without SPIRV-Tools, but the switch lowering happens in Mesa after that, so spirv-opt would not
+help. dmesg shows 91 "GPU timeout" recoveries earlier today (not during these runs).
+
+Fix: emit large switches as balanced if-trees (or a two-level switch on the high and low bits)
+for Vulkan. Best placed in eacp's GLSL emitter (all users, all Mesa drivers) or in wgsl2edsl for
+pc_cpu only; upstream Mesa would need a switch lowering by binary search in vtn.
+
 ## The app (`PcShader --smoke`)
 
 Runs over ssh on the Studio (it opens its window on the logged-in desktop). orch/async-dxc,
