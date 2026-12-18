@@ -163,7 +163,7 @@ bool saveSnapshots(GpuCore& gpu, const std::string& vgaPath, const std::string& 
 
     if (ok && !vgaPath.empty())
     {
-        auto pixels = ImageData(std::size_t(CrtScene::vgaWidth) * CrtScene::vgaHeight * 4);
+        auto pixels = Graphics::ImageData(std::size_t(CrtScene::vgaWidth) * CrtScene::vgaHeight * 4);
         target.read(pixels.data());
         auto rows = static_cast<int>(pixels[3] * 510.0 / 255.0 + 0.5);
 
