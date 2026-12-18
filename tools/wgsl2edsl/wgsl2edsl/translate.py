@@ -548,8 +548,9 @@ class Translator:
 
     # -- the module -------------------------------------------------------------------
     def translate(self):
-        self.collect()
+        # Consts can refer to earlier consts while they are collected.
         self.module_bindings = {}
+        self.collect()
         self.out_structs = []
         self.layouts = {}
         self.members = []          # (decl text, member name, comment)
