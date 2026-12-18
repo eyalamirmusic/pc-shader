@@ -175,8 +175,17 @@ inline constexpr unsigned segOverride = eaOff + 1; // noSegment when none
 inline constexpr unsigned vgaBeam = segOverride + 1;
 inline constexpr unsigned polls3da = vgaBeam + 1;
 inline constexpr unsigned idlePolls = polls3da + 1;
+// Instruction-fetch window (not in the WGSL): two memory words from
+// fetchWord, so most fetches skip the device load. Any store to those words
+// invalidates it (noFetchWord).
+inline constexpr unsigned fetchWord = idlePolls + 1;
+inline constexpr unsigned fetchW0 = fetchWord + 1;
+inline constexpr unsigned fetchW1 = fetchW0 + 1;
 
-inline constexpr unsigned words = idlePolls + 1;
+inline constexpr unsigned words = fetchW1 + 1;
+
+// Far from every word index, so (index - noFetchWord) is never < 2.
+inline constexpr unsigned noFetchWord = 0xFFF00000u;
 
 inline constexpr unsigned noSegment = 0xFFFFFFFFu;
 } // namespace Hot
