@@ -307,7 +307,7 @@ auto tVga = test("Parity/vgaRenderMatchesTheWgsl") = []
     program.prepare(descriptor);
 
     if (std::getenv("PARITY_PRINT_SOURCE"))
-        std::printf("%s\n", program.source().text.c_str());
+        std::printf("%s\n", program.source().source.c_str());
 
     auto exact = 0;
 

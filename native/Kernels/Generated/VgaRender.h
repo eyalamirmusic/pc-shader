@@ -288,7 +288,7 @@ struct VgaRender final : ShaderProgram
                 auto map_sel = (st[Layout::PcState::vga_gc + 6u] >> 2u) & 3u;
                 auto start_addr = ((st[Layout::PcState::vga_cr + 12u] & 255u) << 8u) | (st[Layout::PcState::vga_cr + 13u] & 255u);
                 auto v_end = ((st[Layout::PcState::vga_cr + 18u] | ((st[Layout::PcState::vga_cr + 7u] & 2u) << 7u)) | ((st[Layout::PcState::vga_cr + 7u] & 64u) << 3u)) + 1u;
-                auto rows = (clamp(v_end, unsignedInteger(200u), unsignedInteger(0x1E0u)) + 1u) & 0xFFFFFFFEu;
+                auto rows = (min(max(v_end, 200u), 0x1E0u) + 1u) & 0xFFFFFFFEu;
                 ifThen(view_crt_effect == 2u,
                     [&]
                     {
@@ -305,10 +305,10 @@ struct VgaRender final : ShaderProgram
                 ifThen(!is_gfx,
                     [&]
                     {
-                        auto cols = clamp(st[Layout::PcState::vga_cr + 1u] + 1u, unsignedInteger(40u), unsignedInteger(80u));
-                        auto char_h = clamp((st[Layout::PcState::vga_cr + 9u] & 31u) + 1u, unsignedInteger(8u), unsignedInteger(32u));
+                        auto cols = min(max(st[Layout::PcState::vga_cr + 1u] + 1u, 40u), 80u);
+                        auto char_h = min(max((st[Layout::PcState::vga_cr + 9u] & 31u) + 1u, 8u), 32u);
                         auto screen_w = cols * 8u;
-                        auto screen_h = clamp(v_end, unsignedInteger(200u), unsignedInteger(0x1E0u));
+                        auto screen_h = min(max(v_end, 200u), 0x1E0u);
                         auto px = min(toUInt(uv.get().x() * toFloat(screen_w)), (screen_w - 1u));
                         auto py = min(toUInt(uv.get().y() * toFloat(screen_h)), (screen_h - 1u));
                         scan_y_norm = toFloat(py);
@@ -364,9 +364,9 @@ struct VgaRender final : ShaderProgram
                         ifThen(toInt(st[Layout::PcState::mouse_shown]) >= 0,
                             [&]
                             {
-                                auto mcol = toUInt(clamp(toInt(st[Layout::PcState::mouse_x]) / 8, wgslInt(0), toInt(cols) - 1));
+                                auto mcol = toUInt(min(max(toInt(st[Layout::PcState::mouse_x]) / 8, 0), (toInt(cols) - 1)));
                                 auto rows = max(wgslDiv(screen_h, char_h), 25u);
-                                auto mrow = toUInt(clamp(wgslDiv(toInt(st[Layout::PcState::mouse_y]) * toInt(rows), max(toInt(st[Layout::PcState::mouse_max_y]) + 1, 1)), wgslInt(0), toInt(rows) - 1));
+                                auto mrow = toUInt(min(max(wgslDiv(toInt(st[Layout::PcState::mouse_y]) * toInt(rows), max(toInt(st[Layout::PcState::mouse_max_y]) + 1, 1)), 0), (toInt(rows) - 1)));
                                 ifThen((col == mcol) && (row == mrow),
                                     [&]
                                     {
@@ -381,10 +381,10 @@ struct VgaRender final : ShaderProgram
                         ifThen(is_256,
                             [&]
                             {
-                                auto screen_w = clamp((st[Layout::PcState::vga_cr + 1u] + 1u) * 4u, unsignedInteger(160u), unsignedInteger(0x280u));
+                                auto screen_w = min(max((st[Layout::PcState::vga_cr + 1u] + 1u) * 4u, 160u), 0x280u);
                                 auto max_scan = st[Layout::PcState::vga_cr + 9u] & 31u;
                                 auto scan_div = select(((st[Layout::PcState::vga_cr + 9u] & 128u) != 0u) && (max_scan == 0u), 2u, (max_scan + 1u));
-                                auto eff_v_end = clamp(v_end, unsignedInteger(200u), unsignedInteger(0x1E0u));
+                                auto eff_v_end = min(max(v_end, 200u), 0x1E0u);
                                 auto raw_y = min(toUInt(uv.get().y() * toFloat(eff_v_end)), (eff_v_end - 1u));
                                 scan_y_norm = toFloat(raw_y);
                                 auto px = min(toUInt(uv.get().x() * toFloat(screen_w)), (screen_w - 1u));
@@ -475,10 +475,10 @@ struct VgaRender final : ShaderProgram
                                             },
                                             [&]
                                             {
-                                                auto screen_w = clamp((st[Layout::PcState::vga_cr + 1u] + 1u) * 8u, unsignedInteger(0x140u), unsignedInteger(0x280u));
+                                                auto screen_w = min(max((st[Layout::PcState::vga_cr + 1u] + 1u) * 8u, 0x140u), 0x280u);
                                                 auto max_scan = st[Layout::PcState::vga_cr + 9u] & 31u;
                                                 auto scan_div = select(((st[Layout::PcState::vga_cr + 9u] & 128u) != 0u) && (max_scan == 0u), 2u, (max_scan + 1u));
-                                                auto eff_v_end = clamp(v_end, unsignedInteger(200u), unsignedInteger(0x1E0u));
+                                                auto eff_v_end = min(max(v_end, 200u), 0x1E0u);
                                                 auto raw_y = min(toUInt(uv.get().y() * toFloat(eff_v_end)), (eff_v_end - 1u));
                                                 scan_y_norm = toFloat(raw_y);
                                                 auto px = min(toUInt(uv.get().x() * toFloat(screen_w)), (screen_w - 1u));

@@ -28,7 +28,7 @@ void compileEntry(Kernel::Entry entry, const char* name)
         return;
 
     auto kernel = Kernel {entry};
-    const auto& text = kernel.source().text;
+    const auto& text = kernel.source().source;
 
     if (auto* dir = std::getenv("PARITY_DUMP_DIR"))
         std::ofstream(std::string(dir) + "/pc_cpu_" + name + ".txt") << text;

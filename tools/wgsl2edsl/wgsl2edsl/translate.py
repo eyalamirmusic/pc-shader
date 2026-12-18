@@ -1803,6 +1803,12 @@ class Translator:
                 for r in rs[1:]:
                     ty = self.unify(ty, r.ty, line)
             cty = concrete(ty)
+            if name == "clamp" and isinstance(cty, Scalar) and cty in (U32, I32):
+                # The EDSL's clamp is floating point only; WGSL defines the
+                # integer one as min(max(e, low), high).
+                low = self.operand(rs[1], cty)
+                high = self.operand(rs[2], cty)
+                return R(f"min(max({self.handle(rs[0], cty)}, {low}), {high})", cty)
             texts = []
             for i, r in enumerate(rs):
                 if name in ("extractBits", "insertBits") and i >= len(rs) - 2:

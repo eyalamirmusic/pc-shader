@@ -1052,8 +1052,8 @@ struct PcCpu final : ComputeProgram
                     {
                         returnEarly();
                     });
-                auto dx = clamp(dx_in, wgslInt(-127), wgslInt(127));
-                auto dy = clamp(dy_in, wgslInt(-127), wgslInt(127));
+                auto dx = min(max(dx_in, -127), 127);
+                auto dy = min(max(dy_in, -127), 127);
                 auto udx = toUInt(dx) & 255u;
                 auto udy = toUInt(dy) & 255u;
                 auto b0 = var(64u);
@@ -3515,28 +3515,28 @@ struct PcCpu final : ComputeProgram
                             [&]
                             {
                                 write(st, Layout::PcState::mouse_min_x, toUInt(toInt(val)));
-                                write(st, Layout::PcState::mouse_x, toUInt(clamp(toInt(st[Layout::PcState::mouse_x]), toInt(st[Layout::PcState::mouse_min_x]), max(toInt(st[Layout::PcState::mouse_min_x]), toInt(st[Layout::PcState::mouse_max_x])))));
+                                write(st, Layout::PcState::mouse_x, toUInt(min(max(toInt(st[Layout::PcState::mouse_x]), toInt(st[Layout::PcState::mouse_min_x])), max(toInt(st[Layout::PcState::mouse_min_x]), toInt(st[Layout::PcState::mouse_max_x])))));
                                 returnEarly();
                             });
                         ifThen(port == 0x516u,
                             [&]
                             {
                                 write(st, Layout::PcState::mouse_max_x, toUInt(toInt(val)));
-                                write(st, Layout::PcState::mouse_x, toUInt(clamp(toInt(st[Layout::PcState::mouse_x]), toInt(st[Layout::PcState::mouse_min_x]), max(toInt(st[Layout::PcState::mouse_min_x]), toInt(st[Layout::PcState::mouse_max_x])))));
+                                write(st, Layout::PcState::mouse_x, toUInt(min(max(toInt(st[Layout::PcState::mouse_x]), toInt(st[Layout::PcState::mouse_min_x])), max(toInt(st[Layout::PcState::mouse_min_x]), toInt(st[Layout::PcState::mouse_max_x])))));
                                 returnEarly();
                             });
                         ifThen(port == 0x518u,
                             [&]
                             {
                                 write(st, Layout::PcState::mouse_min_y, toUInt(toInt(val)));
-                                write(st, Layout::PcState::mouse_y, toUInt(clamp(toInt(st[Layout::PcState::mouse_y]), toInt(st[Layout::PcState::mouse_min_y]), max(toInt(st[Layout::PcState::mouse_min_y]), toInt(st[Layout::PcState::mouse_max_y])))));
+                                write(st, Layout::PcState::mouse_y, toUInt(min(max(toInt(st[Layout::PcState::mouse_y]), toInt(st[Layout::PcState::mouse_min_y])), max(toInt(st[Layout::PcState::mouse_min_y]), toInt(st[Layout::PcState::mouse_max_y])))));
                                 returnEarly();
                             });
                         ifThen(port == 0x51Au,
                             [&]
                             {
                                 write(st, Layout::PcState::mouse_max_y, toUInt(toInt(val)));
-                                write(st, Layout::PcState::mouse_y, toUInt(clamp(toInt(st[Layout::PcState::mouse_y]), toInt(st[Layout::PcState::mouse_min_y]), max(toInt(st[Layout::PcState::mouse_min_y]), toInt(st[Layout::PcState::mouse_max_y])))));
+                                write(st, Layout::PcState::mouse_y, toUInt(min(max(toInt(st[Layout::PcState::mouse_y]), toInt(st[Layout::PcState::mouse_min_y])), max(toInt(st[Layout::PcState::mouse_min_y]), toInt(st[Layout::PcState::mouse_max_y])))));
                                 returnEarly();
                             });
                         ifThen(port == 0x51Cu,
@@ -6019,8 +6019,8 @@ struct PcCpu final : ComputeProgram
                     {
                         dx = toInt(inp[Layout::InputFrame::mouse_dx]);
                         dy = toInt(inp[Layout::InputFrame::mouse_dy]);
-                        write(st, Layout::PcState::mouse_x, toUInt(clamp(toInt(st[Layout::PcState::mouse_x]) + dx.get(), toInt(st[Layout::PcState::mouse_min_x]), toInt(st[Layout::PcState::mouse_max_x]))));
-                        write(st, Layout::PcState::mouse_y, toUInt(clamp(toInt(st[Layout::PcState::mouse_y]) + dy.get(), toInt(st[Layout::PcState::mouse_min_y]), toInt(st[Layout::PcState::mouse_max_y]))));
+                        write(st, Layout::PcState::mouse_x, toUInt(min(max(toInt(st[Layout::PcState::mouse_x]) + dx.get(), toInt(st[Layout::PcState::mouse_min_x])), toInt(st[Layout::PcState::mouse_max_x]))));
+                        write(st, Layout::PcState::mouse_y, toUInt(min(max(toInt(st[Layout::PcState::mouse_y]) + dy.get(), toInt(st[Layout::PcState::mouse_min_y])), toInt(st[Layout::PcState::mouse_max_y]))));
                     },
                     [&]
                     {
@@ -6033,8 +6033,8 @@ struct PcCpu final : ComputeProgram
                                 auto ny = toInt(st[Layout::PcState::mouse_min_y]) + toInt((inp[Layout::InputFrame::mouse_abs_y] * toUInt(span_y)) / 0xFFFFu);
                                 dx = nx - toInt(st[Layout::PcState::mouse_x]);
                                 dy = ny - toInt(st[Layout::PcState::mouse_y]);
-                                write(st, Layout::PcState::mouse_x, toUInt(clamp(nx, toInt(st[Layout::PcState::mouse_min_x]), toInt(st[Layout::PcState::mouse_max_x]))));
-                                write(st, Layout::PcState::mouse_y, toUInt(clamp(ny, toInt(st[Layout::PcState::mouse_min_y]), toInt(st[Layout::PcState::mouse_max_y]))));
+                                write(st, Layout::PcState::mouse_x, toUInt(min(max(nx, toInt(st[Layout::PcState::mouse_min_x])), toInt(st[Layout::PcState::mouse_max_x]))));
+                                write(st, Layout::PcState::mouse_y, toUInt(min(max(ny, toInt(st[Layout::PcState::mouse_min_y])), toInt(st[Layout::PcState::mouse_max_y]))));
                             });
                     });
                 write(st, Layout::PcState::mouse_mickey_x, toUInt(toInt(st[Layout::PcState::mouse_mickey_x]) + dx.get()));
@@ -6806,7 +6806,7 @@ struct PcCpu final : ComputeProgram
                         ifThen(ind_cf[Layout::CompFinArgs::fin_x] != 0u,
                             [&]
                             {
-                                write(st, Layout::PcState::pace + Layout::Pacing::slots, clamp(st[Layout::PcState::pace + Layout::Pacing::slots] + 10u, unsignedInteger(22u), unsignedInteger(92u)));
+                                write(st, Layout::PcState::pace + Layout::Pacing::slots, min(max(st[Layout::PcState::pace + Layout::Pacing::slots] + 10u, 22u), 92u));
                                 write(st, Layout::PcState::pace + Layout::Pacing::spare, unsignedInteger(0u));
                             },
                             [&]
@@ -6825,7 +6825,7 @@ struct PcCpu final : ComputeProgram
                         ifThen(inp[Layout::InputFrame::cycles_per_sample] == 0u,
                             [&]
                             {
-                                write(st, Layout::PcState::pace + Layout::Pacing::slots, clamp(select(ind_cf[Layout::CompFinArgs::fin_x] != 0u, (st[Layout::PcState::pace + Layout::Pacing::slots] + 8u), (st[Layout::PcState::pace + Layout::Pacing::slots] - 2u)), unsignedInteger(18u), unsignedInteger(92u)));
+                                write(st, Layout::PcState::pace + Layout::Pacing::slots, min(max(select(ind_cf[Layout::CompFinArgs::fin_x] != 0u, (st[Layout::PcState::pace + Layout::Pacing::slots] + 8u), (st[Layout::PcState::pace + Layout::Pacing::slots] - 2u)), 18u), 92u));
                             });
                     });
                 write(ind_cf, Layout::CompFinArgs::slots, st[Layout::PcState::pace + Layout::Pacing::slots]);
