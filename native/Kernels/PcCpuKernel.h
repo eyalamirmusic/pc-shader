@@ -41,9 +41,10 @@ enum class HotStorage
 };
 
 // The fastest storage per platform, measured with pc-spike --spin
-// (native/Spike/RESULTS.md): Split nearly doubles the rate on Metal but is
-// slower on Vulkan (Mesa on Apple M1), so elsewhere it stays Workgroup.
-#if defined(__APPLE__)
+// (native/Spike/RESULTS.md): Split nearly doubles the rate on Metal and adds
+// ~25% on D3D12 (DXC, RTX 5070 Ti) but is slower on Vulkan (Mesa on Apple
+// M1); the web build is unmeasured. Elsewhere it stays Workgroup.
+#if defined(__APPLE__) || defined(_WIN32)
 inline constexpr HotStorage defaultHotStorage = HotStorage::Split;
 #else
 inline constexpr HotStorage defaultHotStorage = HotStorage::Workgroup;
