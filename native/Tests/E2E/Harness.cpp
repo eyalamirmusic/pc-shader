@@ -135,6 +135,7 @@ public:
     }
 
     void poll() override { inner.poll(); }
+    void waitIdle() override { inner.waitIdle(); }
     std::optional<GuestStatus> guestStatus() override { return inner.guestStatus(); }
 
 private:
