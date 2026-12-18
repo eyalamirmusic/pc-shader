@@ -82,9 +82,6 @@ void KernelLoader::compile()
                              compiledOne();
                          });
 
-    if (Platform::isWindows())
-        return;
-
     primer = std::make_shared<Primer>();
     primer->finished = [this] { compiledOne(); };
     ++outstanding;

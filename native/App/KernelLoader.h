@@ -1,20 +1,22 @@
 #pragma once
 
 // Brings the GPU core up without freezing the window. The kernel compile is
-// long on a cold cache (the Split interpreter: ~24 s for the Metal pipeline,
-// 74-102 s through DXC on D3D12), so nothing of it runs on the main thread
-// until the result is cached:
+// long on a cold cache (the Split interpreter: ~24 s for the Metal pipeline;
+// on D3D12 16-20 s of DXC and 83 s of driver compile in the pipeline state),
+// so none of it runs on the main thread:
 //   1. On Windows, Dxc::enableFromOnlineResourceAsync: a DXC already in eacp's
 //      per-user cache is used at once, otherwise it downloads (with progress)
 //      and FXC stays in use only if that fails. FXC cannot build the full
 //      interpreter in reasonable time, so the compile waits for DXC.
 //   2. A ShaderWarmUp compiles the kernel libraries (addInterpreterKernels)
-//      on its worker into the shared device's ShaderLibraryCache. On D3D12
-//      that is the DXC compile, the long part.
-//   3. Off Windows, a worker thread with a GPU::Device of its own also builds
-//      the pipelines (a whole throwaway GpuCore set-up): on Metal the backend
-//      compile happens when a pipeline is made, and the system's shader cache
-//      then serves the main thread's identical request in milliseconds.
+//      on its worker into the shared device's ShaderLibraryCache (the MSL,
+//      SPIR-V or DXC compile; eacp keeps it in memory only, so D3D12 pays its
+//      DXC compile on every launch).
+//   3. Meanwhile a worker thread with a GPU::Device of its own builds the
+//      pipelines too (a whole throwaway GpuCore set-up). The backend compile
+//      happens when a pipeline is made, and the system's shader cache (Metal,
+//      Mesa, the D3D12 driver's) then serves the main thread's identical
+//      request: 7 ms on Metal, 15 ms on Asahi, ~0.4 s on D3D12.
 //   4. On the main thread, GpuCore::prepare, which by now compiles nothing.
 // Progress and completion arrive on the main thread.
 
