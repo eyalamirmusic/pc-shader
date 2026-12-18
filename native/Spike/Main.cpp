@@ -9,7 +9,7 @@
 //   pc-spike [--root DIR] [--packets N] [--samples N] [--cps N]
 //            [--floppy IMG | --spin] [--png OUT.png] [--dump-shaders DIR]
 //            [--overhead N] [--workgroup-hot | --private-hot | --split-hot]
-//            [--dump-only]
+//            [--dump-only] [--generated]
 //
 // --dump-only exits after writing the --dump-shaders sources, before the
 // native pipeline is built.
@@ -17,6 +17,8 @@
 #include <PcCpuKernel.h>
 #include <PcReset.h>
 #include <TextModeKernel.h>
+
+#include <PcCpu.h> // native/Kernels/Generated
 
 #include <eacp/Core/App/App.h>
 #include <eacp/GPU/GPU.h>
@@ -58,6 +60,7 @@ struct Options
     int overheadPackets = 200;
     HotStorage hotStorage = HotStorage::Workgroup;
     bool dumpOnly = false;
+    bool generated = false;
 };
 
 Options parse(int argc, char* argv[])
@@ -93,6 +96,8 @@ Options parse(int argc, char* argv[])
             options.hotStorage = HotStorage::Split;
         else if (arg == "--dump-only")
             options.dumpOnly = true;
+        else if (arg == "--generated")
+            options.generated = true;
         else if (arg == "--overhead")
             options.overheadPackets = std::stoi(next());
     }
@@ -263,10 +268,141 @@ void dumpShaders(const std::string& directory, const eacp::GPU::ShaderGraph& gra
     }
 }
 
+// --generated: the wgsl2edsl translation of the whole pc_cpu.wgsl `main`
+// (interpreter + run_fast_burst), driven exactly as native/Spike/web/interp.html
+// drives the WGSL: the kernel resets itself on the first packet, then runs
+// packets of `samples` at `cps`; instruction and cycle counters are read from
+// PcState words 16..19.
+int runGenerated(const Options& options)
+{
+    namespace Gen = PcShader::Generated::PcCpu;
+    auto& device = eacp::GPU::Device::shared();
+    using eacp::GPU::BufferUsage;
+
+    auto recordStart = Clock::now();
+    auto cpu = Gen::PcCpu {Gen::PcCpu::Entry::Main};
+    std::printf("Generated PcCpu: recorded + emitted in %.1f ms, native source %zu bytes\n",
+                millisecondsSince(recordStart),
+                cpu.source().source.size());
+
+    if (!options.dumpShaders.empty())
+        dumpShaders(options.dumpShaders, cpu.graph(), "pc_cpu_generated");
+    if (options.dumpOnly)
+        return 0;
+
+    auto zeros = [](std::size_t bytes) { return std::vector<std::uint8_t>(bytes, 0); };
+    auto stateInit = zeros(16384);
+    auto memInit = zeros(3 * 1024 * 1024 + 4 * 1024 * 1024 + 16384);
+    auto bios = readFile(options.root / "bios" / "bios.bin");
+    std::memcpy(memInit.data() + biosAddress, bios.data(), std::min<std::size_t>(bios.size(), 65536));
+    auto diskInit = zeros(19 * 1024 * 1024);
+    auto floppy = options.spin ? spinFloppy() : readFile(options.floppy);
+    std::memcpy(diskInit.data(), floppy.data(), std::min(floppy.size(), diskInit.size()));
+    auto vramInit = zeros(256 * 1024);
+    auto audioInit = zeros(4096 * 4);
+    auto smallInit = zeros(64);
+
+    auto make = [&](std::vector<std::uint8_t>& bytes, std::size_t size)
+    { return device.makeBuffer(bytes.data(), (std::int64_t) size, BufferUsage::Storage); };
+    auto st = make(stateInit, stateInit.size());
+    auto mem = make(memInit, memInit.size());
+    auto vram = make(vramInit, vramInit.size());
+    auto disk = make(diskInit, diskInit.size());
+    auto audio = make(audioInit, audioInit.size());
+    auto indCf = make(smallInit, 44);
+    auto indFast = make(smallInit, 16);
+    auto indCold = make(smallInit, 16);
+    std::uint32_t in[64] = {};
+    auto input = device.makeBuffer(in, sizeof(in), BufferUsage::Storage);
+
+    cpu.st = st;
+    cpu.mem = mem;
+    cpu.vga_vram = vram;
+    cpu.disk = disk;
+    cpu.audio_out = audio;
+    cpu.inp = input;
+    cpu.ind_cf = indCf;
+    cpu.ind_fast = indFast;
+    cpu.ind_cold = indCold;
+
+    auto prepareStart = Clock::now();
+    cpu.prepare();
+    std::printf("Generated PcCpu: pipeline built in %.1f ms\n", millisecondsSince(prepareStart));
+    if (!cpu.isValid())
+    {
+        std::printf("pc-spike: the generated kernel did not build\n");
+        return 1;
+    }
+
+    auto now = std::time(nullptr);
+    auto* local = std::localtime(&now);
+    auto counters = std::array<std::uint32_t, 20> {};
+    auto busyInstructions = std::uint64_t(0);
+    auto busyMs = 0.0;
+    auto times = std::vector<double>();
+    auto lastInst = std::uint64_t(0);
+
+    for (auto p = 0; p < options.packets; ++p)
+    {
+        std::fill(std::begin(in), std::end(in), 0u);
+        in[36] = 32768;
+        in[37] = 32768;
+        in[40] = (unsigned) local->tm_year + 1900;
+        in[41] = (unsigned) local->tm_mon + 1;
+        in[42] = (unsigned) local->tm_mday;
+        in[43] = options.cyclesPerSample;
+        in[44] = options.samples;
+        in[46] = (unsigned) local->tm_wday;
+        in[47] = 1;
+        in[48] = p == 0 ? 1u : 0u; // reset on the first packet
+        in[50] = (unsigned) floppy.size();
+        in[52] = (unsigned) local->tm_hour;
+        in[53] = (unsigned) local->tm_min;
+        in[54] = (unsigned) local->tm_sec;
+        in[55] = 5;
+        input.update(in, sizeof(in));
+
+        auto start = Clock::now();
+        auto commands = device.makeCommandBuffer();
+        {
+            auto pass = commands.beginCompute();
+            pass.dispatch(cpu, 1);
+        }
+        commands.commit();
+        st.read(counters.data(), sizeof(counters), 0);
+        auto ms = millisecondsSince(start);
+
+        auto inst = ((std::uint64_t) counters[19] << 32u) | counters[18];
+        if (p >= 10)
+        {
+            busyInstructions += inst - lastInst;
+            busyMs += ms;
+            times.push_back(ms);
+        }
+        lastInst = inst;
+    }
+
+    std::sort(times.begin(), times.end());
+    std::printf("Generated PcCpu: %llu instructions total, CS:IP %04X:%04X\n",
+                (unsigned long long) lastInst,
+                counters[9] & 0xFFFFu,
+                counters[12] & 0xFFFFu);
+    if (!times.empty())
+        std::printf("Busy packets: %llu instructions in %.1f ms = %.2f MIPS (packet p50 %.2f ms)\n",
+                    (unsigned long long) busyInstructions,
+                    busyMs,
+                    (double) busyInstructions / busyMs / 1000.0,
+                    times[times.size() / 2]);
+    return 0;
+}
+
 int run()
 {
     auto options = parse(argCount, argValues);
     auto& device = eacp::GPU::Device::shared();
+
+    if (options.generated)
+        return runGenerated(options);
 
     if (!device.isValid())
     {
