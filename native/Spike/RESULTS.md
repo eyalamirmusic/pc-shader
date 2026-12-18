@@ -323,3 +323,25 @@ FXC: the app before this branch (Workgroup interpreter, no DXC) was still in FXC
 1.3 GB and was stopped; orch/perf saw the same for Split. FXC is not a usable fallback for the
 full interpreter; precompiling DXIL at build time (`eacp_add_precompiled_shaders`, BACKENDS
 dxil) would remove both the download and the per-launch DXC compile.
+
+## The app on the generated kernels (orch/gen-switch, 2026-12-17)
+
+The app's GPU core now runs the generated kernels on main.js's packet path
+(Kernels/InterpreterKernels.cpp): cold_init, `slots` x {compile_page, fast_main, cold_step}
+(indirect), cold_finish. Pacing (pace_packet/auto_clock), key ingest and the speaker run on
+the GPU as on the web; vga_render reads the real state buffer. The hand-written adapter,
+VgaStateBridge, PcIngestKernel and the host AutoClock are gone (PcCpuKernel stays for the spike).
+
+Golden replay (`node test/replay_native.mjs --app <PcShader> --scenario bios|dos`, CTest
+`GoldenReplay.*`): every packet's registers and report, every PCM sample, and every
+checkpoint's state, RAM, EMS, VRAM, disks, frame and text are **bit-exact** on Metal (Studio)
+and Vulkan (Asahi), bios (30 packets) and dos (402 packets, CPUTEST 10/10, piano, paint).
+
+**D3D12 (win, DXC) diverges from packet 0**: fast_main exits to the cold path after a few
+instructions and cold_step stops being dispatched (bisected with per-slot state dumps; uops
+from compile_page are identical, the cold-only path matches Metal). Same with DXC -Od and
+with fast_main dispatched directly. Programs still run correctly (CPUTEST 10/10, E2E passes)
+on the slower cold path. Open: test on WARP, then eacp D3D12 vs driver.
+
+Studio (Metal): headless 900 packets in 6.8 s (2.2x real time); `--smoke` 1200 refreshes in
+20.0 s, 1207 packets, 3 underruns; Wolfenstein 3D 24 fps (hand-written: ~5).
