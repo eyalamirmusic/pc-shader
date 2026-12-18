@@ -92,6 +92,9 @@ void PcCpuKernel::definePacket(const UInt& thread)
             setHot(Hot::ioSync, 0u);
             setHot(Hot::resetReq, 0u);
             setHot(Hot::diskCmdReq, 0u);
+            setHot(Hot::fetchWord, Hot::noFetchWord);
+            setHot(Hot::fetchW0, 0u);
+            setHot(Hot::fetchW1, 0u);
         });
 
     saveHotState = function<void()>(

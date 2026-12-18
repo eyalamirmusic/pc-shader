@@ -51,32 +51,38 @@ void PcCpuKernel::defineCpu()
                           (current & 0xFF00u) | value));
         });
 
+    // Instruction bytes come from a two-word window (Hot::fetchWord), refilled
+    // with two independent loads when IP leaves it, so straight-line code
+    // costs one memory round trip per 4-8 bytes instead of one per byte. Stores
+    // into the window invalidate it (see Memory.cpp), so it always reads what
+    // memory holds.
     fetch8 = function<UInt()>(
         "fetch8",
         [&]
         {
             auto address = let((sbase(1) + ip()) & 0xFFFFFu);
             setIp((ip() + 1u) & 0xFFFFu);
-            return (mem[address >> 2u] >> ((address & 3u) * 8u)) & 0xFFu;
-        });
-
-    fetch16 = function<UInt()>(
-        "fetch16",
-        [&]
-        {
-            auto pc = let(ip());
-            auto address = let((sbase(1) + pc) & 0xFFFFFu);
-            ifThen(pc < 0xFFFFu && (address & 3u) <= 2u,
+            auto word = let(address >> 2u);
+            ifThen(word - hot(Hot::fetchWord) >= 2u,
                    [&]
                    {
-                       setIp(pc + 2u);
-                       returnEarly((mem[address >> 2u] >> ((address & 3u) * 8u))
-                                   & 0xFFFFu);
+                       setHot(Hot::fetchWord, word);
+                       setHot(Hot::fetchW0, mem[word]);
+                       setHot(Hot::fetchW1, mem[(word + 1u) & 0x3FFFFu]);
                    });
-            auto low = fetch8();
-            auto high = fetch8();
-            return low | (high << 8u);
+            auto bytes = select(word == hot(Hot::fetchWord), hot(Hot::fetchW0), hot(Hot::fetchW1));
+            return (bytes >> ((address & 3u) * 8u)) & 0xFFu;
         });
+
+    // Two fetch8s (the WGSL's slow path, which is also its definition): both
+    // usually hit the window.
+    fetch16 = function<UInt()>("fetch16",
+                               [&]
+                               {
+                                   auto low = fetch8();
+                                   auto high = fetch8();
+                                   return low | (high << 8u);
+                               });
 
     push16 = function<void(UInt)>(
         "push16",

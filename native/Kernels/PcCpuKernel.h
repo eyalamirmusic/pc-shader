@@ -154,6 +154,13 @@ private:
         return hot(u(Hot::sbase) + select(override != Hot::noSegment, override, u(3u)));
     }
 
+    // A store to memory word `index`: drop the fetch window if it holds it.
+    void storedMemWord(const UInt& index)
+    {
+        auto window = hot(Hot::fetchWord);
+        setHot(Hot::fetchWord, select(index - window < 2u, u(Hot::noFetchWord), window));
+    }
+
     static constexpr unsigned noIrq = 0xFFFFFFFFu;
 
     // A Var or PrivateArray can be neither copied nor moved, so one made by
