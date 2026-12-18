@@ -115,15 +115,36 @@ change in EACP; the kernel keeps segOverride in workgroup memory.
 `pc-spike --generated` runs the wgsl2edsl translation of the whole pc_cpu.wgsl `main`
 (interpreter + run_fast_burst + speaker) with the buffers and input words of interp.html:
 
-| Platform | Pipeline | MIPS | State |
-|---|---|---|---|
-| Studio, Metal | 1.07 s | 1.19-1.23 | never reaches the boot sector: CS:IP stays in 0241:xxxx, blank text screen, every packet hits the 102400-instruction safety cap |
-| win, DXC | 134 s | 2.46 | same (CS:IP 0241:57DE) |
-| mbp-linux, Vulkan | 0.04 s | ~0 | same (CS:IP 0241:5E1B), 4537 instructions in 50 packets |
+At first it never reached the boot sector (CS:IP stuck in 0241:xxxx on every backend). Two
+translator bugs, found by diffing per-packet registers against the WGSL at a few instructions a
+packet (`pc-spike --generated --spin --trace` vs `node native/Spike/web/trace.mjs`):
 
-The same input words boot the WGSL kernel in Chrome to 0000:7C05 (the spin loop), so the
-generated kernel has a translation bug on the boot path; its MIPS figure measures whatever loop
-it is stuck in and is not comparable yet.
+- **`let` was lazy.** An EDSL expression is evaluated where it is used, so a WGSL `let` over
+  mutable state re-read that state at each use. In `main`, `disk_exec_cmd(cmd)` read the command
+  after `p_disk_cmd_req = 0` (so no disk read ever happened), and `orig_p61` compared port 61 with
+  itself. wgsl2edsl now makes such a `let` a `var()` snapshot where it is declared (lets over
+  constants, parameters and read-only buffers stay expressions).
+- **Workgroup memory was not zeroed.** WGSL zero-initialises `var<workgroup>`; Vulkan, D3D12 and
+  Metal do not, and HotState has fields `load_hot_state` never sets. Metal happened to start at
+  zero; on Mesa (Asahi) the kernel ran on garbage and hung until the driver killed it, so most
+  packets left the reset state behind. Every generated compute entry now clears its workgroup
+  memory first.
+
+`native/Parity/PcCpuParity` (`-DPARITY_COMPILE_PC_CPU=ON`) now checks it: 1000 packets of a few
+instructions, then 30 of 800 samples into the boot sector; registers after every packet, and
+memory, VRAM and PcState at the end, are bit-exact against the WGSL on Metal, Vulkan and D3D12.
+
+`--spin`, busy packets (MIPS; 80 cps is time-budgeted, 800 cps hits the 102400-instruction cap):
+
+| Platform | Generated, 80 / 800 cps | Hand-written (default), 80 / 800 cps | Web shipped kernel | Generated pipeline, cold / cached |
+|---|---|---|---|---|
+| Studio, M4 Max, Metal | 1.82-1.91 / 1.90-1.97 | 1.65 / 1.70 | 1.87 / 1.96 | 1.1 s / <10 ms (hand-written ~22 s cold) |
+| mbp-linux, M1 Max, Vulkan | 0.37 / 0.38 | 0.18 / 0.09 | - | 13.2 s / 35 ms |
+| win, RTX 5070 Ti, D3D12 (DXC) | 2.00 / 3.90 | 3.04 / 3.22 | - | 139-257 s / 7.4 s |
+
+FreeDOS (`--floppy disks/freedos.img`, 300 packets at 800 cps) reaches the same FreeDOS screen
+with 4.3M instructions instead of the hand-written kernel's 30M: the WGSL `main` skips HLT idle,
+VSync polls and keyboard waits in O(1), which the hand-written port does not.
 
 ## The app (`PcShader --smoke`)
 

@@ -82,8 +82,8 @@ struct SpeakerProbe final : ComputeProgram
                         next_period = max(unsignedInteger(1u), reload);
                         low_ticks = select(mode == 2u, 1u, (next_period.get() >> 1u));
                         auto rest = ticks - count;
-                        auto duty = next_period.get() - low_ticks.get();
-                        high = high.get() + ((wgslDiv(rest, next_period.get()) * duty) + min(wgslMod(rest, next_period.get()), duty));
+                        auto duty = var(next_period.get() - low_ticks.get());
+                        high = high.get() + ((wgslDiv(rest, next_period.get()) * duty.get()) + min(wgslMod(rest, next_period.get()), duty.get()));
                         remaining = next_period.get() - wgslMod(rest, next_period.get());
                     });
                 return SpeakerStep {remaining.get(), next_period.get(), select(remaining.get() > low_ticks.get(), unsignedInteger(1u), unsignedInteger(0u)), select(enabled, (toFloat(high.get()) / toFloat(ticks)), 0.5f)};
@@ -100,11 +100,11 @@ struct SpeakerProbe final : ComputeProgram
                         returnEarly();
                     });
                 auto b = i * 7u;
-                auto s = speaker_step(probe_in[b], probe_in[(b + 1u)], probe_in[(b + 2u)], probe_in[(b + 3u)], probe_in[(b + 4u)], probe_in[(b + 5u)], probe_in[(b + 6u)]);
-                write(probe_out, (i * 4u), s.count);
-                write(probe_out, ((i * 4u) + 1u), s.period);
-                write(probe_out, ((i * 4u) + 2u), s.level);
-                write(probe_out, ((i * 4u) + 3u), asUInt(s.sample_));
+                auto s = var(speaker_step(probe_in[b], probe_in[(b + 1u)], probe_in[(b + 2u)], probe_in[(b + 3u)], probe_in[(b + 4u)], probe_in[(b + 5u)], probe_in[(b + 6u)]));
+                write(probe_out, (i * 4u), s.get().count);
+                write(probe_out, ((i * 4u) + 1u), s.get().period);
+                write(probe_out, ((i * 4u) + 2u), s.get().level);
+                write(probe_out, ((i * 4u) + 3u), asUInt(s.get().sample_));
                 break;
             }
         }

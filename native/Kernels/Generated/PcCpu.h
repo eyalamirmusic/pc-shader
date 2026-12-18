@@ -516,9 +516,9 @@ struct PcCpu final : ComputeProgram
                         },
                         [&]
                         {
-                            auto sv = st[i.get() + Layout::PcState::sregs] & 0xFFFFu;
-                            write(h, i.get() + Layout::HotState::p_sregs, sv);
-                            write(h, i.get() + Layout::HotState::p_sbase, sv << 4u);
+                            auto sv = var(st[i.get() + Layout::PcState::sregs] & 0xFFFFu);
+                            write(h, i.get() + Layout::HotState::p_sregs, sv.get());
+                            write(h, i.get() + Layout::HotState::p_sbase, sv.get() << 4u);
                         });
                 }
                 write(h, unsignedInteger(Layout::HotState::p_ip), st[Layout::PcState::ip]);
@@ -930,13 +930,13 @@ struct PcCpu final : ComputeProgram
             "pic_pending_irq",
             [&]() -> Int
             {
-                auto pending = h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u);
-                ifThen(pending == 0u,
+                auto pending = var(h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u));
+                ifThen(pending.get() == 0u,
                     [&]
                     {
                         returnEarly(wgslInt(-1));
                     });
-                auto first_pend = countTrailingZeros(pending);
+                auto first_pend = countTrailingZeros(pending.get());
                 ifThen((h[Layout::HotState::p_pic_isr] != 0u) && (countTrailingZeros(h[Layout::HotState::p_pic_isr]) <= first_pend),
                     [&]
                     {
@@ -949,12 +949,12 @@ struct PcCpu final : ComputeProgram
             "kbd_push",
             [&](UInt scancode)
             {
-                auto next = (h[Layout::HotState::p_kbd_head] + 1u) & 63u;
-                ifThen(next != h[Layout::HotState::p_kbd_tail],
+                auto next = var((h[Layout::HotState::p_kbd_head] + 1u) & 63u);
+                ifThen(next.get() != h[Layout::HotState::p_kbd_tail],
                     [&]
                     {
                         write(st, h[Layout::HotState::p_kbd_head] + Layout::PcState::kbd_fifo, scancode & 255u);
-                        write(h, unsignedInteger(Layout::HotState::p_kbd_head), next);
+                        write(h, unsignedInteger(Layout::HotState::p_kbd_head), next.get());
                     });
             });
 
@@ -983,10 +983,10 @@ struct PcCpu final : ComputeProgram
             "uart_update_irq",
             [&]()
             {
-                auto rx_ready = (h[Layout::HotState::p_uart_lsr] & 1u) != 0u;
-                auto tx_empty = (h[Layout::HotState::p_uart_lsr] & 32u) != 0u;
-                auto ier = st[Layout::PcState::uart_ier];
-                ifThen(rx_ready && ((ier & 1u) != 0u),
+                auto rx_ready = var((h[Layout::HotState::p_uart_lsr] & 1u) != 0u);
+                auto tx_empty = var((h[Layout::HotState::p_uart_lsr] & 32u) != 0u);
+                auto ier = var(st[Layout::PcState::uart_ier]);
+                ifThen(rx_ready.get() && ((ier.get() & 1u) != 0u),
                     [&]
                     {
                         write(st, Layout::PcState::uart_iir, unsignedInteger(4u));
@@ -994,7 +994,7 @@ struct PcCpu final : ComputeProgram
                     },
                     [&]
                     {
-                        ifThen(tx_empty && ((ier & 2u) != 0u),
+                        ifThen(tx_empty.get() && ((ier.get() & 2u) != 0u),
                             [&]
                             {
                                 write(st, Layout::PcState::uart_iir, unsignedInteger(2u));
@@ -1012,12 +1012,12 @@ struct PcCpu final : ComputeProgram
             "uart_rx_push",
             [&](UInt b)
             {
-                auto next = (h[Layout::HotState::p_uart_rx_head] + 1u) & 63u;
-                ifThen(next != h[Layout::HotState::p_uart_rx_tail],
+                auto next = var((h[Layout::HotState::p_uart_rx_head] + 1u) & 63u);
+                ifThen(next.get() != h[Layout::HotState::p_uart_rx_tail],
                     [&]
                     {
                         write(st, h[Layout::HotState::p_uart_rx_head] + Layout::PcState::uart_rx_fifo, b & 255u);
-                        write(h, unsignedInteger(Layout::HotState::p_uart_rx_head), next);
+                        write(h, unsignedInteger(Layout::HotState::p_uart_rx_head), next.get());
                     });
                 ifThen(((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head]),
                     [&]
@@ -1077,15 +1077,15 @@ struct PcCpu final : ComputeProgram
             "vga_map_offset",
             [&](UInt phys) -> Int
             {
-                auto map_sel = (st[Layout::PcState::vga_gc + 6u] >> 2u) & 3u;
-                ifThen(map_sel == 0u,
+                auto map_sel = var((st[Layout::PcState::vga_gc + 6u] >> 2u) & 3u);
+                ifThen(map_sel.get() == 0u,
                     [&]
                     {
                         returnEarly(toInt((phys - 0xA0000u) & 0xFFFFu));
                     },
                     [&]
                     {
-                        ifThen(map_sel == 1u,
+                        ifThen(map_sel.get() == 1u,
                             [&]
                             {
                                 ifThen(phys >= 0xB0000u,
@@ -1097,7 +1097,7 @@ struct PcCpu final : ComputeProgram
                             },
                             [&]
                             {
-                                ifThen(map_sel == 2u,
+                                ifThen(map_sel.get() == 2u,
                                     [&]
                                     {
                                         ifThen((phys < 0xB0000u) || (phys >= 0xB8000u),
@@ -1125,41 +1125,41 @@ struct PcCpu final : ComputeProgram
             "vga_mem_r8",
             [&](UInt phys) -> UInt
             {
-                auto off_i = vga_map_offset(phys);
-                ifThen(off_i < 0,
+                auto off_i = var(vga_map_offset(phys));
+                ifThen(off_i.get() < 0,
                     [&]
                     {
                         returnEarly(unsignedInteger(255u));
                     });
-                auto off = toUInt(off_i);
-                auto sr4 = st[Layout::PcState::vga_sr + 4u];
-                ifThen((sr4 & 8u) != 0u,
+                auto off = toUInt(off_i.get());
+                auto sr4 = var(st[Layout::PcState::vga_sr + 4u]);
+                ifThen((sr4.get() & 8u) != 0u,
                     [&]
                     {
                         auto voff = off & 0xFFFCu;
                         auto plane = off & 3u;
                         returnEarly(wgslShr(vga_vram[voff], plane * 8u) & 255u);
                     });
-                auto gc5 = st[Layout::PcState::vga_gc + 5u];
-                ifThen(((gc5 & 16u) != 0u) || ((sr4 & 4u) == 0u),
+                auto gc5 = var(st[Layout::PcState::vga_gc + 5u]);
+                ifThen(((gc5.get() & 16u) != 0u) || ((sr4.get() & 4u) == 0u),
                     [&]
                     {
                         auto voff = (off >> 1u) & 0xFFFFu;
                         auto plane = off & 1u;
                         returnEarly(wgslShr(vga_vram[voff], plane * 8u) & 255u);
                     });
-                auto latched = vga_vram[(off & 0xFFFFu)];
-                write(st, Layout::PcState::vga_latch, latched);
-                ifThen((gc5 & 8u) == 0u,
+                auto latched = var(vga_vram[(off & 0xFFFFu)]);
+                write(st, Layout::PcState::vga_latch, latched.get());
+                ifThen((gc5.get() & 8u) == 0u,
                     [&]
                     {
-                        auto rmap = st[Layout::PcState::vga_gc + 4u] & 3u;
-                        returnEarly(wgslShr(latched, rmap * 8u) & 255u);
+                        auto rmap = var(st[Layout::PcState::vga_gc + 4u] & 3u);
+                        returnEarly(wgslShr(latched.get(), rmap.get() * 8u) & 255u);
                     },
                     [&]
                     {
-                        auto cc = st[Layout::PcState::vga_gc + 2u] & 15u;
-                        auto cdc = st[Layout::PcState::vga_gc + 7u] & 15u;
+                        auto cc = var(st[Layout::PcState::vga_gc + 2u] & 15u);
+                        auto cdc = var(st[Layout::PcState::vga_gc + 7u] & 15u);
                         auto res = var(255u);
                         {
                             auto p = var(0u);
@@ -1170,12 +1170,12 @@ struct PcCpu final : ComputeProgram
                                 },
                                 [&]
                                 {
-                                    ifThen((wgslShr(cdc, p.get()) & 1u) != 0u,
+                                    ifThen((wgslShr(cdc.get(), p.get()) & 1u) != 0u,
                                         [&]
                                         {
-                                            auto pbyte = wgslShr(latched, p.get() * 8u) & 255u;
-                                            auto expect = select((wgslShr(cc, p.get()) & 1u) != 0u, unsignedInteger(255u), unsignedInteger(0u));
-                                            res = res.get() & (~(pbyte ^ expect) & 255u);
+                                            auto pbyte = var(wgslShr(latched.get(), p.get() * 8u) & 255u);
+                                            auto expect = var(select((wgslShr(cc.get(), p.get()) & 1u) != 0u, unsignedInteger(255u), unsignedInteger(0u)));
+                                            res = res.get() & (~(pbyte.get() ^ expect.get()) & 255u);
                                         });
                                 });
                         }
@@ -1212,22 +1212,22 @@ struct PcCpu final : ComputeProgram
             {
                 write(h, unsignedInteger(Layout::HotState::p_3da_polls), unsignedInteger(0u));
                 write(h, unsignedInteger(Layout::HotState::p_idle_polls), unsignedInteger(0u));
-                auto off_i = vga_map_offset(phys);
-                ifThen(off_i < 0,
+                auto off_i = var(vga_map_offset(phys));
+                ifThen(off_i.get() < 0,
                     [&]
                     {
                         returnEarly();
                     });
-                auto off = toUInt(off_i);
+                auto off = toUInt(off_i.get());
                 auto val = val_in & 255u;
-                auto map_mask = st[Layout::PcState::vga_sr + 2u] & 15u;
-                auto sr4 = st[Layout::PcState::vga_sr + 4u];
-                ifThen((sr4 & 8u) != 0u,
+                auto map_mask = var(st[Layout::PcState::vga_sr + 2u] & 15u);
+                auto sr4 = var(st[Layout::PcState::vga_sr + 4u]);
+                ifThen((sr4.get() & 8u) != 0u,
                     [&]
                     {
                         auto voff = off & 0xFFFCu;
                         auto plane = off & 3u;
-                        ifThen((wgslShr(map_mask, plane) & 1u) != 0u,
+                        ifThen((wgslShr(map_mask.get(), plane) & 1u) != 0u,
                             [&]
                             {
                                 auto sh = plane * 8u;
@@ -1235,13 +1235,13 @@ struct PcCpu final : ComputeProgram
                             });
                         returnEarly();
                     });
-                auto gc5 = st[Layout::PcState::vga_gc + 5u];
-                ifThen(((gc5 & 16u) != 0u) || ((sr4 & 4u) == 0u),
+                auto gc5 = var(st[Layout::PcState::vga_gc + 5u]);
+                ifThen(((gc5.get() & 16u) != 0u) || ((sr4.get() & 4u) == 0u),
                     [&]
                     {
                         auto voff = (off >> 1u) & 0xFFFFu;
                         auto plane = off & 1u;
-                        ifThen((wgslShr(map_mask, plane) & 1u) != 0u,
+                        ifThen((wgslShr(map_mask.get(), plane) & 1u) != 0u,
                             [&]
                             {
                                 auto sh = plane * 8u;
@@ -1250,17 +1250,17 @@ struct PcCpu final : ComputeProgram
                         returnEarly();
                     });
                 auto voff = off & 0xFFFFu;
-                auto wmode = gc5 & 3u;
-                auto bit_mask = st[Layout::PcState::vga_gc + 8u] & 255u;
-                auto gc3 = st[Layout::PcState::vga_gc + 3u];
-                auto rot = gc3 & 7u;
-                auto alu_op_v = (gc3 >> 3u) & 3u;
-                auto sr_val = st[Layout::PcState::vga_gc] & 15u;
-                auto sr_en = st[Layout::PcState::vga_gc + 1u] & 15u;
-                auto old_word = vga_vram[voff];
-                auto latch = st[Layout::PcState::vga_latch];
+                auto wmode = gc5.get() & 3u;
+                auto bit_mask = var(st[Layout::PcState::vga_gc + 8u] & 255u);
+                auto gc3 = var(st[Layout::PcState::vga_gc + 3u]);
+                auto rot = gc3.get() & 7u;
+                auto alu_op_v = (gc3.get() >> 3u) & 3u;
+                auto sr_val = var(st[Layout::PcState::vga_gc] & 15u);
+                auto sr_en = var(st[Layout::PcState::vga_gc + 1u] & 15u);
+                auto old_word = var(vga_vram[voff]);
+                auto latch = var(st[Layout::PcState::vga_latch]);
                 auto rval = select(rot == 0u, val, ((wgslShr(val, rot) | wgslShl(val, 8u - rot)) & 255u));
-                auto new_word = var(old_word);
+                auto new_word = var(old_word.get());
                 {
                     auto p = var(0u);
                     forLoop(p.get() < 4u,
@@ -1270,21 +1270,21 @@ struct PcCpu final : ComputeProgram
                         },
                         [&]
                         {
-                            ifThen((wgslShr(map_mask, p.get()) & 1u) == 0u,
+                            ifThen((wgslShr(map_mask.get(), p.get()) & 1u) == 0u,
                                 [&]
                                 {
                                     continueLoop();
                                 });
-                            auto sh = p.get() * 8u;
-                            auto lbyte = wgslShr(latch, sh) & 255u;
-                            auto sr_byte = select((wgslShr(sr_val, p.get()) & 1u) != 0u, unsignedInteger(255u), unsignedInteger(0u));
+                            auto sh = var(p.get() * 8u);
+                            auto lbyte = wgslShr(latch.get(), sh.get()) & 255u;
+                            auto sr_byte = var(select((wgslShr(sr_val.get(), p.get()) & 1u) != 0u, unsignedInteger(255u), unsignedInteger(0u)));
                             auto out_b = var(0u);
                             ifThen(wmode == 0u,
                                 [&]
                                 {
-                                    auto d = select((wgslShr(sr_en, p.get()) & 1u) != 0u, sr_byte, rval);
-                                    auto a = vga_alu(d, lbyte, alu_op_v);
-                                    out_b = (a & bit_mask) | (lbyte & (~bit_mask & 255u));
+                                    auto d = var(select((wgslShr(sr_en.get(), p.get()) & 1u) != 0u, sr_byte.get(), rval));
+                                    auto a = var(vga_alu(d.get(), lbyte, alu_op_v));
+                                    out_b = (a.get() & bit_mask.get()) | (lbyte & (~bit_mask.get() & 255u));
                                 },
                                 [&]
                                 {
@@ -1298,19 +1298,19 @@ struct PcCpu final : ComputeProgram
                                             ifThen(wmode == 2u,
                                                 [&]
                                                 {
-                                                    auto d = select((wgslShr(val, p.get()) & 1u) != 0u, unsignedInteger(255u), unsignedInteger(0u));
-                                                    auto a = vga_alu(d, lbyte, alu_op_v);
-                                                    out_b = (a & bit_mask) | (lbyte & (~bit_mask & 255u));
+                                                    auto d = var(select((wgslShr(val, p.get()) & 1u) != 0u, unsignedInteger(255u), unsignedInteger(0u)));
+                                                    auto a = var(vga_alu(d.get(), lbyte, alu_op_v));
+                                                    out_b = (a.get() & bit_mask.get()) | (lbyte & (~bit_mask.get() & 255u));
                                                 },
                                                 [&]
                                                 {
-                                                    auto eff_mask = rval & bit_mask;
-                                                    auto a = vga_alu(sr_byte, lbyte, alu_op_v);
-                                                    out_b = (a & eff_mask) | (lbyte & (~eff_mask & 255u));
+                                                    auto eff_mask = rval & bit_mask.get();
+                                                    auto a = var(vga_alu(sr_byte.get(), lbyte, alu_op_v));
+                                                    out_b = (a.get() & eff_mask) | (lbyte & (~eff_mask & 255u));
                                                 });
                                         });
                                 });
-                            new_word = (new_word.get() & ~wgslShl(unsignedInteger(255u), sh)) | wgslShl(out_b.get(), sh);
+                            new_word = (new_word.get() & ~wgslShl(unsignedInteger(255u), sh.get())) | wgslShl(out_b.get(), sh.get());
                         });
                 }
                 write(vga_vram, voff, new_word.get());
@@ -1391,12 +1391,12 @@ struct PcCpu final : ComputeProgram
                         },
                         [&]
                         {
-                            auto wi = pg.get() >> 5u;
-                            auto bi = wgslShl(unsignedInteger(1u), pg.get() & 31u);
-                            ifThen((st[wi + Layout::PcState::page_valid] & bi) != 0u,
+                            auto wi = var(pg.get() >> 5u);
+                            auto bi = var(wgslShl(unsignedInteger(1u), pg.get() & 31u));
+                            ifThen((st[wi.get() + Layout::PcState::page_valid] & bi.get()) != 0u,
                                 [&]
                                 {
-                                    write(st, wi + Layout::PcState::page_valid, st[wi + Layout::PcState::page_valid] & ~bi);
+                                    write(st, wi.get() + Layout::PcState::page_valid, st[wi.get() + Layout::PcState::page_valid] & ~bi.get());
                                     write(st, Layout::PcState::dbg_buf + 240u, unsignedInteger(0xFFFFFFFFu));
                                     write(st, Layout::PcState::dbg_buf + 244u, unsignedInteger(0xFFFFFFFFu));
                                 });
@@ -1414,9 +1414,9 @@ struct PcCpu final : ComputeProgram
                     {
                         auto idx = addr >> 2u;
                         auto sh = (addr & 3u) * 8u;
-                        auto oldw = mem[idx];
-                        auto neww = (oldw & ~wgslShl(unsignedInteger(255u), sh)) | wgslShl(val & 255u, sh);
-                        ifThen(neww != oldw,
+                        auto oldw = var(mem[idx]);
+                        auto neww = (oldw.get() & ~wgslShl(unsignedInteger(255u), sh)) | wgslShl(val & 255u, sh);
+                        ifThen(neww != oldw.get(),
                             [&]
                             {
                                 write(mem, idx, neww);
@@ -1435,9 +1435,9 @@ struct PcCpu final : ComputeProgram
                     {
                         auto idx = addr >> 2u;
                         auto sh = (addr & 3u) * 8u;
-                        auto oldw = mem[idx];
-                        auto neww = (oldw & ~wgslShl(unsignedInteger(255u), sh)) | wgslShl(val & 255u, sh);
-                        ifThen(neww != oldw,
+                        auto oldw = var(mem[idx]);
+                        auto neww = (oldw.get() & ~wgslShl(unsignedInteger(255u), sh)) | wgslShl(val & 255u, sh);
+                        ifThen(neww != oldw.get(),
                             [&]
                             {
                                 write(mem, idx, neww);
@@ -1471,9 +1471,9 @@ struct PcCpu final : ComputeProgram
                     {
                         returnEarly(wgslShr(mem[(addr >> 2u)], (addr & 3u) * 8u) & 0xFFFFu);
                     });
-                auto lo = phys_r8(addr);
-                auto hi = phys_r8(seg_base + ((o + 1u) & 0xFFFFu));
-                return lo | (hi << 8u);
+                auto lo = var(phys_r8(addr));
+                auto hi = var(phys_r8(seg_base + ((o + 1u) & 0xFFFFu)));
+                return lo.get() | (hi.get() << 8u);
             });
 
         auto mem_w16 = function<void(UInt, UInt, UInt)>(
@@ -1487,9 +1487,9 @@ struct PcCpu final : ComputeProgram
                     {
                         auto idx = addr >> 2u;
                         auto sh = (addr & 3u) * 8u;
-                        auto oldw = mem[idx];
-                        auto neww = (oldw & ~wgslShl(unsignedInteger(0xFFFFu), sh)) | wgslShl(val & 0xFFFFu, sh);
-                        ifThen(neww != oldw,
+                        auto oldw = var(mem[idx]);
+                        auto neww = (oldw.get() & ~wgslShl(unsignedInteger(0xFFFFu), sh)) | wgslShl(val & 0xFFFFu, sh);
+                        ifThen(neww != oldw.get(),
                             [&]
                             {
                                 write(mem, idx, neww);
@@ -1523,9 +1523,9 @@ struct PcCpu final : ComputeProgram
             "disk_exec_cmd",
             [&](UInt cmd)
             {
-                auto drv = st[Layout::PcState::disk_drive] & 255u;
-                auto is_hdd = drv == 128u;
-                auto is_floppy = drv == 0u;
+                auto drv = var(st[Layout::PcState::disk_drive] & 255u);
+                auto is_hdd = drv.get() == 128u;
+                auto is_floppy = drv.get() == 0u;
                 ifThen(!is_hdd && !is_floppy,
                     [&]
                     {
@@ -1536,11 +1536,11 @@ struct PcCpu final : ComputeProgram
                         write(st, Layout::PcState::disk_res_d, unsignedInteger(0u));
                         returnEarly();
                     });
-                auto total_secs = select(is_hdd, st[Layout::PcState::hdd_sectors], st[Layout::PcState::floppy_sectors]);
+                auto total_secs = var(select(is_hdd, st[Layout::PcState::hdd_sectors], st[Layout::PcState::floppy_sectors]));
                 ifThen(cmd == 3u,
                     [&]
                     {
-                        ifThen(total_secs == 0u,
+                        ifThen(total_secs.get() == 0u,
                             [&]
                             {
                                 write(st, Layout::PcState::disk_status, unsignedInteger(1u));
@@ -1552,7 +1552,7 @@ struct PcCpu final : ComputeProgram
                             [&]
                             {
                                 write(st, Layout::PcState::disk_status, unsignedInteger(0u));
-                                write(st, Layout::PcState::disk_res_a, total_secs & 0xFFFFu);
+                                write(st, Layout::PcState::disk_res_a, total_secs.get() & 0xFFFFu);
                                 write(st, Layout::PcState::disk_res_b, select(is_hdd, st[Layout::PcState::hdd_spt], st[Layout::PcState::floppy_spt]));
                                 write(st, Layout::PcState::disk_res_c, select(is_hdd, st[Layout::PcState::hdd_heads], st[Layout::PcState::floppy_heads]));
                                 write(st, Layout::PcState::disk_res_d, select(is_hdd, st[Layout::PcState::hdd_cyls], st[Layout::PcState::floppy_cyls]));
@@ -1566,24 +1566,24 @@ struct PcCpu final : ComputeProgram
                         write(st, Layout::PcState::disk_res_a, st[Layout::PcState::boot_drive]);
                         write(st, Layout::PcState::disk_res_b, select(st[Layout::PcState::floppy_sectors] > 0u, unsignedInteger(1u), unsignedInteger(0u)));
                         write(st, Layout::PcState::disk_res_c, select(st[Layout::PcState::hdd_sectors] > 0u, unsignedInteger(1u), unsignedInteger(0u)));
-                        write(st, Layout::PcState::disk_res_d, (total_secs >> 16u) & 0xFFFFu);
+                        write(st, Layout::PcState::disk_res_d, (total_secs.get() >> 16u) & 0xFFFFu);
                         returnEarly();
                     });
-                auto lba = st[Layout::PcState::disk_lba_lo] | (st[Layout::PcState::disk_lba_hi] << 16u);
-                auto cnt = st[Layout::PcState::disk_count] & 255u;
-                ifThen((total_secs == 0u) || ((lba + cnt) > total_secs),
+                auto lba = var(st[Layout::PcState::disk_lba_lo] | (st[Layout::PcState::disk_lba_hi] << 16u));
+                auto cnt = var(st[Layout::PcState::disk_count] & 255u);
+                ifThen((total_secs.get() == 0u) || ((lba.get() + cnt.get()) > total_secs.get()),
                     [&]
                     {
                         write(st, Layout::PcState::disk_status, unsignedInteger(4u));
                         returnEarly();
                     });
-                auto seg_base = (st[Layout::PcState::disk_dma_seg] & 0xFFFFu) << 4u;
-                auto off = st[Layout::PcState::disk_dma_off] & 0xFFFFu;
-                auto total_bytes = cnt * 0x200u;
-                auto disk_off = lba * 0x200u;
+                auto seg_base = var((st[Layout::PcState::disk_dma_seg] & 0xFFFFu) << 4u);
+                auto off = var(st[Layout::PcState::disk_dma_off] & 0xFFFFu);
+                auto total_bytes = cnt.get() * 0x200u;
+                auto disk_off = lba.get() * 0x200u;
                 auto base_w = select(is_hdd, unsignedInteger(HDD_WORD_OFF), unsignedInteger(0u));
-                auto start_phys = (seg_base + off) & 0xFFFFFu;
-                auto aligned_fast = (((off + total_bytes) <= 0x10000u) && ((start_phys & 3u) == 0u)) && ((start_phys + total_bytes) <= 0xA0000u);
+                auto start_phys = (seg_base.get() + off.get()) & 0xFFFFFu;
+                auto aligned_fast = (((off.get() + total_bytes) <= 0x10000u) && ((start_phys & 3u) == 0u)) && ((start_phys + total_bytes) <= 0xA0000u);
                 ifThen(cmd == 1u,
                     [&]
                     {
@@ -1618,8 +1618,8 @@ struct PcCpu final : ComputeProgram
                                         },
                                         [&]
                                         {
-                                            auto b = disk_read_byte(is_hdd, disk_off + i.get());
-                                            mem_w8(seg_base, (off + i.get()) & 0xFFFFu, b);
+                                            auto b = var(disk_read_byte(is_hdd, disk_off + i.get()));
+                                            mem_w8(seg_base.get(), (off.get() + i.get()) & 0xFFFFu, b.get());
                                         });
                                 }
                             });
@@ -1660,8 +1660,8 @@ struct PcCpu final : ComputeProgram
                                                 },
                                                 [&]
                                                 {
-                                                    auto b = mem_r8(seg_base, (off + i.get()) & 0xFFFFu);
-                                                    disk_write_byte(is_hdd, disk_off + i.get(), b);
+                                                    auto b = var(mem_r8(seg_base.get(), (off.get() + i.get()) & 0xFFFFu));
+                                                    disk_write_byte(is_hdd, disk_off + i.get(), b.get());
                                                 });
                                         }
                                     });
@@ -1698,8 +1698,8 @@ struct PcCpu final : ComputeProgram
                 ifThen(h[Layout::HotState::g_sample_cyc] > h[Layout::HotState::g_spk_last_cyc],
                     [&]
                     {
-                        auto dt = toFloat(min(h[Layout::HotState::g_sample_cyc], h[Layout::HotState::g_cyc_per_sample]) - min(h[Layout::HotState::g_spk_last_cyc], h[Layout::HotState::g_cyc_per_sample])) / toFloat(max(h[Layout::HotState::g_cyc_per_sample], 1u));
-                        write(h, unsignedInteger(Layout::HotState::g_spk_accum), asUInt(asFloat(h[Layout::HotState::g_spk_accum]) + (asFloat(h[Layout::HotState::p_spk_last_level]) * dt)));
+                        auto dt = var(toFloat(min(h[Layout::HotState::g_sample_cyc], h[Layout::HotState::g_cyc_per_sample]) - min(h[Layout::HotState::g_spk_last_cyc], h[Layout::HotState::g_cyc_per_sample])) / toFloat(max(h[Layout::HotState::g_cyc_per_sample], 1u)));
+                        write(h, unsignedInteger(Layout::HotState::g_spk_accum), asUInt(asFloat(h[Layout::HotState::g_spk_accum]) + (asFloat(h[Layout::HotState::p_spk_last_level]) * dt.get())));
                         write(h, unsignedInteger(Layout::HotState::g_spk_last_cyc), h[Layout::HotState::g_sample_cyc]);
                     });
             });
@@ -1801,8 +1801,8 @@ struct PcCpu final : ComputeProgram
                             {
                                 val = st[ch + Layout::PcState::pit_latch] & 0xFFFFu;
                             });
-                        auto acc = st[ch + Layout::PcState::pit_access];
-                        ifThen(acc == 1u,
+                        auto acc = var(st[ch + Layout::PcState::pit_access]);
+                        ifThen(acc.get() == 1u,
                             [&]
                             {
                                 write(st, ch + Layout::PcState::pit_latched, unsignedInteger(0u));
@@ -1810,7 +1810,7 @@ struct PcCpu final : ComputeProgram
                             },
                             [&]
                             {
-                                ifThen(acc == 2u,
+                                ifThen(acc.get() == 2u,
                                     [&]
                                     {
                                         write(st, ch + Layout::PcState::pit_latched, unsignedInteger(0u));
@@ -1836,26 +1836,26 @@ struct PcCpu final : ComputeProgram
                 ifThen(port == 96u,
                     [&]
                     {
-                        auto v = st[Layout::PcState::port60] & 255u;
+                        auto v = var(st[Layout::PcState::port60] & 255u);
                         write(h, unsignedInteger(Layout::HotState::p_port64_status), h[Layout::HotState::p_port64_status] & 0xFFFFFFFEu);
                         write(st, Layout::PcState::kbd_irq_pending, unsignedInteger(0u));
                         pic_lower_irq(unsignedInteger(1u));
                         write(h, unsignedInteger(Layout::HotState::p_kbd_delay), unsignedInteger(2u));
                         write(h, unsignedInteger(Layout::HotState::p_io_sync), unsignedInteger(1u));
-                        returnEarly(v);
+                        returnEarly(v.get());
                     });
                 ifThen(port == 97u,
                     [&]
                     {
-                        auto refresh = (h[Layout::HotState::p_cycles_lo] >> 7u) & 1u;
-                        auto t2out = h[Layout::HotState::p_pit_o2] & 1u;
-                        returnEarly(((h[Layout::HotState::p_port61] & 15u) | (refresh << 4u)) | (t2out << 5u));
+                        auto refresh = var((h[Layout::HotState::p_cycles_lo] >> 7u) & 1u);
+                        auto t2out = var(h[Layout::HotState::p_pit_o2] & 1u);
+                        returnEarly(((h[Layout::HotState::p_port61] & 15u) | (refresh.get() << 4u)) | (t2out.get() << 5u));
                     });
                 ifThen(port == 98u,
                     [&]
                     {
-                        auto t2out = h[Layout::HotState::p_pit_o2] & 1u;
-                        returnEarly((t2out << 5u) | 12u);
+                        auto t2out = var(h[Layout::HotState::p_pit_o2] & 1u);
+                        returnEarly((t2out.get() << 5u) | 12u);
                     });
                 ifThen(port == 100u,
                     [&]
@@ -1865,78 +1865,78 @@ struct PcCpu final : ComputeProgram
                 ifThen(port == 113u,
                     [&]
                     {
-                        auto idx = st[Layout::PcState::cmos_idx] & 127u;
-                        ifThen(idx == 0u,
+                        auto idx = var(st[Layout::PcState::cmos_idx] & 127u);
+                        ifThen(idx.get() == 0u,
                             [&]
                             {
                                 returnEarly(st[Layout::PcState::rtc_hms] & 255u);
                             });
-                        ifThen(idx == 2u,
+                        ifThen(idx.get() == 2u,
                             [&]
                             {
                                 returnEarly((st[Layout::PcState::rtc_hms] >> 8u) & 255u);
                             });
-                        ifThen(idx == 4u,
+                        ifThen(idx.get() == 4u,
                             [&]
                             {
                                 returnEarly((st[Layout::PcState::rtc_hms] >> 16u) & 255u);
                             });
-                        ifThen(idx == 6u,
+                        ifThen(idx.get() == 6u,
                             [&]
                             {
                                 returnEarly(st[Layout::PcState::rtc_dow] & 255u);
                             });
-                        ifThen(idx == 7u,
+                        ifThen(idx.get() == 7u,
                             [&]
                             {
                                 returnEarly(st[Layout::PcState::rtc_ymd] & 255u);
                             });
-                        ifThen(idx == 8u,
+                        ifThen(idx.get() == 8u,
                             [&]
                             {
                                 returnEarly((st[Layout::PcState::rtc_ymd] >> 8u) & 255u);
                             });
-                        ifThen(idx == 9u,
+                        ifThen(idx.get() == 9u,
                             [&]
                             {
                                 returnEarly((st[Layout::PcState::rtc_ymd] >> 16u) & 255u);
                             });
-                        ifThen(idx == 50u,
+                        ifThen(idx.get() == 50u,
                             [&]
                             {
                                 returnEarly((st[Layout::PcState::rtc_ymd] >> 24u) & 255u);
                             });
-                        ifThen(idx == 10u,
+                        ifThen(idx.get() == 10u,
                             [&]
                             {
                                 returnEarly(unsignedInteger(38u));
                             });
-                        ifThen(idx == 11u,
+                        ifThen(idx.get() == 11u,
                             [&]
                             {
                                 returnEarly(unsignedInteger(2u));
                             });
-                        ifThen(idx == 13u,
+                        ifThen(idx.get() == 13u,
                             [&]
                             {
                                 returnEarly(unsignedInteger(128u));
                             });
-                        ifThen(idx == 16u,
+                        ifThen(idx.get() == 16u,
                             [&]
                             {
                                 returnEarly(unsignedInteger(64u));
                             });
-                        ifThen(idx == 20u,
+                        ifThen(idx.get() == 20u,
                             [&]
                             {
                                 returnEarly(unsignedInteger(1u));
                             });
-                        ifThen(idx == 21u,
+                        ifThen(idx.get() == 21u,
                             [&]
                             {
                                 returnEarly(unsignedInteger(128u));
                             });
-                        ifThen(idx == 22u,
+                        ifThen(idx.get() == 22u,
                             [&]
                             {
                                 returnEarly(unsignedInteger(2u));
@@ -1955,17 +1955,17 @@ struct PcCpu final : ComputeProgram
                             [&]
                             {
                                 write(st, Layout::PcState::vga_ac_ff, unsignedInteger(0u));
-                                auto in_vblank = select(h[Layout::HotState::p_vga_beam] >= 0x2EEu, unsignedInteger(8u), unsignedInteger(0u));
-                                auto hphase = (st[Layout::PcState::vga_scanline_phase] + 1u) & 0x3FFu;
-                                write(st, Layout::PcState::vga_scanline_phase, hphase);
-                                auto in_hblank = select(((hphase & 15u) >= 8u) || (in_vblank != 0u), unsignedInteger(1u), unsignedInteger(0u));
+                                auto in_vblank = var(select(h[Layout::HotState::p_vga_beam] >= 0x2EEu, unsignedInteger(8u), unsignedInteger(0u)));
+                                auto hphase = var((st[Layout::PcState::vga_scanline_phase] + 1u) & 0x3FFu);
+                                write(st, Layout::PcState::vga_scanline_phase, hphase.get());
+                                auto in_hblank = select(((hphase.get() & 15u) >= 8u) || (in_vblank.get() != 0u), unsignedInteger(1u), unsignedInteger(0u));
                                 write(h, unsignedInteger(Layout::HotState::p_3da_polls), h[Layout::HotState::p_3da_polls] + 1u);
                                 ifThen(h[Layout::HotState::p_3da_polls] >= 32u,
                                     [&]
                                     {
                                         write(h, unsignedInteger(Layout::HotState::p_io_sync), unsignedInteger(2u));
                                     });
-                                returnEarly(in_vblank | in_hblank);
+                                returnEarly(in_vblank.get() | in_hblank);
                             });
                         ifThen(port == 0x3C0u,
                             [&]
@@ -2010,12 +2010,12 @@ struct PcCpu final : ComputeProgram
                         ifThen(port == 0x3C9u,
                             [&]
                             {
-                                auto c = st[(st[Layout::PcState::vga_dac_r_idx] & 255u) + Layout::PcState::vga_dac];
+                                auto c = var(st[(st[Layout::PcState::vga_dac_r_idx] & 255u) + Layout::PcState::vga_dac]);
                                 auto v = var(0u);
                                 ifThen(st[Layout::PcState::vga_dac_r_sub] == 0u,
                                     [&]
                                     {
-                                        v = (c >> 16u) & 63u;
+                                        v = (c.get() >> 16u) & 63u;
                                         write(st, Layout::PcState::vga_dac_r_sub, unsignedInteger(1u));
                                     },
                                     [&]
@@ -2023,12 +2023,12 @@ struct PcCpu final : ComputeProgram
                                         ifThen(st[Layout::PcState::vga_dac_r_sub] == 1u,
                                             [&]
                                             {
-                                                v = (c >> 8u) & 63u;
+                                                v = (c.get() >> 8u) & 63u;
                                                 write(st, Layout::PcState::vga_dac_r_sub, unsignedInteger(2u));
                                             },
                                             [&]
                                             {
-                                                v = c & 63u;
+                                                v = c.get() & 63u;
                                                 write(st, Layout::PcState::vga_dac_r_sub, unsignedInteger(0u));
                                                 write(st, Layout::PcState::vga_dac_r_idx, (st[Layout::PcState::vga_dac_r_idx] + 1u) & 255u);
                                             });
@@ -2083,11 +2083,11 @@ struct PcCpu final : ComputeProgram
                                     {
                                         returnEarly(st[Layout::PcState::uart_dll] & 255u);
                                     });
-                                auto b = st[Layout::PcState::uart_rbr] & 255u;
+                                auto b = var(st[Layout::PcState::uart_rbr] & 255u);
                                 write(h, unsignedInteger(Layout::HotState::p_uart_lsr), h[Layout::HotState::p_uart_lsr] & 0xFFFFFFFEu);
                                 uart_pump();
                                 uart_update_irq();
-                                returnEarly(b);
+                                returnEarly(b.get());
                             });
                         ifThen(reg == 1u,
                             [&]
@@ -2102,14 +2102,14 @@ struct PcCpu final : ComputeProgram
                         ifThen(reg == 2u,
                             [&]
                             {
-                                auto v = st[Layout::PcState::uart_iir] & 15u;
-                                ifThen(v == 2u,
+                                auto v = var(st[Layout::PcState::uart_iir] & 15u);
+                                ifThen(v.get() == 2u,
                                     [&]
                                     {
                                         write(st, Layout::PcState::uart_iir, unsignedInteger(1u));
                                         pic_lower_irq(unsignedInteger(4u));
                                     });
-                                returnEarly(v);
+                                returnEarly(v.get());
                             });
                         ifThen(reg == 3u,
                             [&]
@@ -2195,51 +2195,51 @@ struct PcCpu final : ComputeProgram
                         ifThen(port == 0x516u,
                             [&]
                             {
-                                auto mx = toUInt(toInt(st[Layout::PcState::mouse_mickey_x])) & 0xFFFFu;
+                                auto mx = var(toUInt(toInt(st[Layout::PcState::mouse_mickey_x])) & 0xFFFFu);
                                 write(st, Layout::PcState::mouse_mickey_x, unsignedInteger(0u));
-                                returnEarly(mx);
+                                returnEarly(mx.get());
                             });
                         ifThen(port == 0x518u,
                             [&]
                             {
-                                auto my = toUInt(toInt(st[Layout::PcState::mouse_mickey_y])) & 0xFFFFu;
+                                auto my = var(toUInt(toInt(st[Layout::PcState::mouse_mickey_y])) & 0xFFFFu);
                                 write(st, Layout::PcState::mouse_mickey_y, unsignedInteger(0u));
-                                returnEarly(my);
+                                returnEarly(my.get());
                             });
-                        auto b = min(st[Layout::PcState::mouse_event_mask], 2u);
+                        auto b = var(min(st[Layout::PcState::mouse_event_mask], 2u));
                         ifThen(port == 0x51Au,
                             [&]
                             {
-                                auto c = st[b + Layout::PcState::mouse_press_cnt];
-                                write(st, b + Layout::PcState::mouse_press_cnt, unsignedInteger(0u));
-                                returnEarly(c & 0xFFFFu);
+                                auto c = var(st[b.get() + Layout::PcState::mouse_press_cnt]);
+                                write(st, b.get() + Layout::PcState::mouse_press_cnt, unsignedInteger(0u));
+                                returnEarly(c.get() & 0xFFFFu);
                             });
                         ifThen(port == 0x51Cu,
                             [&]
                             {
-                                returnEarly(toUInt(toInt(st[b + Layout::PcState::mouse_press_x])) & 0xFFFFu);
+                                returnEarly(toUInt(toInt(st[b.get() + Layout::PcState::mouse_press_x])) & 0xFFFFu);
                             });
                         ifThen(port == 0x51Eu,
                             [&]
                             {
-                                returnEarly(toUInt(toInt(st[b + Layout::PcState::mouse_press_y])) & 0xFFFFu);
+                                returnEarly(toUInt(toInt(st[b.get() + Layout::PcState::mouse_press_y])) & 0xFFFFu);
                             });
                         ifThen(port == 0x520u,
                             [&]
                             {
-                                auto c = st[b + Layout::PcState::mouse_rel_cnt];
-                                write(st, b + Layout::PcState::mouse_rel_cnt, unsignedInteger(0u));
-                                returnEarly(c & 0xFFFFu);
+                                auto c = var(st[b.get() + Layout::PcState::mouse_rel_cnt]);
+                                write(st, b.get() + Layout::PcState::mouse_rel_cnt, unsignedInteger(0u));
+                                returnEarly(c.get() & 0xFFFFu);
                             });
                         ifThen(port == 0x522u,
                             [&]
                             {
-                                returnEarly(toUInt(toInt(st[b + Layout::PcState::mouse_rel_x])) & 0xFFFFu);
+                                returnEarly(toUInt(toInt(st[b.get() + Layout::PcState::mouse_rel_x])) & 0xFFFFu);
                             });
                         ifThen(port == 0x524u,
                             [&]
                             {
-                                returnEarly(toUInt(toInt(st[b + Layout::PcState::mouse_rel_y])) & 0xFFFFu);
+                                returnEarly(toUInt(toInt(st[b.get() + Layout::PcState::mouse_rel_y])) & 0xFFFFu);
                             });
                         ifThen(port == 0x530u,
                             [&]
@@ -2262,9 +2262,9 @@ struct PcCpu final : ComputeProgram
                                 returnEarly(st[Layout::PcState::ems_res_dx] & 0xFFFFu);
                             });
                     });
-                auto lo = io_in8(port);
-                auto hi = io_in8((port + 1u) & 0xFFFFu);
-                return lo | (hi << 8u);
+                auto lo = var(io_in8(port));
+                auto hi = var(io_in8((port + 1u) & 0xFFFFu));
+                return lo.get() | (hi.get() << 8u);
             });
 
         auto io_out8 = function<void(UInt, UInt)>(
@@ -2436,10 +2436,10 @@ struct PcCpu final : ComputeProgram
                     [&]
                     {
                         auto ch = port - 64u;
-                        auto acc = st[ch + Layout::PcState::pit_access];
+                        auto acc = var(st[ch + Layout::PcState::pit_access]);
                         auto cur_r = var(0u);
                         auto done = var(false);
-                        ifThen(acc == 1u,
+                        ifThen(acc.get() == 1u,
                             [&]
                             {
                                 cur_r = val;
@@ -2447,7 +2447,7 @@ struct PcCpu final : ComputeProgram
                             },
                             [&]
                             {
-                                ifThen(acc == 2u,
+                                ifThen(acc.get() == 2u,
                                     [&]
                                     {
                                         cur_r = val << 8u;
@@ -2455,15 +2455,15 @@ struct PcCpu final : ComputeProgram
                                     },
                                     [&]
                                     {
-                                        auto wh = st[ch + Layout::PcState::pit_w_hi];
-                                        ifThen((wh & 1u) == 0u,
+                                        auto wh = var(st[ch + Layout::PcState::pit_w_hi]);
+                                        ifThen((wh.get() & 1u) == 0u,
                                             [&]
                                             {
                                                 write(st, ch + Layout::PcState::pit_w_hi, 1u | (val << 8u));
                                             },
                                             [&]
                                             {
-                                                auto lo = (wh >> 8u) & 255u;
+                                                auto lo = (wh.get() >> 8u) & 255u;
                                                 cur_r = lo | (val << 8u);
                                                 write(st, ch + Layout::PcState::pit_w_hi, unsignedInteger(0u));
                                                 done = true;
@@ -2513,14 +2513,14 @@ struct PcCpu final : ComputeProgram
                     [&]
                     {
                         spk_flush_partial();
-                        auto old_gate = h[Layout::HotState::p_port61] & 1u;
+                        auto old_gate = var(h[Layout::HotState::p_port61] & 1u);
                         auto new_gate = val & 1u;
                         ifThen((h[Layout::HotState::p_pit_m2] != 0u) && (new_gate == 0u),
                             [&]
                             {
                                 write(h, unsignedInteger(Layout::HotState::p_pit_o2), unsignedInteger(1u));
                             });
-                        ifThen((((old_gate == 0u) && (new_gate != 0u)) && (h[Layout::HotState::p_pit_m2] != 0u)) && (h[Layout::HotState::p_pit2_period] != 0u),
+                        ifThen((((old_gate.get() == 0u) && (new_gate != 0u)) && (h[Layout::HotState::p_pit_m2] != 0u)) && (h[Layout::HotState::p_pit2_period] != 0u),
                             [&]
                             {
                                 write(h, unsignedInteger(Layout::HotState::p_pit_c2), h[Layout::HotState::p_pit_r2]);
@@ -2568,8 +2568,8 @@ struct PcCpu final : ComputeProgram
                 ifThen(port == 233u,
                     [&]
                     {
-                        auto idx = st[Layout::PcState::dbg_head] & 255u;
-                        write(st, idx + Layout::PcState::dbg_buf, val);
+                        auto idx = var(st[Layout::PcState::dbg_head] & 255u);
+                        write(st, idx.get() + Layout::PcState::dbg_buf, val);
                         write(st, Layout::PcState::dbg_head, st[Layout::PcState::dbg_head] + 1u);
                         write(st, Layout::PcState::vga_port_debug, val);
                         returnEarly();
@@ -2636,8 +2636,8 @@ struct PcCpu final : ComputeProgram
                         ifThen(port == 0x3C9u,
                             [&]
                             {
-                                auto idx = st[Layout::PcState::vga_dac_w_idx] & 255u;
-                                auto c = var(st[idx + Layout::PcState::vga_dac]);
+                                auto idx = var(st[Layout::PcState::vga_dac_w_idx] & 255u);
+                                auto c = var(st[idx.get() + Layout::PcState::vga_dac]);
                                 auto v6 = val & 63u;
                                 ifThen(st[Layout::PcState::vga_dac_w_sub] == 0u,
                                     [&]
@@ -2657,10 +2657,10 @@ struct PcCpu final : ComputeProgram
                                             {
                                                 c = (c.get() & 0xFFFF00u) | v6;
                                                 write(st, Layout::PcState::vga_dac_w_sub, unsignedInteger(0u));
-                                                write(st, Layout::PcState::vga_dac_w_idx, (idx + 1u) & 255u);
+                                                write(st, Layout::PcState::vga_dac_w_idx, (idx.get() + 1u) & 255u);
                                             });
                                     });
-                                write(st, idx + Layout::PcState::vga_dac, c.get());
+                                write(st, idx.get() + Layout::PcState::vga_dac, c.get());
                                 returnEarly();
                             });
                         ifThen(port == 0x3CEu,
@@ -2755,12 +2755,12 @@ struct PcCpu final : ComputeProgram
                                                 ifThen(reg == 4u,
                                                     [&]
                                                     {
-                                                        auto old_rts = st[Layout::PcState::uart_prev_rts];
+                                                        auto old_rts = var(st[Layout::PcState::uart_prev_rts]);
                                                         auto new_rts = (val >> 1u) & 1u;
                                                         auto dtr = val & 1u;
                                                         write(st, Layout::PcState::uart_mcr, val);
                                                         write(st, Layout::PcState::uart_prev_rts, new_rts);
-                                                        ifThen(((old_rts == 0u) && (new_rts == 1u)) && (dtr == 1u),
+                                                        ifThen(((old_rts.get() == 0u) && (new_rts == 1u)) && (dtr == 1u),
                                                             [&]
                                                             {
                                                                 write(h, unsignedInteger(Layout::HotState::p_uart_rx_head), unsignedInteger(0u));
@@ -2823,13 +2823,13 @@ struct PcCpu final : ComputeProgram
             "ems_map_slot",
             [&](UInt slot, UInt new_page)
             {
-                auto old_page = st[slot + Layout::PcState::ems_slot_page];
-                ifThen(old_page == new_page,
+                auto old_page = var(st[slot + Layout::PcState::ems_slot_page]);
+                ifThen(old_page.get() == new_page,
                     [&]
                     {
                         returnEarly();
                     });
-                auto bank = uint3(0x34000u + (slot * 0x1000u), old_page, new_page);
+                auto bank = uint3(0x34000u + (slot * 0x1000u), old_page.get(), new_page);
                 ifThen(defer_ems.get() && ((st[Layout::PcState::ems_arg_ax] & 0xFF00u) == 0x4400u),
                     [&]
                     {
@@ -2873,16 +2873,16 @@ struct PcCpu final : ComputeProgram
             "ems_exec_cmd",
             [&]()
             {
-                auto ax = st[Layout::PcState::ems_arg_ax] & 0xFFFFu;
-                auto bx = st[Layout::PcState::ems_arg_bx] & 0xFFFFu;
-                auto cx = st[Layout::PcState::ems_arg_cx] & 0xFFFFu;
-                auto dx = st[Layout::PcState::ems_arg_dx] & 0xFFFFu;
-                auto fn_code = (ax >> 8u) & 255u;
-                auto al = ax & 255u;
+                auto ax = var(st[Layout::PcState::ems_arg_ax] & 0xFFFFu);
+                auto bx = var(st[Layout::PcState::ems_arg_bx] & 0xFFFFu);
+                auto cx = var(st[Layout::PcState::ems_arg_cx] & 0xFFFFu);
+                auto dx = var(st[Layout::PcState::ems_arg_dx] & 0xFFFFu);
+                auto fn_code = (ax.get() >> 8u) & 255u;
+                auto al = ax.get() & 255u;
                 write(st, Layout::PcState::ems_res_ax, al);
-                write(st, Layout::PcState::ems_res_bx, bx);
-                write(st, Layout::PcState::ems_res_cx, cx);
-                write(st, Layout::PcState::ems_res_dx, dx);
+                write(st, Layout::PcState::ems_res_bx, bx.get());
+                write(st, Layout::PcState::ems_res_cx, cx.get());
+                write(st, Layout::PcState::ems_res_dx, dx.get());
                 {
                     auto cases1 = SwitchCases {};
                     cases1.add(caseOf(64, [&]
@@ -2919,7 +2919,7 @@ struct PcCpu final : ComputeProgram
                     }));
                     cases1.add(caseOf(67, [&]
                     {
-                        ifThen(bx == 0u,
+                        ifThen(bx.get() == 0u,
                             [&]
                             {
                                 write(st, Layout::PcState::ems_res_ax, 0x8900u | al);
@@ -2942,13 +2942,13 @@ struct PcCpu final : ComputeProgram
                                         });
                                 });
                         }
-                        ifThen(bx > 128u,
+                        ifThen(bx.get() > 128u,
                             [&]
                             {
                                 write(st, Layout::PcState::ems_res_ax, 0x8700u | al);
                                 returnEarly();
                             });
-                        ifThen(bx > free_cnt.get(),
+                        ifThen(bx.get() > free_cnt.get(),
                             [&]
                             {
                                 write(st, Layout::PcState::ems_res_ax, 0x8800u | al);
@@ -2983,7 +2983,7 @@ struct PcCpu final : ComputeProgram
                         auto assigned = var(0u);
                         {
                             auto p = var(0u);
-                            forLoop((p.get() < 128u) && (assigned.get() < bx),
+                            forLoop((p.get() < 128u) && (assigned.get() < bx.get()),
                                 [&]
                                 {
                                     p = p.get() + 1u;
@@ -2995,7 +2995,7 @@ struct PcCpu final : ComputeProgram
                                         {
                                             write(st, p.get() + Layout::PcState::ems_page_owner, hnd.get());
                                             write(st, p.get() + Layout::PcState::ems_page_logical, assigned.get());
-                                            auto base_w = 0x40000u + (p.get() * 0x1000u);
+                                            auto base_w = var(0x40000u + (p.get() * 0x1000u));
                                             {
                                                 auto i = var(0u);
                                                 forLoop(i.get() < 0x1000u,
@@ -3005,7 +3005,7 @@ struct PcCpu final : ComputeProgram
                                                     },
                                                     [&]
                                                     {
-                                                        write(mem, (base_w + i.get()), unsignedInteger(0u));
+                                                        write(mem, (base_w.get() + i.get()), unsignedInteger(0u));
                                                     });
                                             }
                                             assigned = assigned.get() + 1u;
@@ -3023,32 +3023,32 @@ struct PcCpu final : ComputeProgram
                                 write(st, Layout::PcState::ems_res_ax, 0x8B00u | al);
                                 returnEarly();
                             });
-                        ifThen((dx >= 16u) || (st[dx + Layout::PcState::ems_handle_active] == 0u),
+                        ifThen((dx.get() >= 16u) || (st[dx.get() + Layout::PcState::ems_handle_active] == 0u),
                             [&]
                             {
                                 write(st, Layout::PcState::ems_res_ax, 0x8300u | al);
                                 returnEarly();
                             });
-                        ifThen(bx == 0xFFFFu,
+                        ifThen(bx.get() == 0xFFFFu,
                             [&]
                             {
                                 ems_map_slot(al, unsignedInteger(0xFFFFFFFFu));
                                 write(st, Layout::PcState::ems_res_ax, al);
                                 returnEarly();
                             });
-                        auto p = ems_find_page(dx, bx);
-                        ifThen(p == 0xFFFFFFFFu,
+                        auto p = var(ems_find_page(dx.get(), bx.get()));
+                        ifThen(p.get() == 0xFFFFFFFFu,
                             [&]
                             {
                                 write(st, Layout::PcState::ems_res_ax, 0x8A00u | al);
                                 returnEarly();
                             });
-                        ems_map_slot(al, p);
+                        ems_map_slot(al, p.get());
                         write(st, Layout::PcState::ems_res_ax, al);
                     }));
                     cases1.add(caseOf(69, [&]
                     {
-                        ifThen(((dx == 0u) || (dx >= 16u)) || (st[dx + Layout::PcState::ems_handle_active] == 0u),
+                        ifThen(((dx.get() == 0u) || (dx.get() >= 16u)) || (st[dx.get() + Layout::PcState::ems_handle_active] == 0u),
                             [&]
                             {
                                 write(st, Layout::PcState::ems_res_ax, 0x8300u | al);
@@ -3063,8 +3063,8 @@ struct PcCpu final : ComputeProgram
                                 },
                                 [&]
                                 {
-                                    auto sp = st[sl.get() + Layout::PcState::ems_slot_page];
-                                    ifThen((sp < 128u) && (st[sp + Layout::PcState::ems_page_owner] == dx),
+                                    auto sp = var(st[sl.get() + Layout::PcState::ems_slot_page]);
+                                    ifThen((sp.get() < 128u) && (st[sp.get() + Layout::PcState::ems_page_owner] == dx.get()),
                                         [&]
                                         {
                                             write(st, sl.get() + Layout::PcState::ems_slot_page, unsignedInteger(0xFFFFFFFFu));
@@ -3080,7 +3080,7 @@ struct PcCpu final : ComputeProgram
                                 },
                                 [&]
                                 {
-                                    ifThen(st[p.get() + Layout::PcState::ems_page_owner] == dx,
+                                    ifThen(st[p.get() + Layout::PcState::ems_page_owner] == dx.get(),
                                         [&]
                                         {
                                             write(st, p.get() + Layout::PcState::ems_page_owner, unsignedInteger(255u));
@@ -3088,8 +3088,8 @@ struct PcCpu final : ComputeProgram
                                         });
                                 });
                         }
-                        write(st, dx + Layout::PcState::ems_handle_active, unsignedInteger(0u));
-                        write(st, dx + Layout::PcState::ems_saved_valid, unsignedInteger(0u));
+                        write(st, dx.get() + Layout::PcState::ems_handle_active, unsignedInteger(0u));
+                        write(st, dx.get() + Layout::PcState::ems_saved_valid, unsignedInteger(0u));
                         write(st, Layout::PcState::ems_res_ax, al);
                     }));
                     cases1.add(caseOf(70, [&]
@@ -3098,7 +3098,7 @@ struct PcCpu final : ComputeProgram
                     }));
                     cases1.add(caseOf(71, [&]
                     {
-                        ifThen((dx >= 16u) || (st[dx + Layout::PcState::ems_handle_active] == 0u),
+                        ifThen((dx.get() >= 16u) || (st[dx.get() + Layout::PcState::ems_handle_active] == 0u),
                             [&]
                             {
                                 write(st, Layout::PcState::ems_res_ax, 0x8300u | al);
@@ -3113,21 +3113,21 @@ struct PcCpu final : ComputeProgram
                                 },
                                 [&]
                                 {
-                                    write(st, ((dx * 4u) + sl.get()) + Layout::PcState::ems_saved_map, st[sl.get() + Layout::PcState::ems_slot_page]);
+                                    write(st, ((dx.get() * 4u) + sl.get()) + Layout::PcState::ems_saved_map, st[sl.get() + Layout::PcState::ems_slot_page]);
                                 });
                         }
-                        write(st, dx + Layout::PcState::ems_saved_valid, unsignedInteger(1u));
+                        write(st, dx.get() + Layout::PcState::ems_saved_valid, unsignedInteger(1u));
                         write(st, Layout::PcState::ems_res_ax, al);
                     }));
                     cases1.add(caseOf(72, [&]
                     {
-                        ifThen((dx >= 16u) || (st[dx + Layout::PcState::ems_handle_active] == 0u),
+                        ifThen((dx.get() >= 16u) || (st[dx.get() + Layout::PcState::ems_handle_active] == 0u),
                             [&]
                             {
                                 write(st, Layout::PcState::ems_res_ax, 0x8300u | al);
                                 returnEarly();
                             });
-                        ifThen(st[dx + Layout::PcState::ems_saved_valid] == 0u,
+                        ifThen(st[dx.get() + Layout::PcState::ems_saved_valid] == 0u,
                             [&]
                             {
                                 write(st, Layout::PcState::ems_res_ax, 0x8E00u | al);
@@ -3142,10 +3142,10 @@ struct PcCpu final : ComputeProgram
                                 },
                                 [&]
                                 {
-                                    ems_map_slot(sl.get(), st[((dx * 4u) + sl.get()) + Layout::PcState::ems_saved_map]);
+                                    ems_map_slot(sl.get(), st[((dx.get() * 4u) + sl.get()) + Layout::PcState::ems_saved_map]);
                                 });
                         }
-                        write(st, dx + Layout::PcState::ems_saved_valid, unsignedInteger(0u));
+                        write(st, dx.get() + Layout::PcState::ems_saved_valid, unsignedInteger(0u));
                         write(st, Layout::PcState::ems_res_ax, al);
                     }));
                     cases1.add(caseOf(75, [&]
@@ -3172,7 +3172,7 @@ struct PcCpu final : ComputeProgram
                     }));
                     cases1.add(caseOf(76, [&]
                     {
-                        ifThen((dx >= 16u) || (st[dx + Layout::PcState::ems_handle_active] == 0u),
+                        ifThen((dx.get() >= 16u) || (st[dx.get() + Layout::PcState::ems_handle_active] == 0u),
                             [&]
                             {
                                 write(st, Layout::PcState::ems_res_ax, 0x8300u | al);
@@ -3188,7 +3188,7 @@ struct PcCpu final : ComputeProgram
                                 },
                                 [&]
                                 {
-                                    ifThen(st[p.get() + Layout::PcState::ems_page_owner] == dx,
+                                    ifThen(st[p.get() + Layout::PcState::ems_page_owner] == dx.get(),
                                         [&]
                                         {
                                             cnt = cnt.get() + 1u;
@@ -3200,7 +3200,7 @@ struct PcCpu final : ComputeProgram
                     }));
                     cases1.add(caseOf(77, [&]
                     {
-                        auto es_base = h[Layout::HotState::p_sbase];
+                        auto es_base = var(h[Layout::HotState::p_sbase]);
                         auto di = var(h[Layout::HotState::p_regs + 7u]);
                         auto hcnt = var(0u);
                         {
@@ -3232,8 +3232,8 @@ struct PcCpu final : ComputeProgram
                                                             });
                                                     });
                                             }
-                                            mem_w16(es_base, di.get(), hi.get());
-                                            mem_w16(es_base, (di.get() + 2u) & 0xFFFFu, pcnt.get());
+                                            mem_w16(es_base.get(), di.get(), hi.get());
+                                            mem_w16(es_base.get(), (di.get() + 2u) & 0xFFFFu, pcnt.get());
                                             di = (di.get() + 4u) & 0xFFFFu;
                                             hcnt = hcnt.get() + 1u;
                                         });
@@ -3244,7 +3244,7 @@ struct PcCpu final : ComputeProgram
                     }));
                     cases1.add(caseOf(80, [&]
                     {
-                        ifThen((dx >= 16u) || (st[dx + Layout::PcState::ems_handle_active] == 0u),
+                        ifThen((dx.get() >= 16u) || (st[dx.get() + Layout::PcState::ems_handle_active] == 0u),
                             [&]
                             {
                                 write(st, Layout::PcState::ems_res_ax, 0x8300u | al);
@@ -3256,31 +3256,31 @@ struct PcCpu final : ComputeProgram
                                 write(st, Layout::PcState::ems_res_ax, 0x8F00u | al);
                                 returnEarly();
                             });
-                        auto ds_base = h[Layout::HotState::p_sbase + 3u];
+                        auto ds_base = var(h[Layout::HotState::p_sbase + 3u]);
                         auto si = var(h[Layout::HotState::p_regs + 6u]);
                         {
                             auto k = var(0u);
-                            forLoop(k.get() < cx,
+                            forLoop(k.get() < cx.get(),
                                 [&]
                                 {
                                     k = k.get() + 1u;
                                 },
                                 [&]
                                 {
-                                    auto log_p = mem_r16(ds_base, si.get());
-                                    auto phys_v = mem_r16(ds_base, (si.get() + 2u) & 0xFFFFu);
+                                    auto log_p = var(mem_r16(ds_base.get(), si.get()));
+                                    auto phys_v = var(mem_r16(ds_base.get(), (si.get() + 2u) & 0xFFFFu));
                                     si = (si.get() + 4u) & 0xFFFFu;
-                                    auto slot = var(phys_v);
+                                    auto slot = var(phys_v.get());
                                     ifThen(al == 1u,
                                         [&]
                                         {
-                                            ifThen(((phys_v < 0xD000u) || (phys_v >= 0xE000u)) || (((phys_v - 0xD000u) & 0x3FFu) != 0u),
+                                            ifThen(((phys_v.get() < 0xD000u) || (phys_v.get() >= 0xE000u)) || (((phys_v.get() - 0xD000u) & 0x3FFu) != 0u),
                                                 [&]
                                                 {
                                                     write(st, Layout::PcState::ems_res_ax, 0x8B00u | al);
                                                     returnEarly();
                                                 });
-                                            slot = (phys_v - 0xD000u) >> 10u;
+                                            slot = (phys_v.get() - 0xD000u) >> 10u;
                                         });
                                     ifThen(slot.get() >= 4u,
                                         [&]
@@ -3288,21 +3288,21 @@ struct PcCpu final : ComputeProgram
                                             write(st, Layout::PcState::ems_res_ax, 0x8B00u | al);
                                             returnEarly();
                                         });
-                                    ifThen(log_p == 0xFFFFu,
+                                    ifThen(log_p.get() == 0xFFFFu,
                                         [&]
                                         {
                                             ems_map_slot(slot.get(), unsignedInteger(0xFFFFFFFFu));
                                         },
                                         [&]
                                         {
-                                            auto p = ems_find_page(dx, log_p);
-                                            ifThen(p == 0xFFFFFFFFu,
+                                            auto p = var(ems_find_page(dx.get(), log_p.get()));
+                                            ifThen(p.get() == 0xFFFFFFFFu,
                                                 [&]
                                                 {
                                                     write(st, Layout::PcState::ems_res_ax, 0x8A00u | al);
                                                     returnEarly();
                                                 });
-                                            ems_map_slot(slot.get(), p);
+                                            ems_map_slot(slot.get(), p.get());
                                         });
                                 });
                         }
@@ -3310,7 +3310,7 @@ struct PcCpu final : ComputeProgram
                     }));
                     cases1.add(caseOf(83, [&]
                     {
-                        ifThen((dx >= 16u) || (st[dx + Layout::PcState::ems_handle_active] == 0u),
+                        ifThen((dx.get() >= 16u) || (st[dx.get() + Layout::PcState::ems_handle_active] == 0u),
                             [&]
                             {
                                 write(st, Layout::PcState::ems_res_ax, 0x8300u | al);
@@ -3319,8 +3319,8 @@ struct PcCpu final : ComputeProgram
                         ifThen(al == 0u,
                             [&]
                             {
-                                auto es_base = h[Layout::HotState::p_sbase];
-                                auto di = h[Layout::HotState::p_regs + 7u];
+                                auto es_base = var(h[Layout::HotState::p_sbase]);
+                                auto di = var(h[Layout::HotState::p_regs + 7u]);
                                 {
                                     auto k = var(0u);
                                     forLoop(k.get() < 8u,
@@ -3330,7 +3330,7 @@ struct PcCpu final : ComputeProgram
                                         },
                                         [&]
                                         {
-                                            mem_w8(es_base, (di + k.get()) & 0xFFFFu, unsignedInteger(0u));
+                                            mem_w8(es_base.get(), (di.get() + k.get()) & 0xFFFFu, unsignedInteger(0u));
                                         });
                                 }
                                 write(st, Layout::PcState::ems_res_ax, al);
@@ -3361,7 +3361,7 @@ struct PcCpu final : ComputeProgram
                                 ifThen(al == 0u,
                                     [&]
                                     {
-                                        auto es_base = h[Layout::HotState::p_sbase];
+                                        auto es_base = var(h[Layout::HotState::p_sbase]);
                                         auto di = var(h[Layout::HotState::p_regs + 7u]);
                                         auto hcnt = var(0u);
                                         {
@@ -3376,7 +3376,7 @@ struct PcCpu final : ComputeProgram
                                                     ifThen(st[hi.get() + Layout::PcState::ems_handle_active] != 0u,
                                                         [&]
                                                         {
-                                                            mem_w16(es_base, di.get(), hi.get());
+                                                            mem_w16(es_base.get(), di.get(), hi.get());
                                                             {
                                                                 auto k = var(2u);
                                                                 forLoop(k.get() < 10u,
@@ -3386,7 +3386,7 @@ struct PcCpu final : ComputeProgram
                                                                     },
                                                                     [&]
                                                                     {
-                                                                        mem_w8(es_base, (di.get() + k.get()) & 0xFFFFu, unsignedInteger(0u));
+                                                                        mem_w8(es_base.get(), (di.get() + k.get()) & 0xFFFFu, unsignedInteger(0u));
                                                                     });
                                                             }
                                                             di = (di.get() + 10u) & 0xFFFFu;
@@ -3407,8 +3407,8 @@ struct PcCpu final : ComputeProgram
                         ifThen(al == 0u,
                             [&]
                             {
-                                auto es_base = h[Layout::HotState::p_sbase];
-                                auto di = h[Layout::HotState::p_regs + 7u];
+                                auto es_base = var(h[Layout::HotState::p_sbase]);
+                                auto di = var(h[Layout::HotState::p_regs + 7u]);
                                 {
                                     auto sl = var(0u);
                                     forLoop(sl.get() < 4u,
@@ -3418,8 +3418,8 @@ struct PcCpu final : ComputeProgram
                                         },
                                         [&]
                                         {
-                                            mem_w16(es_base, (di + (sl.get() * 4u)) & 0xFFFFu, 0xD000u + (sl.get() * 0x400u));
-                                            mem_w16(es_base, ((di + (sl.get() * 4u)) + 2u) & 0xFFFFu, sl.get());
+                                            mem_w16(es_base.get(), (di.get() + (sl.get() * 4u)) & 0xFFFFu, 0xD000u + (sl.get() * 0x400u));
+                                            mem_w16(es_base.get(), ((di.get() + (sl.get() * 4u)) + 2u) & 0xFFFFu, sl.get());
                                         });
                                 }
                                 write(st, Layout::PcState::ems_res_ax, al);
@@ -3626,8 +3626,8 @@ struct PcCpu final : ComputeProgram
             "get_r8",
             [&](UInt idx) -> UInt
             {
-                auto r = h[(idx & 3u) + Layout::HotState::p_regs];
-                return select(idx >= 4u, ((r >> 8u) & 255u), (r & 255u));
+                auto r = var(h[(idx & 3u) + Layout::HotState::p_regs]);
+                return select(idx >= 4u, ((r.get() >> 8u) & 255u), (r.get() & 255u));
             });
 
         auto set_r8 = function<void(UInt, UInt)>(
@@ -3636,8 +3636,8 @@ struct PcCpu final : ComputeProgram
             {
                 auto v = val & 255u;
                 auto ridx = idx & 3u;
-                auto cur = h[ridx + Layout::HotState::p_regs];
-                write(h, ridx + Layout::HotState::p_regs, select(idx >= 4u, ((cur & 255u) | (v << 8u)), ((cur & 0xFF00u) | v)));
+                auto cur = var(h[ridx + Layout::HotState::p_regs]);
+                write(h, ridx + Layout::HotState::p_regs, select(idx >= 4u, ((cur.get() & 255u) | (v << 8u)), ((cur.get() & 0xFF00u) | v)));
             });
 
         auto get_r16 = function<UInt(UInt)>(
@@ -3658,25 +3658,25 @@ struct PcCpu final : ComputeProgram
             "fetch8",
             [&]() -> UInt
             {
-                auto addr = (h[Layout::HotState::p_sbase + 1u] + h[Layout::HotState::p_ip]) & 0xFFFFFu;
+                auto addr = var((h[Layout::HotState::p_sbase + 1u] + h[Layout::HotState::p_ip]) & 0xFFFFFu);
                 write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + 1u) & 0xFFFFu);
-                return wgslShr(mem[(addr >> 2u)], (addr & 3u) * 8u) & 255u;
+                return wgslShr(mem[(addr.get() >> 2u)], (addr.get() & 3u) * 8u) & 255u;
             });
 
         auto fetch16 = function<UInt()>(
             "fetch16",
             [&]() -> UInt
             {
-                auto addr = (h[Layout::HotState::p_sbase + 1u] + h[Layout::HotState::p_ip]) & 0xFFFFFu;
-                ifThen((h[Layout::HotState::p_ip] < 0xFFFFu) && ((addr & 3u) <= 2u),
+                auto addr = var((h[Layout::HotState::p_sbase + 1u] + h[Layout::HotState::p_ip]) & 0xFFFFFu);
+                ifThen((h[Layout::HotState::p_ip] < 0xFFFFu) && ((addr.get() & 3u) <= 2u),
                     [&]
                     {
                         write(h, unsignedInteger(Layout::HotState::p_ip), h[Layout::HotState::p_ip] + 2u);
-                        returnEarly(wgslShr(mem[(addr >> 2u)], (addr & 3u) * 8u) & 0xFFFFu);
+                        returnEarly(wgslShr(mem[(addr.get() >> 2u)], (addr.get() & 3u) * 8u) & 0xFFFFu);
                     });
-                auto lo = fetch8();
-                auto hi = fetch8();
-                return lo | (hi << 8u);
+                auto lo = var(fetch8());
+                auto hi = var(fetch8());
+                return lo.get() | (hi.get() << 8u);
             });
 
         auto sext8 = function<UInt(UInt)>(
@@ -3699,18 +3699,18 @@ struct PcCpu final : ComputeProgram
             "push16",
             [&](UInt val)
             {
-                auto sp = (h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu;
-                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), sp);
-                mem_w16(h[Layout::HotState::p_sbase + 2u], sp, val & 0xFFFFu);
+                auto sp = var((h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu);
+                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), sp.get());
+                mem_w16(h[Layout::HotState::p_sbase + 2u], sp.get(), val & 0xFFFFu);
             });
 
         auto pop16 = function<UInt()>(
             "pop16",
             [&]() -> UInt
             {
-                auto sp = h[Layout::HotState::p_regs + 4u];
-                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (sp + 2u) & 0xFFFFu);
-                return mem_r16(h[Layout::HotState::p_sbase + 2u], sp);
+                auto sp = var(h[Layout::HotState::p_regs + 4u]);
+                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (sp.get() + 2u) & 0xFFFFu);
+                return mem_r16(h[Layout::HotState::p_sbase + 2u], sp.get());
             });
 
         auto set_flags = function<void(UInt)>(
@@ -3754,20 +3754,20 @@ struct PcCpu final : ComputeProgram
                 push16(h[Layout::HotState::p_ip]);
                 write(h, unsignedInteger(Layout::HotState::p_flags), h[Layout::HotState::p_flags] & 0xFFFFFCFFu);
                 write(h, unsignedInteger(Layout::HotState::p_halted), unsignedInteger(0u));
-                auto w = mem[(vec & 255u)];
-                write(h, unsignedInteger(Layout::HotState::p_ip), w & 0xFFFFu);
-                set_sreg(unsignedInteger(1u), (w >> 16u) & 0xFFFFu);
+                auto w = var(mem[(vec & 255u)]);
+                write(h, unsignedInteger(Layout::HotState::p_ip), w.get() & 0xFFFFu);
+                set_sreg(unsignedInteger(1u), (w.get() >> 16u) & 0xFFFFu);
             });
 
         auto decode_modrm = function<void()>(
             "decode_modrm",
             [&]()
             {
-                auto m = fetch8();
-                write(h, unsignedInteger(Layout::HotState::g_modrm), m);
-                write(h, unsignedInteger(Layout::HotState::g_mod), (m >> 6u) & 3u);
-                write(h, unsignedInteger(Layout::HotState::g_reg), (m >> 3u) & 7u);
-                write(h, unsignedInteger(Layout::HotState::g_rm), m & 7u);
+                auto m = var(fetch8());
+                write(h, unsignedInteger(Layout::HotState::g_modrm), m.get());
+                write(h, unsignedInteger(Layout::HotState::g_mod), (m.get() >> 6u) & 3u);
+                write(h, unsignedInteger(Layout::HotState::g_reg), (m.get() >> 3u) & 7u);
+                write(h, unsignedInteger(Layout::HotState::g_rm), m.get() & 7u);
                 ifThen(h[Layout::HotState::g_mod] == 3u,
                     [&]
                     {
@@ -3836,8 +3836,8 @@ struct PcCpu final : ComputeProgram
                             });
                     });
                 write(h, unsignedInteger(Layout::HotState::g_ea_off), off.get() & 0xFFFFu);
-                auto seg_idx = select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, toUInt(toInt(h[Layout::HotState::g_seg_ovr])), def_seg.get());
-                write(h, unsignedInteger(Layout::HotState::g_ea_base), h[seg_idx + Layout::HotState::p_sbase]);
+                auto seg_idx = var(select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, toUInt(toInt(h[Layout::HotState::g_seg_ovr])), def_seg.get()));
+                write(h, unsignedInteger(Layout::HotState::g_ea_base), h[seg_idx.get() + Layout::HotState::p_sbase]);
             });
 
         auto read_rm8 = function<UInt()>(
@@ -3902,7 +3902,7 @@ struct PcCpu final : ComputeProgram
                 auto sign = select(is16, unsignedInteger(0x8000u), unsignedInteger(128u));
                 auto a = a_in & mask;
                 auto b = b_in & mask;
-                auto cf_in = h[Layout::HotState::p_flags] & F_CF;
+                auto cf_in = var(h[Layout::HotState::p_flags] & F_CF);
                 auto res = var(0u);
                 auto cf = var(false);
                 auto of_f = var(false);
@@ -3923,7 +3923,7 @@ struct PcCpu final : ComputeProgram
                     }));
                     cases1.add(caseOf(2, [&]
                     {
-                        auto full = (a + b) + cf_in;
+                        auto full = (a + b) + cf_in.get();
                         res = full & mask;
                         cf = full > mask;
                         of_f = (((a ^ res.get()) & (b ^ res.get())) & sign) != 0u;
@@ -3931,7 +3931,7 @@ struct PcCpu final : ComputeProgram
                     }));
                     cases1.add(caseOf(3, [&]
                     {
-                        auto full = (toInt(a) - toInt(b)) - toInt(cf_in);
+                        auto full = (toInt(a) - toInt(b)) - toInt(cf_in.get());
                         res = toUInt(full) & mask;
                         cf = full < 0;
                         of_f = (((a ^ b) & (a ^ res.get())) & sign) != 0u;
@@ -4011,9 +4011,9 @@ struct PcCpu final : ComputeProgram
                                 },
                                 [&]
                                 {
-                                    auto new_cf = wgslShr(v.get(), bits - 1u) & 1u;
+                                    auto new_cf = var(wgslShr(v.get(), bits - 1u) & 1u);
                                     v = ((v.get() << 1u) | cf.get()) & mask;
-                                    cf = new_cf;
+                                    cf = new_cf.get();
                                 });
                         }
                         write(h, unsignedInteger(Layout::HotState::p_flags), ((h[Layout::HotState::p_flags] & 0xFFFFF7FEu) | select(cf.get() != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select(((wgslShr(v.get(), bits - 1u) ^ cf.get()) & 1u) != 0u, unsignedInteger(F_OF), unsignedInteger(0u)));
@@ -4021,8 +4021,8 @@ struct PcCpu final : ComputeProgram
                     cases1.add(caseOf(3, [&]
                     {
                         auto rcnt = wgslMod(cnt, bits + 1u);
-                        auto orig_msb = wgslShr(v.get(), bits - 1u) & 1u;
-                        auto orig_cf = cf.get();
+                        auto orig_msb = var(wgslShr(v.get(), bits - 1u) & 1u);
+                        auto orig_cf = var(cf.get());
                         {
                             auto i = var(0u);
                             forLoop(i.get() < rcnt,
@@ -4032,12 +4032,12 @@ struct PcCpu final : ComputeProgram
                                 },
                                 [&]
                                 {
-                                    auto new_cf = v.get() & 1u;
+                                    auto new_cf = var(v.get() & 1u);
                                     v = (v.get() >> 1u) | wgslShl(cf.get(), bits - 1u);
-                                    cf = new_cf;
+                                    cf = new_cf.get();
                                 });
                         }
-                        write(h, unsignedInteger(Layout::HotState::p_flags), ((h[Layout::HotState::p_flags] & 0xFFFFF7FEu) | select(cf.get() != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select((orig_msb ^ orig_cf) != 0u, unsignedInteger(F_OF), unsignedInteger(0u)));
+                        write(h, unsignedInteger(Layout::HotState::p_flags), ((h[Layout::HotState::p_flags] & 0xFFFFF7FEu) | select(cf.get() != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select((orig_msb.get() ^ orig_cf.get()) != 0u, unsignedInteger(F_OF), unsignedInteger(0u)));
                     }));
                     cases1.add(caseOf({4, 6}, [&]
                     {
@@ -4058,7 +4058,7 @@ struct PcCpu final : ComputeProgram
                     }));
                     cases1.add(caseOf(5, [&]
                     {
-                        auto orig_msb = (v.get() & sign) != 0u;
+                        auto orig_msb = var((v.get() & sign) != 0u);
                         ifThen(cnt > bits,
                             [&]
                             {
@@ -4071,22 +4071,22 @@ struct PcCpu final : ComputeProgram
                                 v = select(cnt == bits, 0u, wgslShr(v.get(), cnt));
                             });
                         auto f = var(h[Layout::HotState::p_flags] & 0xFFFFF72Au);
-                        f = ((((f.get() | select((v.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(v.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(v.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf.get() != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select(orig_msb, unsignedInteger(F_OF), unsignedInteger(0u));
+                        f = ((((f.get() | select((v.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(v.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(v.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf.get() != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select(orig_msb.get(), unsignedInteger(F_OF), unsignedInteger(0u));
                         write(h, unsignedInteger(Layout::HotState::p_flags), f.get());
                     }));
                     cases1.add(defaultCase([&]
                     {
-                        auto sv = select(is16, sext16_i32(v.get()), sext8_i32(v.get()));
+                        auto sv = var(select(is16, sext16_i32(v.get()), sext8_i32(v.get())));
                         ifThen(cnt >= bits,
                             [&]
                             {
-                                cf = select(sv < 0, unsignedInteger(1u), unsignedInteger(0u));
-                                v = select(sv < 0, mask, 0u);
+                                cf = select(sv.get() < 0, unsignedInteger(1u), unsignedInteger(0u));
+                                v = select(sv.get() < 0, mask, 0u);
                             },
                             [&]
                             {
                                 cf = wgslShr(v.get(), cnt - 1u) & 1u;
-                                v = toUInt(wgslShr(sv, cnt)) & mask;
+                                v = toUInt(wgslShr(sv.get(), cnt)) & mask;
                             });
                         auto f = var(h[Layout::HotState::p_flags] & 0xFFFFF72Au);
                         f = (((f.get() | select((v.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(v.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(v.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf.get() != 0u, unsignedInteger(F_CF), unsignedInteger(0u));
@@ -4101,12 +4101,12 @@ struct PcCpu final : ComputeProgram
             "eval_cc",
             [&](UInt cc) -> Bool
             {
-                auto f = h[Layout::HotState::p_flags];
-                auto cf = (f & F_CF) != 0u;
-                auto zf = (f & F_ZF) != 0u;
-                auto sf = (f & F_SF) != 0u;
-                auto of_f = (f & F_OF) != 0u;
-                auto pf = (f & F_PF) != 0u;
+                auto f = var(h[Layout::HotState::p_flags]);
+                auto cf = (f.get() & F_CF) != 0u;
+                auto zf = (f.get() & F_ZF) != 0u;
+                auto sf = (f.get() & F_SF) != 0u;
+                auto of_f = (f.get() & F_OF) != 0u;
+                auto pf = (f.get() & F_PF) != 0u;
                 auto res = var(false);
                 {
                     auto cases1 = SwitchCases {};
@@ -4151,18 +4151,18 @@ struct PcCpu final : ComputeProgram
             "cpu_step",
             [&]() -> UInt
             {
-                auto pending_irqs = h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u);
-                ifThen(((pending_irqs != 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_IF) != 0u),
+                auto pending_irqs = var(h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u));
+                ifThen(((pending_irqs.get() != 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_IF) != 0u),
                     [&]
                     {
-                        auto irq = pic_pending_irq();
-                        ifThen(irq >= 0,
+                        auto irq = var(pic_pending_irq());
+                        ifThen(irq.get() >= 0,
                             [&]
                             {
-                                auto bit = wgslShl(unsignedInteger(1u), toUInt(irq));
+                                auto bit = wgslShl(unsignedInteger(1u), toUInt(irq.get()));
                                 write(h, unsignedInteger(Layout::HotState::p_pic_irr), h[Layout::HotState::p_pic_irr] & ~bit);
                                 write(h, unsignedInteger(Layout::HotState::p_pic_isr), h[Layout::HotState::p_pic_isr] | bit);
-                                do_int(h[Layout::HotState::p_pic_vec_base] + toUInt(irq));
+                                do_int(h[Layout::HotState::p_pic_vec_base] + toUInt(irq.get()));
                                 returnEarly(unsignedInteger(24u));
                             });
                     });
@@ -4171,10 +4171,10 @@ struct PcCpu final : ComputeProgram
                     {
                         returnEarly(unsignedInteger(16u));
                     });
-                auto was_inhibit = h[Layout::HotState::p_inhibit_irq];
+                auto was_inhibit = var(h[Layout::HotState::p_inhibit_irq]);
                 write(h, unsignedInteger(Layout::HotState::p_inhibit_irq), unsignedInteger(0u));
-                auto trap_pending = ((h[Layout::HotState::p_flags] & F_TF) != 0u) && (was_inhibit == 0u);
-                auto op_ip = h[Layout::HotState::p_ip];
+                auto trap_pending = var(((h[Layout::HotState::p_flags] & F_TF) != 0u) && (was_inhibit.get() == 0u));
+                auto op_ip = var(h[Layout::HotState::p_ip]);
                 write(h, unsignedInteger(Layout::HotState::g_seg_ovr), unsignedInteger(0xFFFFFFFFu));
                 auto rep_mode = var(0u);
                 auto op = var(fetch8());
@@ -4252,79 +4252,79 @@ struct PcCpu final : ComputeProgram
                 ifThen((op.get() < 64u) && ((op.get() & 7u) < 6u),
                     [&]
                     {
-                        auto alu = (op.get() >> 3u) & 7u;
-                        auto sub = op.get() & 7u;
-                        ifThen(sub == 0u,
+                        auto alu = var((op.get() >> 3u) & 7u);
+                        auto sub = var(op.get() & 7u);
+                        ifThen(sub.get() == 0u,
                             [&]
                             {
                                 decode_modrm();
-                                auto r = alu_op(alu, read_rm8(), get_r8(h[Layout::HotState::g_reg]), wgslBool(false));
-                                ifThen(alu != 7u,
+                                auto r = var(alu_op(alu.get(), read_rm8(), get_r8(h[Layout::HotState::g_reg]), wgslBool(false)));
+                                ifThen(alu.get() != 7u,
                                     [&]
                                     {
-                                        write_rm8(r);
+                                        write_rm8(r.get());
                                     });
                             },
                             [&]
                             {
-                                ifThen(sub == 1u,
+                                ifThen(sub.get() == 1u,
                                     [&]
                                     {
                                         decode_modrm();
-                                        auto r = alu_op(alu, read_rm16(), h[h[Layout::HotState::g_reg] + Layout::HotState::p_regs], wgslBool(true));
-                                        ifThen(alu != 7u,
+                                        auto r = var(alu_op(alu.get(), read_rm16(), h[h[Layout::HotState::g_reg] + Layout::HotState::p_regs], wgslBool(true)));
+                                        ifThen(alu.get() != 7u,
                                             [&]
                                             {
-                                                write_rm16(r);
+                                                write_rm16(r.get());
                                             });
                                     },
                                     [&]
                                     {
-                                        ifThen(sub == 2u,
+                                        ifThen(sub.get() == 2u,
                                             [&]
                                             {
                                                 decode_modrm();
-                                                auto r = alu_op(alu, get_r8(h[Layout::HotState::g_reg]), read_rm8(), wgslBool(false));
-                                                ifThen(alu != 7u,
+                                                auto r = var(alu_op(alu.get(), get_r8(h[Layout::HotState::g_reg]), read_rm8(), wgslBool(false)));
+                                                ifThen(alu.get() != 7u,
                                                     [&]
                                                     {
-                                                        set_r8(h[Layout::HotState::g_reg], r);
+                                                        set_r8(h[Layout::HotState::g_reg], r.get());
                                                     });
                                             },
                                             [&]
                                             {
-                                                ifThen(sub == 3u,
+                                                ifThen(sub.get() == 3u,
                                                     [&]
                                                     {
                                                         decode_modrm();
-                                                        auto r = alu_op(alu, h[h[Layout::HotState::g_reg] + Layout::HotState::p_regs], read_rm16(), wgslBool(true));
-                                                        ifThen(alu != 7u,
+                                                        auto r = var(alu_op(alu.get(), h[h[Layout::HotState::g_reg] + Layout::HotState::p_regs], read_rm16(), wgslBool(true)));
+                                                        ifThen(alu.get() != 7u,
                                                             [&]
                                                             {
-                                                                write(h, h[Layout::HotState::g_reg] + Layout::HotState::p_regs, r);
+                                                                write(h, h[Layout::HotState::g_reg] + Layout::HotState::p_regs, r.get());
                                                             });
                                                     },
                                                     [&]
                                                     {
-                                                        ifThen(sub == 4u,
+                                                        ifThen(sub.get() == 4u,
                                                             [&]
                                                             {
-                                                                auto imm = fetch8();
-                                                                auto r = alu_op(alu, get_r8(unsignedInteger(0u)), imm, wgslBool(false));
-                                                                ifThen(alu != 7u,
+                                                                auto imm = var(fetch8());
+                                                                auto r = var(alu_op(alu.get(), get_r8(unsignedInteger(0u)), imm.get(), wgslBool(false)));
+                                                                ifThen(alu.get() != 7u,
                                                                     [&]
                                                                     {
-                                                                        set_r8(unsignedInteger(0u), r);
+                                                                        set_r8(unsignedInteger(0u), r.get());
                                                                     });
                                                             },
                                                             [&]
                                                             {
-                                                                auto imm = fetch16();
-                                                                auto r = alu_op(alu, h[Layout::HotState::p_regs], imm, wgslBool(true));
-                                                                ifThen(alu != 7u,
+                                                                auto imm = var(fetch16());
+                                                                auto r = var(alu_op(alu.get(), h[Layout::HotState::p_regs], imm.get(), wgslBool(true)));
+                                                                ifThen(alu.get() != 7u,
                                                                     [&]
                                                                     {
-                                                                        write(h, unsignedInteger(Layout::HotState::p_regs), r);
+                                                                        write(h, unsignedInteger(Layout::HotState::p_regs), r.get());
                                                                     });
                                                             });
                                                     });
@@ -4338,11 +4338,11 @@ struct PcCpu final : ComputeProgram
                         ifThen((op.get() >= 64u) && (op.get() <= 79u),
                             [&]
                             {
-                                auto idx = op.get() & 7u;
-                                auto saved_cf = h[Layout::HotState::p_flags] & F_CF;
-                                auto res = alu_op(select(op.get() >= 72u, unsignedInteger(5u), unsignedInteger(0u)), h[idx + Layout::HotState::p_regs], unsignedInteger(1u), wgslBool(true));
-                                write(h, idx + Layout::HotState::p_regs, res);
-                                write(h, unsignedInteger(Layout::HotState::p_flags), (h[Layout::HotState::p_flags] & 0xFFFFFFFEu) | saved_cf);
+                                auto idx = var(op.get() & 7u);
+                                auto saved_cf = var(h[Layout::HotState::p_flags] & F_CF);
+                                auto res = var(alu_op(select(op.get() >= 72u, unsignedInteger(5u), unsignedInteger(0u)), h[idx.get() + Layout::HotState::p_regs], unsignedInteger(1u), wgslBool(true)));
+                                write(h, idx.get() + Layout::HotState::p_regs, res.get());
+                                write(h, unsignedInteger(Layout::HotState::p_flags), (h[Layout::HotState::p_flags] & 0xFFFFFFFEu) | saved_cf.get());
                                 cyc = 2u;
                             },
                             [&]
@@ -4366,11 +4366,11 @@ struct PcCpu final : ComputeProgram
                                                 ifThen((op.get() >= 112u) && (op.get() <= 127u),
                                                     [&]
                                                     {
-                                                        auto rel = sext8(fetch8());
+                                                        auto rel = var(sext8(fetch8()));
                                                         ifThen(eval_cc(op.get() & 15u),
                                                             [&]
                                                             {
-                                                                write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel) & 0xFFFFu);
+                                                                write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel.get()) & 0xFFFFu);
                                                                 cyc = 6u;
                                                             },
                                                             [&]
@@ -4383,13 +4383,13 @@ struct PcCpu final : ComputeProgram
                                                         ifThen((op.get() >= 144u) && (op.get() <= 151u),
                                                             [&]
                                                             {
-                                                                auto idx = op.get() & 7u;
-                                                                ifThen(idx != 0u,
+                                                                auto idx = var(op.get() & 7u);
+                                                                ifThen(idx.get() != 0u,
                                                                     [&]
                                                                     {
-                                                                        auto t = h[Layout::HotState::p_regs];
-                                                                        write(h, unsignedInteger(Layout::HotState::p_regs), h[idx + Layout::HotState::p_regs]);
-                                                                        write(h, idx + Layout::HotState::p_regs, t);
+                                                                        auto t = var(h[Layout::HotState::p_regs]);
+                                                                        write(h, unsignedInteger(Layout::HotState::p_regs), h[idx.get() + Layout::HotState::p_regs]);
+                                                                        write(h, idx.get() + Layout::HotState::p_regs, t.get());
                                                                     });
                                                                 cyc = 2u;
                                                             },
@@ -4444,23 +4444,23 @@ struct PcCpu final : ComputeProgram
                                                                                     }));
                                                                                     cases4.add(caseOf(39, [&]
                                                                                     {
-                                                                                        auto old_al = get_r8(unsignedInteger(0u));
-                                                                                        auto old_cf = (h[Layout::HotState::p_flags] & F_CF) != 0u;
-                                                                                        auto al = var(old_al);
+                                                                                        auto old_al = var(get_r8(unsignedInteger(0u)));
+                                                                                        auto old_cf = var((h[Layout::HotState::p_flags] & F_CF) != 0u);
+                                                                                        auto al = var(old_al.get());
                                                                                         auto cf = var(false);
                                                                                         ifThen(((al.get() & 15u) > 9u) || ((h[Layout::HotState::p_flags] & F_AF) != 0u),
                                                                                             [&]
                                                                                             {
-                                                                                                auto tmp = al.get() + 6u;
-                                                                                                al = tmp & 255u;
-                                                                                                cf = old_cf || (tmp > 255u);
+                                                                                                auto tmp = var(al.get() + 6u);
+                                                                                                al = tmp.get() & 255u;
+                                                                                                cf = old_cf.get() || (tmp.get() > 255u);
                                                                                                 set_flag_bit(unsignedInteger(F_AF), wgslBool(true));
                                                                                             },
                                                                                             [&]
                                                                                             {
                                                                                                 set_flag_bit(unsignedInteger(F_AF), wgslBool(false));
                                                                                             });
-                                                                                        ifThen((old_al > 153u) || old_cf,
+                                                                                        ifThen((old_al.get() > 153u) || old_cf.get(),
                                                                                             [&]
                                                                                             {
                                                                                                 al = (al.get() + 96u) & 255u;
@@ -4472,23 +4472,23 @@ struct PcCpu final : ComputeProgram
                                                                                     }));
                                                                                     cases4.add(caseOf(47, [&]
                                                                                     {
-                                                                                        auto old_al = get_r8(unsignedInteger(0u));
-                                                                                        auto old_cf = (h[Layout::HotState::p_flags] & F_CF) != 0u;
-                                                                                        auto al = var(old_al);
+                                                                                        auto old_al = var(get_r8(unsignedInteger(0u)));
+                                                                                        auto old_cf = var((h[Layout::HotState::p_flags] & F_CF) != 0u);
+                                                                                        auto al = var(old_al.get());
                                                                                         auto cf = var(false);
                                                                                         ifThen(((al.get() & 15u) > 9u) || ((h[Layout::HotState::p_flags] & F_AF) != 0u),
                                                                                             [&]
                                                                                             {
-                                                                                                auto borrow = al.get() < 6u;
+                                                                                                auto borrow = var(al.get() < 6u);
                                                                                                 al = (al.get() - 6u) & 255u;
-                                                                                                cf = old_cf || borrow;
+                                                                                                cf = old_cf.get() || borrow.get();
                                                                                                 set_flag_bit(unsignedInteger(F_AF), wgslBool(true));
                                                                                             },
                                                                                             [&]
                                                                                             {
                                                                                                 set_flag_bit(unsignedInteger(F_AF), wgslBool(false));
                                                                                             });
-                                                                                        ifThen((old_al > 153u) || old_cf,
+                                                                                        ifThen((old_al.get() > 153u) || old_cf.get(),
                                                                                             [&]
                                                                                             {
                                                                                                 al = (al.get() - 96u) & 255u;
@@ -4536,12 +4536,12 @@ struct PcCpu final : ComputeProgram
                                                                                     }));
                                                                                     cases4.add(caseOf(96, [&]
                                                                                     {
-                                                                                        auto sp = h[Layout::HotState::p_regs + 4u];
+                                                                                        auto sp = var(h[Layout::HotState::p_regs + 4u]);
                                                                                         push16(h[Layout::HotState::p_regs]);
                                                                                         push16(h[Layout::HotState::p_regs + 1u]);
                                                                                         push16(h[Layout::HotState::p_regs + 2u]);
                                                                                         push16(h[Layout::HotState::p_regs + 3u]);
-                                                                                        push16(sp);
+                                                                                        push16(sp.get());
                                                                                         push16(h[Layout::HotState::p_regs + 5u]);
                                                                                         push16(h[Layout::HotState::p_regs + 6u]);
                                                                                         push16(h[Layout::HotState::p_regs + 7u]);
@@ -4552,7 +4552,7 @@ struct PcCpu final : ComputeProgram
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 7u), pop16());
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 6u), pop16());
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 5u), pop16());
-                                                                                        auto _skip = pop16();
+                                                                                        auto _skip = var(pop16());
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 3u), pop16());
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 2u), pop16());
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 1u), pop16());
@@ -4562,13 +4562,13 @@ struct PcCpu final : ComputeProgram
                                                                                     cases4.add(caseOf(98, [&]
                                                                                     {
                                                                                         decode_modrm();
-                                                                                        auto idx = sext16_i32(h[h[Layout::HotState::g_reg] + Layout::HotState::p_regs]);
-                                                                                        auto lo = sext16_i32(mem_r16(h[Layout::HotState::g_ea_base], h[Layout::HotState::g_ea_off]));
-                                                                                        auto hi = sext16_i32(mem_r16(h[Layout::HotState::g_ea_base], (h[Layout::HotState::g_ea_off] + 2u) & 0xFFFFu));
-                                                                                        ifThen((idx < lo) || (idx > hi),
+                                                                                        auto idx = var(sext16_i32(h[h[Layout::HotState::g_reg] + Layout::HotState::p_regs]));
+                                                                                        auto lo = var(sext16_i32(mem_r16(h[Layout::HotState::g_ea_base], h[Layout::HotState::g_ea_off])));
+                                                                                        auto hi = var(sext16_i32(mem_r16(h[Layout::HotState::g_ea_base], (h[Layout::HotState::g_ea_off] + 2u) & 0xFFFFu)));
+                                                                                        ifThen((idx.get() < lo.get()) || (idx.get() > hi.get()),
                                                                                             [&]
                                                                                             {
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                 do_int(unsignedInteger(5u));
                                                                                             });
                                                                                     }));
@@ -4583,7 +4583,7 @@ struct PcCpu final : ComputeProgram
                                                                                     cases4.add(caseOf({105, 107}, [&]
                                                                                     {
                                                                                         decode_modrm();
-                                                                                        auto src = sext16_i32(read_rm16());
+                                                                                        auto src = var(sext16_i32(read_rm16()));
                                                                                         auto imm = var(0);
                                                                                         ifThen(op.get() == 105u,
                                                                                             [&]
@@ -4594,49 +4594,49 @@ struct PcCpu final : ComputeProgram
                                                                                             {
                                                                                                 imm = sext8_i32(fetch8());
                                                                                             });
-                                                                                        auto prod = src * imm.get();
-                                                                                        auto res16 = toUInt(prod) & 0xFFFFu;
+                                                                                        auto prod = var(src.get() * imm.get());
+                                                                                        auto res16 = toUInt(prod.get()) & 0xFFFFu;
                                                                                         write(h, h[Layout::HotState::g_reg] + Layout::HotState::p_regs, res16);
-                                                                                        set_flag_bit(unsignedInteger(0x801u), prod != sext16_i32(res16));
+                                                                                        set_flag_bit(unsignedInteger(0x801u), prod.get() != sext16_i32(res16));
                                                                                         cyc = 10u;
                                                                                     }));
                                                                                     cases4.add(caseOf({108, 109, 110, 111}, [&]
                                                                                     {
-                                                                                        auto is16 = (op.get() & 1u) != 0u;
-                                                                                        auto is_out = op.get() >= 110u;
-                                                                                        auto step = select(is16, unsignedInteger(2u), unsignedInteger(1u));
-                                                                                        auto df = (h[Layout::HotState::p_flags] & F_DF) != 0u;
-                                                                                        auto src_base = select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]);
+                                                                                        auto is16 = var((op.get() & 1u) != 0u);
+                                                                                        auto is_out = var(op.get() >= 110u);
+                                                                                        auto step = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
+                                                                                        auto df = var((h[Layout::HotState::p_flags] & F_DF) != 0u);
+                                                                                        auto src_base = var(select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]));
                                                                                         ifThen((rep_mode.get() == 0u) || (h[Layout::HotState::p_regs + 1u] != 0u),
                                                                                             [&]
                                                                                             {
-                                                                                                auto port = h[Layout::HotState::p_regs + 2u];
-                                                                                                ifThen(!is_out,
+                                                                                                auto port = var(h[Layout::HotState::p_regs + 2u]);
+                                                                                                ifThen(!is_out.get(),
                                                                                                     [&]
                                                                                                     {
-                                                                                                        ifThen(is16,
+                                                                                                        ifThen(is16.get(),
                                                                                                             [&]
                                                                                                             {
-                                                                                                                mem_w16(h[Layout::HotState::p_sbase], h[Layout::HotState::p_regs + 7u], io_in16(port));
+                                                                                                                mem_w16(h[Layout::HotState::p_sbase], h[Layout::HotState::p_regs + 7u], io_in16(port.get()));
                                                                                                             },
                                                                                                             [&]
                                                                                                             {
-                                                                                                                mem_w8(h[Layout::HotState::p_sbase], h[Layout::HotState::p_regs + 7u], io_in8(port));
+                                                                                                                mem_w8(h[Layout::HotState::p_sbase], h[Layout::HotState::p_regs + 7u], io_in8(port.get()));
                                                                                                             });
-                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 7u), select(df, (h[Layout::HotState::p_regs + 7u] - step), (h[Layout::HotState::p_regs + 7u] + step)) & 0xFFFFu);
+                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 7u), select(df.get(), (h[Layout::HotState::p_regs + 7u] - step), (h[Layout::HotState::p_regs + 7u] + step)) & 0xFFFFu);
                                                                                                     },
                                                                                                     [&]
                                                                                                     {
-                                                                                                        ifThen(is16,
+                                                                                                        ifThen(is16.get(),
                                                                                                             [&]
                                                                                                             {
-                                                                                                                io_out16(port, mem_r16(src_base, h[Layout::HotState::p_regs + 6u]));
+                                                                                                                io_out16(port.get(), mem_r16(src_base.get(), h[Layout::HotState::p_regs + 6u]));
                                                                                                             },
                                                                                                             [&]
                                                                                                             {
-                                                                                                                io_out8(port, mem_r8(src_base, h[Layout::HotState::p_regs + 6u]));
+                                                                                                                io_out8(port.get(), mem_r8(src_base.get(), h[Layout::HotState::p_regs + 6u]));
                                                                                                             });
-                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 6u), select(df, (h[Layout::HotState::p_regs + 6u] - step), (h[Layout::HotState::p_regs + 6u] + step)) & 0xFFFFu);
+                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 6u), select(df.get(), (h[Layout::HotState::p_regs + 6u] - step), (h[Layout::HotState::p_regs + 6u] + step)) & 0xFFFFu);
                                                                                                     });
                                                                                                 ifThen(rep_mode.get() != 0u,
                                                                                                     [&]
@@ -4645,7 +4645,7 @@ struct PcCpu final : ComputeProgram
                                                                                                         ifThen(h[Layout::HotState::p_regs + 1u] != 0u,
                                                                                                             [&]
                                                                                                             {
-                                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                             });
                                                                                                     });
                                                                                             });
@@ -4654,61 +4654,61 @@ struct PcCpu final : ComputeProgram
                                                                                     cases4.add(caseOf({128, 130}, [&]
                                                                                     {
                                                                                         decode_modrm();
-                                                                                        auto imm = fetch8();
-                                                                                        auto r = alu_op(h[Layout::HotState::g_reg], read_rm8(), imm, wgslBool(false));
+                                                                                        auto imm = var(fetch8());
+                                                                                        auto r = var(alu_op(h[Layout::HotState::g_reg], read_rm8(), imm.get(), wgslBool(false)));
                                                                                         ifThen(h[Layout::HotState::g_reg] != 7u,
                                                                                             [&]
                                                                                             {
-                                                                                                write_rm8(r);
+                                                                                                write_rm8(r.get());
                                                                                             });
                                                                                     }));
                                                                                     cases4.add(caseOf(129, [&]
                                                                                     {
                                                                                         decode_modrm();
-                                                                                        auto imm = fetch16();
-                                                                                        auto r = alu_op(h[Layout::HotState::g_reg], read_rm16(), imm, wgslBool(true));
+                                                                                        auto imm = var(fetch16());
+                                                                                        auto r = var(alu_op(h[Layout::HotState::g_reg], read_rm16(), imm.get(), wgslBool(true)));
                                                                                         ifThen(h[Layout::HotState::g_reg] != 7u,
                                                                                             [&]
                                                                                             {
-                                                                                                write_rm16(r);
+                                                                                                write_rm16(r.get());
                                                                                             });
                                                                                     }));
                                                                                     cases4.add(caseOf(131, [&]
                                                                                     {
                                                                                         decode_modrm();
-                                                                                        auto imm = sext8(fetch8());
-                                                                                        auto r = alu_op(h[Layout::HotState::g_reg], read_rm16(), imm, wgslBool(true));
+                                                                                        auto imm = var(sext8(fetch8()));
+                                                                                        auto r = var(alu_op(h[Layout::HotState::g_reg], read_rm16(), imm.get(), wgslBool(true)));
                                                                                         ifThen(h[Layout::HotState::g_reg] != 7u,
                                                                                             [&]
                                                                                             {
-                                                                                                write_rm16(r);
+                                                                                                write_rm16(r.get());
                                                                                             });
                                                                                     }));
                                                                                     cases4.add(caseOf(132, [&]
                                                                                     {
                                                                                         decode_modrm();
-                                                                                        auto _r = alu_op(unsignedInteger(4u), read_rm8(), get_r8(h[Layout::HotState::g_reg]), wgslBool(false));
+                                                                                        auto _r = var(alu_op(unsignedInteger(4u), read_rm8(), get_r8(h[Layout::HotState::g_reg]), wgslBool(false)));
                                                                                     }));
                                                                                     cases4.add(caseOf(133, [&]
                                                                                     {
                                                                                         decode_modrm();
-                                                                                        auto _r = alu_op(unsignedInteger(4u), read_rm16(), h[h[Layout::HotState::g_reg] + Layout::HotState::p_regs], wgslBool(true));
+                                                                                        auto _r = var(alu_op(unsignedInteger(4u), read_rm16(), h[h[Layout::HotState::g_reg] + Layout::HotState::p_regs], wgslBool(true)));
                                                                                     }));
                                                                                     cases4.add(caseOf(134, [&]
                                                                                     {
                                                                                         decode_modrm();
-                                                                                        auto a = read_rm8();
-                                                                                        auto b = get_r8(h[Layout::HotState::g_reg]);
-                                                                                        write_rm8(b);
-                                                                                        set_r8(h[Layout::HotState::g_reg], a);
+                                                                                        auto a = var(read_rm8());
+                                                                                        auto b = var(get_r8(h[Layout::HotState::g_reg]));
+                                                                                        write_rm8(b.get());
+                                                                                        set_r8(h[Layout::HotState::g_reg], a.get());
                                                                                     }));
                                                                                     cases4.add(caseOf(135, [&]
                                                                                     {
                                                                                         decode_modrm();
-                                                                                        auto a = read_rm16();
-                                                                                        auto b = h[h[Layout::HotState::g_reg] + Layout::HotState::p_regs];
-                                                                                        write_rm16(b);
-                                                                                        write(h, h[Layout::HotState::g_reg] + Layout::HotState::p_regs, a);
+                                                                                        auto a = var(read_rm16());
+                                                                                        auto b = var(h[h[Layout::HotState::g_reg] + Layout::HotState::p_regs]);
+                                                                                        write_rm16(b.get());
+                                                                                        write(h, h[Layout::HotState::g_reg] + Layout::HotState::p_regs, a.get());
                                                                                     }));
                                                                                     cases4.add(caseOf(136, [&]
                                                                                     {
@@ -4743,9 +4743,9 @@ struct PcCpu final : ComputeProgram
                                                                                     cases4.add(caseOf(142, [&]
                                                                                     {
                                                                                         decode_modrm();
-                                                                                        auto sr = h[Layout::HotState::g_reg] & 3u;
-                                                                                        set_sreg(sr, read_rm16());
-                                                                                        ifThen(sr == 2u,
+                                                                                        auto sr = var(h[Layout::HotState::g_reg] & 3u);
+                                                                                        set_sreg(sr.get(), read_rm16());
+                                                                                        ifThen(sr.get() == 2u,
                                                                                             [&]
                                                                                             {
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_inhibit_irq), unsignedInteger(1u));
@@ -4766,12 +4766,12 @@ struct PcCpu final : ComputeProgram
                                                                                     }));
                                                                                     cases4.add(caseOf(154, [&]
                                                                                     {
-                                                                                        auto new_ip = fetch16();
-                                                                                        auto new_cs = fetch16();
+                                                                                        auto new_ip = var(fetch16());
+                                                                                        auto new_cs = var(fetch16());
                                                                                         push16(h[Layout::HotState::p_sregs + 1u]);
                                                                                         push16(h[Layout::HotState::p_ip]);
-                                                                                        set_sreg(unsignedInteger(1u), new_cs);
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), new_ip);
+                                                                                        set_sreg(unsignedInteger(1u), new_cs.get());
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), new_ip.get());
                                                                                         cyc = 10u;
                                                                                     }));
                                                                                     cases4.add(caseOf(155, [&] {}));
@@ -4785,8 +4785,8 @@ struct PcCpu final : ComputeProgram
                                                                                     }));
                                                                                     cases4.add(caseOf(158, [&]
                                                                                     {
-                                                                                        auto ah = (h[Layout::HotState::p_regs] >> 8u) & 255u;
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_flags), ((h[Layout::HotState::p_flags] & 0xFF00u) | (ah & 213u)) | 2u);
+                                                                                        auto ah = var((h[Layout::HotState::p_regs] >> 8u) & 255u);
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_flags), ((h[Layout::HotState::p_flags] & 0xFF00u) | (ah.get() & 213u)) | 2u);
                                                                                     }));
                                                                                     cases4.add(caseOf(159, [&]
                                                                                     {
@@ -4794,134 +4794,134 @@ struct PcCpu final : ComputeProgram
                                                                                     }));
                                                                                     cases4.add(caseOf(160, [&]
                                                                                     {
-                                                                                        auto off = fetch16();
-                                                                                        auto base = select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]);
-                                                                                        set_r8(unsignedInteger(0u), mem_r8(base, off));
+                                                                                        auto off = var(fetch16());
+                                                                                        auto base = var(select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]));
+                                                                                        set_r8(unsignedInteger(0u), mem_r8(base.get(), off.get()));
                                                                                     }));
                                                                                     cases4.add(caseOf(161, [&]
                                                                                     {
-                                                                                        auto off = fetch16();
-                                                                                        auto base = select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]);
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs), mem_r16(base, off));
+                                                                                        auto off = var(fetch16());
+                                                                                        auto base = var(select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]));
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs), mem_r16(base.get(), off.get()));
                                                                                     }));
                                                                                     cases4.add(caseOf(162, [&]
                                                                                     {
-                                                                                        auto off = fetch16();
-                                                                                        auto base = select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]);
-                                                                                        mem_w8(base, off, h[Layout::HotState::p_regs] & 255u);
+                                                                                        auto off = var(fetch16());
+                                                                                        auto base = var(select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]));
+                                                                                        mem_w8(base.get(), off.get(), h[Layout::HotState::p_regs] & 255u);
                                                                                     }));
                                                                                     cases4.add(caseOf(163, [&]
                                                                                     {
-                                                                                        auto off = fetch16();
-                                                                                        auto base = select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]);
-                                                                                        mem_w16(base, off, h[Layout::HotState::p_regs]);
+                                                                                        auto off = var(fetch16());
+                                                                                        auto base = var(select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]));
+                                                                                        mem_w16(base.get(), off.get(), h[Layout::HotState::p_regs]);
                                                                                     }));
                                                                                     cases4.add(caseOf({164, 165}, [&]
                                                                                     {
-                                                                                        auto is16 = op.get() == 165u;
-                                                                                        auto step = select(is16, unsignedInteger(2u), unsignedInteger(1u));
-                                                                                        auto df = (h[Layout::HotState::p_flags] & F_DF) != 0u;
-                                                                                        auto src_base = select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]);
-                                                                                        auto dst_base = h[Layout::HotState::p_sbase];
+                                                                                        auto is16 = var(op.get() == 165u);
+                                                                                        auto step = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
+                                                                                        auto df = var((h[Layout::HotState::p_flags] & F_DF) != 0u);
+                                                                                        auto src_base = var(select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]));
+                                                                                        auto dst_base = var(h[Layout::HotState::p_sbase]);
                                                                                         auto si = var(h[Layout::HotState::p_regs + 6u]);
                                                                                         auto di = var(h[Layout::HotState::p_regs + 7u]);
                                                                                         ifThen(rep_mode.get() == 0u,
                                                                                             [&]
                                                                                             {
-                                                                                                ifThen(is16,
+                                                                                                ifThen(is16.get(),
                                                                                                     [&]
                                                                                                     {
-                                                                                                        mem_w16(dst_base, di.get(), mem_r16(src_base, si.get()));
+                                                                                                        mem_w16(dst_base.get(), di.get(), mem_r16(src_base.get(), si.get()));
                                                                                                     },
                                                                                                     [&]
                                                                                                     {
-                                                                                                        mem_w8(dst_base, di.get(), mem_r8(src_base, si.get()));
+                                                                                                        mem_w8(dst_base.get(), di.get(), mem_r8(src_base.get(), si.get()));
                                                                                                     });
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 6u), select(df, (si.get() - step), (si.get() + step)) & 0xFFFFu);
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 7u), select(df, (di.get() - step), (di.get() + step)) & 0xFFFFu);
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 6u), select(df.get(), (si.get() - step), (si.get() + step)) & 0xFFFFu);
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 7u), select(df.get(), (di.get() - step), (di.get() + step)) & 0xFFFFu);
                                                                                             },
                                                                                             [&]
                                                                                             {
                                                                                                 ifThen(h[Layout::HotState::p_regs + 1u] != 0u,
                                                                                                     [&]
                                                                                                     {
-                                                                                                        auto batch = min(h[Layout::HotState::p_regs + 1u], 0x100u);
+                                                                                                        auto batch = var(min(h[Layout::HotState::p_regs + 1u], 0x100u));
                                                                                                         {
                                                                                                             auto i = var(0u);
-                                                                                                            forLoop(i.get() < batch,
+                                                                                                            forLoop(i.get() < batch.get(),
                                                                                                                 [&]
                                                                                                                 {
                                                                                                                     i = i.get() + 1u;
                                                                                                                 },
                                                                                                                 [&]
                                                                                                                 {
-                                                                                                                    ifThen(is16,
+                                                                                                                    ifThen(is16.get(),
                                                                                                                         [&]
                                                                                                                         {
-                                                                                                                            mem_w16(dst_base, di.get(), mem_r16(src_base, si.get()));
+                                                                                                                            mem_w16(dst_base.get(), di.get(), mem_r16(src_base.get(), si.get()));
                                                                                                                         },
                                                                                                                         [&]
                                                                                                                         {
-                                                                                                                            mem_w8(dst_base, di.get(), mem_r8(src_base, si.get()));
+                                                                                                                            mem_w8(dst_base.get(), di.get(), mem_r8(src_base.get(), si.get()));
                                                                                                                         });
-                                                                                                                    si = select(df, (si.get() - step), (si.get() + step)) & 0xFFFFu;
-                                                                                                                    di = select(df, (di.get() - step), (di.get() + step)) & 0xFFFFu;
+                                                                                                                    si = select(df.get(), (si.get() - step), (si.get() + step)) & 0xFFFFu;
+                                                                                                                    di = select(df.get(), (di.get() - step), (di.get() + step)) & 0xFFFFu;
                                                                                                                 });
                                                                                                         }
                                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 6u), si.get());
                                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 7u), di.get());
-                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 1u), (h[Layout::HotState::p_regs + 1u] - batch) & 0xFFFFu);
+                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 1u), (h[Layout::HotState::p_regs + 1u] - batch.get()) & 0xFFFFu);
                                                                                                         ifThen(h[Layout::HotState::p_regs + 1u] != 0u,
                                                                                                             [&]
                                                                                                             {
-                                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                             });
-                                                                                                        cyc = batch * 3u;
+                                                                                                        cyc = batch.get() * 3u;
                                                                                                     });
                                                                                             });
                                                                                     }));
                                                                                     cases4.add(caseOf({166, 167}, [&]
                                                                                     {
-                                                                                        auto is16 = op.get() == 167u;
-                                                                                        auto step = select(is16, unsignedInteger(2u), unsignedInteger(1u));
-                                                                                        auto df = (h[Layout::HotState::p_flags] & F_DF) != 0u;
-                                                                                        auto src_base = select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]);
-                                                                                        auto dst_base = h[Layout::HotState::p_sbase];
+                                                                                        auto is16 = var(op.get() == 167u);
+                                                                                        auto step = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
+                                                                                        auto df = var((h[Layout::HotState::p_flags] & F_DF) != 0u);
+                                                                                        auto src_base = var(select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]));
+                                                                                        auto dst_base = var(h[Layout::HotState::p_sbase]);
                                                                                         ifThen((rep_mode.get() == 0u) || (h[Layout::HotState::p_regs + 1u] != 0u),
                                                                                             [&]
                                                                                             {
-                                                                                                auto batch = select(rep_mode.get() != 0u, min(h[Layout::HotState::p_regs + 1u], 0x100u), 1u);
+                                                                                                auto batch = var(select(rep_mode.get() != 0u, min(h[Layout::HotState::p_regs + 1u], 0x100u), 1u));
                                                                                                 auto si = var(h[Layout::HotState::p_regs + 6u]);
                                                                                                 auto di = var(h[Layout::HotState::p_regs + 7u]);
                                                                                                 auto cx = var(h[Layout::HotState::p_regs + 1u]);
                                                                                                 auto ran = var(0u);
                                                                                                 {
                                                                                                     auto i = var(0u);
-                                                                                                    forLoop(i.get() < batch,
+                                                                                                    forLoop(i.get() < batch.get(),
                                                                                                         [&]
                                                                                                         {
                                                                                                             i = i.get() + 1u;
                                                                                                         },
                                                                                                         [&]
                                                                                                         {
-                                                                                                            ifThen(is16,
+                                                                                                            ifThen(is16.get(),
                                                                                                                 [&]
                                                                                                                 {
-                                                                                                                    auto _r = alu_op(unsignedInteger(7u), mem_r16(src_base, si.get()), mem_r16(dst_base, di.get()), wgslBool(true));
+                                                                                                                    auto _r = var(alu_op(unsignedInteger(7u), mem_r16(src_base.get(), si.get()), mem_r16(dst_base.get(), di.get()), wgslBool(true)));
                                                                                                                 },
                                                                                                                 [&]
                                                                                                                 {
-                                                                                                                    auto _r = alu_op(unsignedInteger(7u), mem_r8(src_base, si.get()), mem_r8(dst_base, di.get()), wgslBool(false));
+                                                                                                                    auto _r = var(alu_op(unsignedInteger(7u), mem_r8(src_base.get(), si.get()), mem_r8(dst_base.get(), di.get()), wgslBool(false)));
                                                                                                                 });
-                                                                                                            si = select(df, (si.get() - step), (si.get() + step)) & 0xFFFFu;
-                                                                                                            di = select(df, (di.get() - step), (di.get() + step)) & 0xFFFFu;
+                                                                                                            si = select(df.get(), (si.get() - step), (si.get() + step)) & 0xFFFFu;
+                                                                                                            di = select(df.get(), (di.get() - step), (di.get() + step)) & 0xFFFFu;
                                                                                                             ran = ran.get() + 1u;
                                                                                                             ifThen(rep_mode.get() != 0u,
                                                                                                                 [&]
                                                                                                                 {
                                                                                                                     cx = (cx.get() - 1u) & 0xFFFFu;
-                                                                                                                    auto zf = (h[Layout::HotState::p_flags] & F_ZF) != 0u;
-                                                                                                                    ifThen(((rep_mode.get() == 2u) && !zf) || ((rep_mode.get() == 1u) && zf),
+                                                                                                                    auto zf = var((h[Layout::HotState::p_flags] & F_ZF) != 0u);
+                                                                                                                    ifThen(((rep_mode.get() == 2u) && !zf.get()) || ((rep_mode.get() == 1u) && zf.get()),
                                                                                                                         [&]
                                                                                                                         {
                                                                                                                             breakLoop();
@@ -4938,11 +4938,11 @@ struct PcCpu final : ComputeProgram
                                                                                                         ifThen(cx.get() != 0u,
                                                                                                             [&]
                                                                                                             {
-                                                                                                                auto zf = (h[Layout::HotState::p_flags] & F_ZF) != 0u;
-                                                                                                                ifThen(((rep_mode.get() == 2u) && zf) || ((rep_mode.get() == 1u) && !zf),
+                                                                                                                auto zf = var((h[Layout::HotState::p_flags] & F_ZF) != 0u);
+                                                                                                                ifThen(((rep_mode.get() == 2u) && zf.get()) || ((rep_mode.get() == 1u) && !zf.get()),
                                                                                                                     [&]
                                                                                                                     {
-                                                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                                     });
                                                                                                             });
                                                                                                     });
@@ -4951,91 +4951,91 @@ struct PcCpu final : ComputeProgram
                                                                                     }));
                                                                                     cases4.add(caseOf(168, [&]
                                                                                     {
-                                                                                        auto _r = alu_op(unsignedInteger(4u), h[Layout::HotState::p_regs] & 255u, fetch8(), wgslBool(false));
+                                                                                        auto _r = var(alu_op(unsignedInteger(4u), h[Layout::HotState::p_regs] & 255u, fetch8(), wgslBool(false)));
                                                                                     }));
                                                                                     cases4.add(caseOf(169, [&]
                                                                                     {
-                                                                                        auto _r = alu_op(unsignedInteger(4u), h[Layout::HotState::p_regs], fetch16(), wgslBool(true));
+                                                                                        auto _r = var(alu_op(unsignedInteger(4u), h[Layout::HotState::p_regs], fetch16(), wgslBool(true)));
                                                                                     }));
                                                                                     cases4.add(caseOf({170, 171}, [&]
                                                                                     {
-                                                                                        auto is16 = op.get() == 171u;
-                                                                                        auto step = select(is16, unsignedInteger(2u), unsignedInteger(1u));
-                                                                                        auto df = (h[Layout::HotState::p_flags] & F_DF) != 0u;
-                                                                                        auto dst_base = h[Layout::HotState::p_sbase];
-                                                                                        auto ax = h[Layout::HotState::p_regs];
+                                                                                        auto is16 = var(op.get() == 171u);
+                                                                                        auto step = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
+                                                                                        auto df = var((h[Layout::HotState::p_flags] & F_DF) != 0u);
+                                                                                        auto dst_base = var(h[Layout::HotState::p_sbase]);
+                                                                                        auto ax = var(h[Layout::HotState::p_regs]);
                                                                                         auto di = var(h[Layout::HotState::p_regs + 7u]);
                                                                                         ifThen(rep_mode.get() == 0u,
                                                                                             [&]
                                                                                             {
-                                                                                                ifThen(is16,
+                                                                                                ifThen(is16.get(),
                                                                                                     [&]
                                                                                                     {
-                                                                                                        mem_w16(dst_base, di.get(), ax);
+                                                                                                        mem_w16(dst_base.get(), di.get(), ax.get());
                                                                                                     },
                                                                                                     [&]
                                                                                                     {
-                                                                                                        mem_w8(dst_base, di.get(), ax & 255u);
+                                                                                                        mem_w8(dst_base.get(), di.get(), ax.get() & 255u);
                                                                                                     });
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 7u), select(df, (di.get() - step), (di.get() + step)) & 0xFFFFu);
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 7u), select(df.get(), (di.get() - step), (di.get() + step)) & 0xFFFFu);
                                                                                             },
                                                                                             [&]
                                                                                             {
                                                                                                 ifThen(h[Layout::HotState::p_regs + 1u] != 0u,
                                                                                                     [&]
                                                                                                     {
-                                                                                                        auto batch = min(h[Layout::HotState::p_regs + 1u], 0x100u);
+                                                                                                        auto batch = var(min(h[Layout::HotState::p_regs + 1u], 0x100u));
                                                                                                         {
                                                                                                             auto i = var(0u);
-                                                                                                            forLoop(i.get() < batch,
+                                                                                                            forLoop(i.get() < batch.get(),
                                                                                                                 [&]
                                                                                                                 {
                                                                                                                     i = i.get() + 1u;
                                                                                                                 },
                                                                                                                 [&]
                                                                                                                 {
-                                                                                                                    ifThen(is16,
+                                                                                                                    ifThen(is16.get(),
                                                                                                                         [&]
                                                                                                                         {
-                                                                                                                            mem_w16(dst_base, di.get(), ax);
+                                                                                                                            mem_w16(dst_base.get(), di.get(), ax.get());
                                                                                                                         },
                                                                                                                         [&]
                                                                                                                         {
-                                                                                                                            mem_w8(dst_base, di.get(), ax & 255u);
+                                                                                                                            mem_w8(dst_base.get(), di.get(), ax.get() & 255u);
                                                                                                                         });
-                                                                                                                    di = select(df, (di.get() - step), (di.get() + step)) & 0xFFFFu;
+                                                                                                                    di = select(df.get(), (di.get() - step), (di.get() + step)) & 0xFFFFu;
                                                                                                                 });
                                                                                                         }
                                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 7u), di.get());
-                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 1u), (h[Layout::HotState::p_regs + 1u] - batch) & 0xFFFFu);
+                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 1u), (h[Layout::HotState::p_regs + 1u] - batch.get()) & 0xFFFFu);
                                                                                                         ifThen(h[Layout::HotState::p_regs + 1u] != 0u,
                                                                                                             [&]
                                                                                                             {
-                                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                             });
-                                                                                                        cyc = batch * 3u;
+                                                                                                        cyc = batch.get() * 3u;
                                                                                                     });
                                                                                             });
                                                                                     }));
                                                                                     cases4.add(caseOf({172, 173}, [&]
                                                                                     {
-                                                                                        auto is16 = op.get() == 173u;
-                                                                                        auto step = select(is16, unsignedInteger(2u), unsignedInteger(1u));
-                                                                                        auto df = (h[Layout::HotState::p_flags] & F_DF) != 0u;
-                                                                                        auto src_base = select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]);
+                                                                                        auto is16 = var(op.get() == 173u);
+                                                                                        auto step = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
+                                                                                        auto df = var((h[Layout::HotState::p_flags] & F_DF) != 0u);
+                                                                                        auto src_base = var(select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]));
                                                                                         ifThen((rep_mode.get() == 0u) || (h[Layout::HotState::p_regs + 1u] != 0u),
                                                                                             [&]
                                                                                             {
-                                                                                                ifThen(is16,
+                                                                                                ifThen(is16.get(),
                                                                                                     [&]
                                                                                                     {
-                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs), mem_r16(src_base, h[Layout::HotState::p_regs + 6u]));
+                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs), mem_r16(src_base.get(), h[Layout::HotState::p_regs + 6u]));
                                                                                                     },
                                                                                                     [&]
                                                                                                     {
-                                                                                                        set_r8(unsignedInteger(0u), mem_r8(src_base, h[Layout::HotState::p_regs + 6u]));
+                                                                                                        set_r8(unsignedInteger(0u), mem_r8(src_base.get(), h[Layout::HotState::p_regs + 6u]));
                                                                                                     });
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 6u), select(df, (h[Layout::HotState::p_regs + 6u] - step), (h[Layout::HotState::p_regs + 6u] + step)) & 0xFFFFu);
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 6u), select(df.get(), (h[Layout::HotState::p_regs + 6u] - step), (h[Layout::HotState::p_regs + 6u] + step)) & 0xFFFFu);
                                                                                                 ifThen(rep_mode.get() != 0u,
                                                                                                     [&]
                                                                                                     {
@@ -5043,51 +5043,51 @@ struct PcCpu final : ComputeProgram
                                                                                                         ifThen(h[Layout::HotState::p_regs + 1u] != 0u,
                                                                                                             [&]
                                                                                                             {
-                                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                             });
                                                                                                     });
                                                                                             });
                                                                                     }));
                                                                                     cases4.add(caseOf({174, 175}, [&]
                                                                                     {
-                                                                                        auto is16 = op.get() == 175u;
-                                                                                        auto step = select(is16, unsignedInteger(2u), unsignedInteger(1u));
-                                                                                        auto df = (h[Layout::HotState::p_flags] & F_DF) != 0u;
-                                                                                        auto dst_base = h[Layout::HotState::p_sbase];
+                                                                                        auto is16 = var(op.get() == 175u);
+                                                                                        auto step = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
+                                                                                        auto df = var((h[Layout::HotState::p_flags] & F_DF) != 0u);
+                                                                                        auto dst_base = var(h[Layout::HotState::p_sbase]);
                                                                                         ifThen((rep_mode.get() == 0u) || (h[Layout::HotState::p_regs + 1u] != 0u),
                                                                                             [&]
                                                                                             {
-                                                                                                auto batch = select(rep_mode.get() != 0u, min(h[Layout::HotState::p_regs + 1u], 0x100u), 1u);
-                                                                                                auto ax = h[Layout::HotState::p_regs];
+                                                                                                auto batch = var(select(rep_mode.get() != 0u, min(h[Layout::HotState::p_regs + 1u], 0x100u), 1u));
+                                                                                                auto ax = var(h[Layout::HotState::p_regs]);
                                                                                                 auto di = var(h[Layout::HotState::p_regs + 7u]);
                                                                                                 auto cx = var(h[Layout::HotState::p_regs + 1u]);
                                                                                                 auto ran = var(0u);
                                                                                                 {
                                                                                                     auto i = var(0u);
-                                                                                                    forLoop(i.get() < batch,
+                                                                                                    forLoop(i.get() < batch.get(),
                                                                                                         [&]
                                                                                                         {
                                                                                                             i = i.get() + 1u;
                                                                                                         },
                                                                                                         [&]
                                                                                                         {
-                                                                                                            ifThen(is16,
+                                                                                                            ifThen(is16.get(),
                                                                                                                 [&]
                                                                                                                 {
-                                                                                                                    auto _r = alu_op(unsignedInteger(7u), ax, mem_r16(dst_base, di.get()), wgslBool(true));
+                                                                                                                    auto _r = var(alu_op(unsignedInteger(7u), ax.get(), mem_r16(dst_base.get(), di.get()), wgslBool(true)));
                                                                                                                 },
                                                                                                                 [&]
                                                                                                                 {
-                                                                                                                    auto _r = alu_op(unsignedInteger(7u), ax & 255u, mem_r8(dst_base, di.get()), wgslBool(false));
+                                                                                                                    auto _r = var(alu_op(unsignedInteger(7u), ax.get() & 255u, mem_r8(dst_base.get(), di.get()), wgslBool(false)));
                                                                                                                 });
-                                                                                                            di = select(df, (di.get() - step), (di.get() + step)) & 0xFFFFu;
+                                                                                                            di = select(df.get(), (di.get() - step), (di.get() + step)) & 0xFFFFu;
                                                                                                             ran = ran.get() + 1u;
                                                                                                             ifThen(rep_mode.get() != 0u,
                                                                                                                 [&]
                                                                                                                 {
                                                                                                                     cx = (cx.get() - 1u) & 0xFFFFu;
-                                                                                                                    auto zf = (h[Layout::HotState::p_flags] & F_ZF) != 0u;
-                                                                                                                    ifThen(((rep_mode.get() == 2u) && !zf) || ((rep_mode.get() == 1u) && zf),
+                                                                                                                    auto zf = var((h[Layout::HotState::p_flags] & F_ZF) != 0u);
+                                                                                                                    ifThen(((rep_mode.get() == 2u) && !zf.get()) || ((rep_mode.get() == 1u) && zf.get()),
                                                                                                                         [&]
                                                                                                                         {
                                                                                                                             breakLoop();
@@ -5103,11 +5103,11 @@ struct PcCpu final : ComputeProgram
                                                                                                         ifThen(cx.get() != 0u,
                                                                                                             [&]
                                                                                                             {
-                                                                                                                auto zf = (h[Layout::HotState::p_flags] & F_ZF) != 0u;
-                                                                                                                ifThen(((rep_mode.get() == 2u) && zf) || ((rep_mode.get() == 1u) && !zf),
+                                                                                                                auto zf = var((h[Layout::HotState::p_flags] & F_ZF) != 0u);
+                                                                                                                ifThen(((rep_mode.get() == 2u) && zf.get()) || ((rep_mode.get() == 1u) && !zf.get()),
                                                                                                                     [&]
                                                                                                                     {
-                                                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                                     });
                                                                                                             });
                                                                                                     });
@@ -5117,14 +5117,14 @@ struct PcCpu final : ComputeProgram
                                                                                     cases4.add(caseOf(192, [&]
                                                                                     {
                                                                                         decode_modrm();
-                                                                                        auto c = fetch8();
-                                                                                        write_rm8(shift_op(h[Layout::HotState::g_reg], read_rm8(), c, wgslBool(false)));
+                                                                                        auto c = var(fetch8());
+                                                                                        write_rm8(shift_op(h[Layout::HotState::g_reg], read_rm8(), c.get(), wgslBool(false)));
                                                                                     }));
                                                                                     cases4.add(caseOf(193, [&]
                                                                                     {
                                                                                         decode_modrm();
-                                                                                        auto c = fetch8();
-                                                                                        write_rm16(shift_op(h[Layout::HotState::g_reg], read_rm16(), c, wgslBool(true)));
+                                                                                        auto c = var(fetch8());
+                                                                                        write_rm16(shift_op(h[Layout::HotState::g_reg], read_rm16(), c.get(), wgslBool(true)));
                                                                                     }));
                                                                                     cases4.add(caseOf(208, [&]
                                                                                     {
@@ -5148,9 +5148,9 @@ struct PcCpu final : ComputeProgram
                                                                                     }));
                                                                                     cases4.add(caseOf(194, [&]
                                                                                     {
-                                                                                        auto n = fetch16();
+                                                                                        auto n = var(fetch16());
                                                                                         write(h, unsignedInteger(Layout::HotState::p_ip), pop16());
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (h[Layout::HotState::p_regs + 4u] + n) & 0xFFFFu);
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (h[Layout::HotState::p_regs + 4u] + n.get()) & 0xFFFFu);
                                                                                     }));
                                                                                     cases4.add(caseOf(195, [&]
                                                                                     {
@@ -5180,16 +5180,16 @@ struct PcCpu final : ComputeProgram
                                                                                     }));
                                                                                     cases4.add(caseOf(200, [&]
                                                                                     {
-                                                                                        auto alloc = fetch16();
-                                                                                        auto level = fetch8() & 31u;
+                                                                                        auto alloc = var(fetch16());
+                                                                                        auto level = var(fetch8() & 31u);
                                                                                         push16(h[Layout::HotState::p_regs + 5u]);
-                                                                                        auto frame_ptr = h[Layout::HotState::p_regs + 4u];
-                                                                                        ifThen(level > 0u,
+                                                                                        auto frame_ptr = var(h[Layout::HotState::p_regs + 4u]);
+                                                                                        ifThen(level.get() > 0u,
                                                                                             [&]
                                                                                             {
                                                                                                 {
                                                                                                     auto i = var(1u);
-                                                                                                    forLoop(i.get() < level,
+                                                                                                    forLoop(i.get() < level.get(),
                                                                                                         [&]
                                                                                                         {
                                                                                                             i = i.get() + 1u;
@@ -5200,10 +5200,10 @@ struct PcCpu final : ComputeProgram
                                                                                                             push16(mem_r16(h[Layout::HotState::p_sbase + 2u], h[Layout::HotState::p_regs + 5u]));
                                                                                                         });
                                                                                                 }
-                                                                                                push16(frame_ptr);
+                                                                                                push16(frame_ptr.get());
                                                                                             });
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 5u), frame_ptr);
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (h[Layout::HotState::p_regs + 4u] - alloc) & 0xFFFFu);
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 5u), frame_ptr.get());
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (h[Layout::HotState::p_regs + 4u] - alloc.get()) & 0xFFFFu);
                                                                                     }));
                                                                                     cases4.add(caseOf(201, [&]
                                                                                     {
@@ -5212,10 +5212,10 @@ struct PcCpu final : ComputeProgram
                                                                                     }));
                                                                                     cases4.add(caseOf(202, [&]
                                                                                     {
-                                                                                        auto n = fetch16();
+                                                                                        auto n = var(fetch16());
                                                                                         write(h, unsignedInteger(Layout::HotState::p_ip), pop16());
                                                                                         set_sreg(unsignedInteger(1u), pop16());
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (h[Layout::HotState::p_regs + 4u] + n) & 0xFFFFu);
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (h[Layout::HotState::p_regs + 4u] + n.get()) & 0xFFFFu);
                                                                                     }));
                                                                                     cases4.add(caseOf(203, [&]
                                                                                     {
@@ -5248,28 +5248,28 @@ struct PcCpu final : ComputeProgram
                                                                                     }));
                                                                                     cases4.add(caseOf(212, [&]
                                                                                     {
-                                                                                        auto base = fetch8();
-                                                                                        ifThen(base == 0u,
+                                                                                        auto base = var(fetch8());
+                                                                                        ifThen(base.get() == 0u,
                                                                                             [&]
                                                                                             {
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                 do_int(unsignedInteger(0u));
                                                                                             },
                                                                                             [&]
                                                                                             {
-                                                                                                auto al = h[Layout::HotState::p_regs] & 255u;
-                                                                                                auto q = wgslDiv(al, base);
-                                                                                                auto rem = wgslMod(al, base);
+                                                                                                auto al = var(h[Layout::HotState::p_regs] & 255u);
+                                                                                                auto q = wgslDiv(al.get(), base.get());
+                                                                                                auto rem = wgslMod(al.get(), base.get());
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_regs), (q << 8u) | rem);
                                                                                                 set_szp(rem, wgslBool(false));
                                                                                             });
                                                                                     }));
                                                                                     cases4.add(caseOf(213, [&]
                                                                                     {
-                                                                                        auto base = fetch8();
-                                                                                        auto res = ((((h[Layout::HotState::p_regs] >> 8u) & 255u) * base) + (h[Layout::HotState::p_regs] & 255u)) & 255u;
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs), res);
-                                                                                        set_szp(res, wgslBool(false));
+                                                                                        auto base = var(fetch8());
+                                                                                        auto res = var(((((h[Layout::HotState::p_regs] >> 8u) & 255u) * base.get()) + (h[Layout::HotState::p_regs] & 255u)) & 255u);
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs), res.get());
+                                                                                        set_szp(res.get(), wgslBool(false));
                                                                                     }));
                                                                                     cases4.add(caseOf(214, [&]
                                                                                     {
@@ -5277,8 +5277,8 @@ struct PcCpu final : ComputeProgram
                                                                                     }));
                                                                                     cases4.add(caseOf(215, [&]
                                                                                     {
-                                                                                        auto base = select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]);
-                                                                                        set_r8(unsignedInteger(0u), mem_r8(base, (h[Layout::HotState::p_regs + 3u] + (h[Layout::HotState::p_regs] & 255u)) & 0xFFFFu));
+                                                                                        auto base = var(select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]));
+                                                                                        set_r8(unsignedInteger(0u), mem_r8(base.get(), (h[Layout::HotState::p_regs + 3u] + (h[Layout::HotState::p_regs] & 255u)) & 0xFFFFu));
                                                                                     }));
                                                                                     cases4.add(caseOf({216, 217, 218, 219, 220, 221, 222, 223}, [&]
                                                                                     {
@@ -5286,44 +5286,44 @@ struct PcCpu final : ComputeProgram
                                                                                     }));
                                                                                     cases4.add(caseOf(224, [&]
                                                                                     {
-                                                                                        auto rel = sext8(fetch8());
-                                                                                        auto cx = (h[Layout::HotState::p_regs + 1u] - 1u) & 0xFFFFu;
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 1u), cx);
-                                                                                        ifThen((cx != 0u) && ((h[Layout::HotState::p_flags] & F_ZF) == 0u),
+                                                                                        auto rel = var(sext8(fetch8()));
+                                                                                        auto cx = var((h[Layout::HotState::p_regs + 1u] - 1u) & 0xFFFFu);
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 1u), cx.get());
+                                                                                        ifThen((cx.get() != 0u) && ((h[Layout::HotState::p_flags] & F_ZF) == 0u),
                                                                                             [&]
                                                                                             {
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel) & 0xFFFFu);
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel.get()) & 0xFFFFu);
                                                                                             });
                                                                                     }));
                                                                                     cases4.add(caseOf(225, [&]
                                                                                     {
-                                                                                        auto rel = sext8(fetch8());
-                                                                                        auto cx = (h[Layout::HotState::p_regs + 1u] - 1u) & 0xFFFFu;
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 1u), cx);
-                                                                                        ifThen((cx != 0u) && ((h[Layout::HotState::p_flags] & F_ZF) != 0u),
+                                                                                        auto rel = var(sext8(fetch8()));
+                                                                                        auto cx = var((h[Layout::HotState::p_regs + 1u] - 1u) & 0xFFFFu);
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 1u), cx.get());
+                                                                                        ifThen((cx.get() != 0u) && ((h[Layout::HotState::p_flags] & F_ZF) != 0u),
                                                                                             [&]
                                                                                             {
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel) & 0xFFFFu);
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel.get()) & 0xFFFFu);
                                                                                             });
                                                                                     }));
                                                                                     cases4.add(caseOf(226, [&]
                                                                                     {
-                                                                                        auto rel = sext8(fetch8());
-                                                                                        auto cx = (h[Layout::HotState::p_regs + 1u] - 1u) & 0xFFFFu;
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 1u), cx);
-                                                                                        ifThen(cx != 0u,
+                                                                                        auto rel = var(sext8(fetch8()));
+                                                                                        auto cx = var((h[Layout::HotState::p_regs + 1u] - 1u) & 0xFFFFu);
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 1u), cx.get());
+                                                                                        ifThen(cx.get() != 0u,
                                                                                             [&]
                                                                                             {
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel) & 0xFFFFu);
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel.get()) & 0xFFFFu);
                                                                                             });
                                                                                     }));
                                                                                     cases4.add(caseOf(227, [&]
                                                                                     {
-                                                                                        auto rel = sext8(fetch8());
+                                                                                        auto rel = var(sext8(fetch8()));
                                                                                         ifThen(h[Layout::HotState::p_regs + 1u] == 0u,
                                                                                             [&]
                                                                                             {
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel) & 0xFFFFu);
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel.get()) & 0xFFFFu);
                                                                                             });
                                                                                     }));
                                                                                     cases4.add(caseOf(228, [&]
@@ -5360,26 +5360,26 @@ struct PcCpu final : ComputeProgram
                                                                                     }));
                                                                                     cases4.add(caseOf(232, [&]
                                                                                     {
-                                                                                        auto rel = fetch16();
+                                                                                        auto rel = var(fetch16());
                                                                                         push16(h[Layout::HotState::p_ip]);
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel) & 0xFFFFu);
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel.get()) & 0xFFFFu);
                                                                                     }));
                                                                                     cases4.add(caseOf(233, [&]
                                                                                     {
-                                                                                        auto rel = fetch16();
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel) & 0xFFFFu);
+                                                                                        auto rel = var(fetch16());
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel.get()) & 0xFFFFu);
                                                                                     }));
                                                                                     cases4.add(caseOf(234, [&]
                                                                                     {
-                                                                                        auto nip = fetch16();
-                                                                                        auto ncs = fetch16();
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), nip);
-                                                                                        set_sreg(unsignedInteger(1u), ncs);
+                                                                                        auto nip = var(fetch16());
+                                                                                        auto ncs = var(fetch16());
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), nip.get());
+                                                                                        set_sreg(unsignedInteger(1u), ncs.get());
                                                                                     }));
                                                                                     cases4.add(caseOf(235, [&]
                                                                                     {
-                                                                                        auto rel = sext8(fetch8());
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel) & 0xFFFFu);
+                                                                                        auto rel = var(sext8(fetch8()));
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel.get()) & 0xFFFFu);
                                                                                     }));
                                                                                     cases4.add(caseOf(244, [&]
                                                                                     {
@@ -5418,84 +5418,84 @@ struct PcCpu final : ComputeProgram
                                                                                     cases4.add(caseOf(246, [&]
                                                                                     {
                                                                                         decode_modrm();
-                                                                                        auto v = read_rm8();
+                                                                                        auto v = var(read_rm8());
                                                                                         {
                                                                                             auto cases1 = SwitchCases {};
                                                                                             cases1.add(caseOf({0, 1}, [&]
                                                                                             {
-                                                                                                auto _r = alu_op(unsignedInteger(4u), v, fetch8(), wgslBool(false));
+                                                                                                auto _r = var(alu_op(unsignedInteger(4u), v.get(), fetch8(), wgslBool(false)));
                                                                                             }));
                                                                                             cases1.add(caseOf(2, [&]
                                                                                             {
-                                                                                                write_rm8(~v & 255u);
+                                                                                                write_rm8(~v.get() & 255u);
                                                                                             }));
                                                                                             cases1.add(caseOf(3, [&]
                                                                                             {
-                                                                                                auto r = alu_op(unsignedInteger(5u), unsignedInteger(0u), v, wgslBool(false));
-                                                                                                write_rm8(r);
-                                                                                                set_flag_bit(unsignedInteger(F_CF), v != 0u);
+                                                                                                auto r = var(alu_op(unsignedInteger(5u), unsignedInteger(0u), v.get(), wgslBool(false)));
+                                                                                                write_rm8(r.get());
+                                                                                                set_flag_bit(unsignedInteger(F_CF), v.get() != 0u);
                                                                                             }));
                                                                                             cases1.add(caseOf(4, [&]
                                                                                             {
-                                                                                                auto prod = (h[Layout::HotState::p_regs] & 255u) * v;
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs), prod & 0xFFFFu);
-                                                                                                set_flag_bit(unsignedInteger(0x801u), (prod & 0xFF00u) != 0u);
+                                                                                                auto prod = var((h[Layout::HotState::p_regs] & 255u) * v.get());
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs), prod.get() & 0xFFFFu);
+                                                                                                set_flag_bit(unsignedInteger(0x801u), (prod.get() & 0xFF00u) != 0u);
                                                                                                 cyc = 12u;
                                                                                             }));
                                                                                             cases1.add(caseOf(5, [&]
                                                                                             {
-                                                                                                auto prod = sext8_i32(h[Layout::HotState::p_regs] & 255u) * sext8_i32(v);
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs), toUInt(prod) & 0xFFFFu);
-                                                                                                set_flag_bit(unsignedInteger(0x801u), prod != sext8_i32(toUInt(prod)));
+                                                                                                auto prod = var(sext8_i32(h[Layout::HotState::p_regs] & 255u) * sext8_i32(v.get()));
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs), toUInt(prod.get()) & 0xFFFFu);
+                                                                                                set_flag_bit(unsignedInteger(0x801u), prod.get() != sext8_i32(toUInt(prod.get())));
                                                                                                 cyc = 12u;
                                                                                             }));
                                                                                             cases1.add(caseOf(6, [&]
                                                                                             {
-                                                                                                ifThen(v == 0u,
+                                                                                                ifThen(v.get() == 0u,
                                                                                                     [&]
                                                                                                     {
-                                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                         do_int(unsignedInteger(0u));
                                                                                                     },
                                                                                                     [&]
                                                                                                     {
-                                                                                                        auto ax = h[Layout::HotState::p_regs];
-                                                                                                        auto q = wgslDiv(ax, v);
+                                                                                                        auto ax = var(h[Layout::HotState::p_regs]);
+                                                                                                        auto q = wgslDiv(ax.get(), v.get());
                                                                                                         ifThen(q > 255u,
                                                                                                             [&]
                                                                                                             {
-                                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                                 do_int(unsignedInteger(0u));
                                                                                                             },
                                                                                                             [&]
                                                                                                             {
-                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs), (wgslMod(ax, v) << 8u) | q);
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs), (wgslMod(ax.get(), v.get()) << 8u) | q);
                                                                                                             });
                                                                                                     });
                                                                                                 cyc = 16u;
                                                                                             }));
                                                                                             cases1.add(defaultCase([&]
                                                                                             {
-                                                                                                auto d = sext8_i32(v);
-                                                                                                ifThen(d == 0,
+                                                                                                auto d = var(sext8_i32(v.get()));
+                                                                                                ifThen(d.get() == 0,
                                                                                                     [&]
                                                                                                     {
-                                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                         do_int(unsignedInteger(0u));
                                                                                                     },
                                                                                                     [&]
                                                                                                     {
-                                                                                                        auto num = sext16_i32(h[Layout::HotState::p_regs]);
-                                                                                                        auto q = wgslDiv(num, d);
+                                                                                                        auto num = var(sext16_i32(h[Layout::HotState::p_regs]));
+                                                                                                        auto q = wgslDiv(num.get(), d.get());
                                                                                                         ifThen((q < -128) || (q > 127),
                                                                                                             [&]
                                                                                                             {
-                                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                                 do_int(unsignedInteger(0u));
                                                                                                             },
                                                                                                             [&]
                                                                                                             {
-                                                                                                                auto rem = num - (q * d);
+                                                                                                                auto rem = num.get() - (q * d.get());
                                                                                                                 write(h, unsignedInteger(Layout::HotState::p_regs), ((toUInt(rem) & 255u) << 8u) | (toUInt(q) & 255u));
                                                                                                             });
                                                                                                     });
@@ -5507,89 +5507,89 @@ struct PcCpu final : ComputeProgram
                                                                                     cases4.add(caseOf(247, [&]
                                                                                     {
                                                                                         decode_modrm();
-                                                                                        auto v = read_rm16();
+                                                                                        auto v = var(read_rm16());
                                                                                         {
                                                                                             auto cases2 = SwitchCases {};
                                                                                             cases2.add(caseOf({0, 1}, [&]
                                                                                             {
-                                                                                                auto _r = alu_op(unsignedInteger(4u), v, fetch16(), wgslBool(true));
+                                                                                                auto _r = var(alu_op(unsignedInteger(4u), v.get(), fetch16(), wgslBool(true)));
                                                                                             }));
                                                                                             cases2.add(caseOf(2, [&]
                                                                                             {
-                                                                                                write_rm16(~v & 0xFFFFu);
+                                                                                                write_rm16(~v.get() & 0xFFFFu);
                                                                                             }));
                                                                                             cases2.add(caseOf(3, [&]
                                                                                             {
-                                                                                                auto r = alu_op(unsignedInteger(5u), unsignedInteger(0u), v, wgslBool(true));
-                                                                                                write_rm16(r);
-                                                                                                set_flag_bit(unsignedInteger(F_CF), v != 0u);
+                                                                                                auto r = var(alu_op(unsignedInteger(5u), unsignedInteger(0u), v.get(), wgslBool(true)));
+                                                                                                write_rm16(r.get());
+                                                                                                set_flag_bit(unsignedInteger(F_CF), v.get() != 0u);
                                                                                             }));
                                                                                             cases2.add(caseOf(4, [&]
                                                                                             {
-                                                                                                auto prod = h[Layout::HotState::p_regs] * v;
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs), prod & 0xFFFFu);
-                                                                                                auto hi = (prod >> 16u) & 0xFFFFu;
+                                                                                                auto prod = var(h[Layout::HotState::p_regs] * v.get());
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs), prod.get() & 0xFFFFu);
+                                                                                                auto hi = (prod.get() >> 16u) & 0xFFFFu;
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_regs + 2u), hi);
                                                                                                 set_flag_bit(unsignedInteger(0x801u), hi != 0u);
                                                                                                 cyc = 16u;
                                                                                             }));
                                                                                             cases2.add(caseOf(5, [&]
                                                                                             {
-                                                                                                auto prod = sext16_i32(h[Layout::HotState::p_regs]) * sext16_i32(v);
-                                                                                                auto uprod = toUInt(prod);
+                                                                                                auto prod = var(sext16_i32(h[Layout::HotState::p_regs]) * sext16_i32(v.get()));
+                                                                                                auto uprod = toUInt(prod.get());
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_regs), uprod & 0xFFFFu);
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_regs + 2u), (uprod >> 16u) & 0xFFFFu);
-                                                                                                set_flag_bit(unsignedInteger(0x801u), prod != sext16_i32(uprod));
+                                                                                                set_flag_bit(unsignedInteger(0x801u), prod.get() != sext16_i32(uprod));
                                                                                                 cyc = 16u;
                                                                                             }));
                                                                                             cases2.add(caseOf(6, [&]
                                                                                             {
-                                                                                                ifThen(v == 0u,
+                                                                                                ifThen(v.get() == 0u,
                                                                                                     [&]
                                                                                                     {
-                                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                         do_int(unsignedInteger(0u));
                                                                                                     },
                                                                                                     [&]
                                                                                                     {
-                                                                                                        auto num = (h[Layout::HotState::p_regs + 2u] << 16u) | h[Layout::HotState::p_regs];
-                                                                                                        auto q = wgslDiv(num, v);
+                                                                                                        auto num = var((h[Layout::HotState::p_regs + 2u] << 16u) | h[Layout::HotState::p_regs]);
+                                                                                                        auto q = wgslDiv(num.get(), v.get());
                                                                                                         ifThen(q > 0xFFFFu,
                                                                                                             [&]
                                                                                                             {
-                                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                                 do_int(unsignedInteger(0u));
                                                                                                             },
                                                                                                             [&]
                                                                                                             {
                                                                                                                 write(h, unsignedInteger(Layout::HotState::p_regs), q & 0xFFFFu);
-                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 2u), wgslMod(num, v) & 0xFFFFu);
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 2u), wgslMod(num.get(), v.get()) & 0xFFFFu);
                                                                                                             });
                                                                                                     });
                                                                                                 cyc = 20u;
                                                                                             }));
                                                                                             cases2.add(defaultCase([&]
                                                                                             {
-                                                                                                auto d = sext16_i32(v);
-                                                                                                auto num = toInt((h[Layout::HotState::p_regs + 2u] << 16u) | h[Layout::HotState::p_regs]);
-                                                                                                ifThen((d == 0) || ((num == (-2147483647 - 1)) && (d == -1)),
+                                                                                                auto d = var(sext16_i32(v.get()));
+                                                                                                auto num = var(toInt((h[Layout::HotState::p_regs + 2u] << 16u) | h[Layout::HotState::p_regs]));
+                                                                                                ifThen((d.get() == 0) || ((num.get() == (-2147483647 - 1)) && (d.get() == -1)),
                                                                                                     [&]
                                                                                                     {
-                                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                         do_int(unsignedInteger(0u));
                                                                                                     },
                                                                                                     [&]
                                                                                                     {
-                                                                                                        auto q = wgslDiv(num, d);
+                                                                                                        auto q = wgslDiv(num.get(), d.get());
                                                                                                         ifThen((q < -32768) || (q > 32767),
                                                                                                             [&]
                                                                                                             {
-                                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                                 do_int(unsignedInteger(0u));
                                                                                                             },
                                                                                                             [&]
                                                                                                             {
-                                                                                                                auto rem = num - (q * d);
+                                                                                                                auto rem = num.get() - (q * d.get());
                                                                                                                 write(h, unsignedInteger(Layout::HotState::p_regs), toUInt(q) & 0xFFFFu);
                                                                                                                 write(h, unsignedInteger(Layout::HotState::p_regs + 2u), toUInt(rem) & 0xFFFFu);
                                                                                                             });
@@ -5602,12 +5602,12 @@ struct PcCpu final : ComputeProgram
                                                                                     cases4.add(caseOf(254, [&]
                                                                                     {
                                                                                         decode_modrm();
-                                                                                        auto saved_cf = h[Layout::HotState::p_flags] & F_CF;
+                                                                                        auto saved_cf = var(h[Layout::HotState::p_flags] & F_CF);
                                                                                         ifThen(h[Layout::HotState::g_reg] == 0u,
                                                                                             [&]
                                                                                             {
                                                                                                 write_rm8(alu_op(unsignedInteger(0u), read_rm8(), unsignedInteger(1u), wgslBool(false)));
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_flags), (h[Layout::HotState::p_flags] & 0xFFFFFFFEu) | saved_cf);
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_flags), (h[Layout::HotState::p_flags] & 0xFFFFFFFEu) | saved_cf.get());
                                                                                             },
                                                                                             [&]
                                                                                             {
@@ -5615,7 +5615,7 @@ struct PcCpu final : ComputeProgram
                                                                                                     [&]
                                                                                                     {
                                                                                                         write_rm8(alu_op(unsignedInteger(5u), read_rm8(), unsignedInteger(1u), wgslBool(false)));
-                                                                                                        write(h, unsignedInteger(Layout::HotState::p_flags), (h[Layout::HotState::p_flags] & 0xFFFFFFFEu) | saved_cf);
+                                                                                                        write(h, unsignedInteger(Layout::HotState::p_flags), (h[Layout::HotState::p_flags] & 0xFFFFFFFEu) | saved_cf.get());
                                                                                                     });
                                                                                             });
                                                                                     }));
@@ -5626,30 +5626,30 @@ struct PcCpu final : ComputeProgram
                                                                                             auto cases3 = SwitchCases {};
                                                                                             cases3.add(caseOf(0, [&]
                                                                                             {
-                                                                                                auto saved_cf = h[Layout::HotState::p_flags] & F_CF;
+                                                                                                auto saved_cf = var(h[Layout::HotState::p_flags] & F_CF);
                                                                                                 write_rm16(alu_op(unsignedInteger(0u), read_rm16(), unsignedInteger(1u), wgslBool(true)));
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_flags), (h[Layout::HotState::p_flags] & 0xFFFFFFFEu) | saved_cf);
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_flags), (h[Layout::HotState::p_flags] & 0xFFFFFFFEu) | saved_cf.get());
                                                                                             }));
                                                                                             cases3.add(caseOf(1, [&]
                                                                                             {
-                                                                                                auto saved_cf = h[Layout::HotState::p_flags] & F_CF;
+                                                                                                auto saved_cf = var(h[Layout::HotState::p_flags] & F_CF);
                                                                                                 write_rm16(alu_op(unsignedInteger(5u), read_rm16(), unsignedInteger(1u), wgslBool(true)));
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_flags), (h[Layout::HotState::p_flags] & 0xFFFFFFFEu) | saved_cf);
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_flags), (h[Layout::HotState::p_flags] & 0xFFFFFFFEu) | saved_cf.get());
                                                                                             }));
                                                                                             cases3.add(caseOf(2, [&]
                                                                                             {
-                                                                                                auto call_dst = read_rm16();
+                                                                                                auto call_dst = var(read_rm16());
                                                                                                 push16(h[Layout::HotState::p_ip]);
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), call_dst);
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), call_dst.get());
                                                                                             }));
                                                                                             cases3.add(caseOf(3, [&]
                                                                                             {
-                                                                                                auto nip = mem_r16(h[Layout::HotState::g_ea_base], h[Layout::HotState::g_ea_off]);
-                                                                                                auto ncs = mem_r16(h[Layout::HotState::g_ea_base], (h[Layout::HotState::g_ea_off] + 2u) & 0xFFFFu);
+                                                                                                auto nip = var(mem_r16(h[Layout::HotState::g_ea_base], h[Layout::HotState::g_ea_off]));
+                                                                                                auto ncs = var(mem_r16(h[Layout::HotState::g_ea_base], (h[Layout::HotState::g_ea_off] + 2u) & 0xFFFFu));
                                                                                                 push16(h[Layout::HotState::p_sregs + 1u]);
                                                                                                 push16(h[Layout::HotState::p_ip]);
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), nip);
-                                                                                                set_sreg(unsignedInteger(1u), ncs);
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), nip.get());
+                                                                                                set_sreg(unsignedInteger(1u), ncs.get());
                                                                                             }));
                                                                                             cases3.add(caseOf(4, [&]
                                                                                             {
@@ -5657,10 +5657,10 @@ struct PcCpu final : ComputeProgram
                                                                                             }));
                                                                                             cases3.add(caseOf(5, [&]
                                                                                             {
-                                                                                                auto nip = mem_r16(h[Layout::HotState::g_ea_base], h[Layout::HotState::g_ea_off]);
-                                                                                                auto ncs = mem_r16(h[Layout::HotState::g_ea_base], (h[Layout::HotState::g_ea_off] + 2u) & 0xFFFFu);
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), nip);
-                                                                                                set_sreg(unsignedInteger(1u), ncs);
+                                                                                                auto nip = var(mem_r16(h[Layout::HotState::g_ea_base], h[Layout::HotState::g_ea_off]));
+                                                                                                auto ncs = var(mem_r16(h[Layout::HotState::g_ea_base], (h[Layout::HotState::g_ea_off] + 2u) & 0xFFFFu));
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), nip.get());
+                                                                                                set_sreg(unsignedInteger(1u), ncs.get());
                                                                                             }));
                                                                                             cases3.add(caseOf({6, 7}, [&]
                                                                                             {
@@ -5672,8 +5672,8 @@ struct PcCpu final : ComputeProgram
                                                                                     }));
                                                                                     cases4.add(caseOf(15, [&]
                                                                                     {
-                                                                                        auto op2 = fetch8();
-                                                                                        ifThen(op2 == 1u,
+                                                                                        auto op2 = var(fetch8());
+                                                                                        ifThen(op2.get() == 1u,
                                                                                             [&]
                                                                                             {
                                                                                                 decode_modrm();
@@ -5684,19 +5684,19 @@ struct PcCpu final : ComputeProgram
                                                                                                     },
                                                                                                     [&]
                                                                                                     {
-                                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                         do_int(unsignedInteger(6u));
                                                                                                     });
                                                                                             },
                                                                                             [&]
                                                                                             {
-                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                 do_int(unsignedInteger(6u));
                                                                                             });
                                                                                     }));
                                                                                     cases4.add(defaultCase([&]
                                                                                     {
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), op_ip);
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                         do_int(unsignedInteger(6u));
                                                                                     }));
                                                                                     switchOn(op.get(), cases4);
@@ -5709,21 +5709,21 @@ struct PcCpu final : ComputeProgram
                                     });
                             });
                     });
-                auto old_inst = h[Layout::HotState::p_inst_lo];
-                write(h, unsignedInteger(Layout::HotState::p_inst_lo), old_inst + 1u);
-                ifThen(h[Layout::HotState::p_inst_lo] < old_inst,
+                auto old_inst = var(h[Layout::HotState::p_inst_lo]);
+                write(h, unsignedInteger(Layout::HotState::p_inst_lo), old_inst.get() + 1u);
+                ifThen(h[Layout::HotState::p_inst_lo] < old_inst.get(),
                     [&]
                     {
                         write(h, unsignedInteger(Layout::HotState::p_inst_hi), h[Layout::HotState::p_inst_hi] + 1u);
                     });
-                auto old_cyc = h[Layout::HotState::p_cycles_lo];
-                write(h, unsignedInteger(Layout::HotState::p_cycles_lo), old_cyc + cyc.get());
-                ifThen(h[Layout::HotState::p_cycles_lo] < old_cyc,
+                auto old_cyc = var(h[Layout::HotState::p_cycles_lo]);
+                write(h, unsignedInteger(Layout::HotState::p_cycles_lo), old_cyc.get() + cyc.get());
+                ifThen(h[Layout::HotState::p_cycles_lo] < old_cyc.get(),
                     [&]
                     {
                         write(h, unsignedInteger(Layout::HotState::p_cycles_hi), h[Layout::HotState::p_cycles_hi] + 1u);
                     });
-                ifThen(trap_pending,
+                ifThen(trap_pending.get(),
                     [&]
                     {
                         do_int(unsignedInteger(1u));
@@ -5764,8 +5764,8 @@ struct PcCpu final : ComputeProgram
                         next_period = max(unsignedInteger(1u), reload);
                         low_ticks = select(mode == 2u, 1u, (next_period.get() >> 1u));
                         auto rest = ticks - count;
-                        auto duty = next_period.get() - low_ticks.get();
-                        high = high.get() + ((wgslDiv(rest, next_period.get()) * duty) + min(wgslMod(rest, next_period.get()), duty));
+                        auto duty = var(next_period.get() - low_ticks.get());
+                        high = high.get() + ((wgslDiv(rest, next_period.get()) * duty.get()) + min(wgslMod(rest, next_period.get()), duty.get()));
                         remaining = next_period.get() - wgslMod(rest, next_period.get());
                     });
                 return SpeakerStep {remaining.get(), next_period.get(), select(remaining.get() > low_ticks.get(), unsignedInteger(1u), unsignedInteger(0u)), select(enabled, (toFloat(high.get()) / toFloat(ticks)), 0.5f)};
@@ -5775,14 +5775,14 @@ struct PcCpu final : ComputeProgram
             "pit_step_sample",
             [&](Bool use_bitbang_accum) -> Float
             {
-                auto acc = h[Layout::HotState::p_pit_acc] + 0x1234DEu;
-                auto pit_ticks = acc / 0xBB80u;
-                write(h, unsignedInteger(Layout::HotState::p_pit_acc), acc - (pit_ticks * 0xBB80u));
+                auto acc = var(h[Layout::HotState::p_pit_acc] + 0x1234DEu);
+                auto pit_ticks = acc.get() / 0xBB80u;
+                write(h, unsignedInteger(Layout::HotState::p_pit_acc), acc.get() - (pit_ticks * 0xBB80u));
                 ifThen(h[Layout::HotState::p_pit_c0] <= pit_ticks,
                     [&]
                     {
-                        auto r0 = max(h[Layout::HotState::p_pit_r0], 1u);
-                        write(h, unsignedInteger(Layout::HotState::p_pit_c0), r0 - wgslMod(pit_ticks - h[Layout::HotState::p_pit_c0], r0));
+                        auto r0 = var(max(h[Layout::HotState::p_pit_r0], 1u));
+                        write(h, unsignedInteger(Layout::HotState::p_pit_c0), r0.get() - wgslMod(pit_ticks - h[Layout::HotState::p_pit_c0], r0.get()));
                         pic_raise_irq(unsignedInteger(0u));
                     },
                     [&]
@@ -5792,18 +5792,18 @@ struct PcCpu final : ComputeProgram
                 ifThen(h[Layout::HotState::p_pit_c1] <= pit_ticks,
                     [&]
                     {
-                        auto r1 = max(h[Layout::HotState::p_pit_r1], 1u);
-                        write(h, unsignedInteger(Layout::HotState::p_pit_c1), r1 - wgslMod(pit_ticks - h[Layout::HotState::p_pit_c1], r1));
+                        auto r1 = var(max(h[Layout::HotState::p_pit_r1], 1u));
+                        write(h, unsignedInteger(Layout::HotState::p_pit_c1), r1.get() - wgslMod(pit_ticks - h[Layout::HotState::p_pit_c1], r1.get()));
                     },
                     [&]
                     {
                         write(h, unsignedInteger(Layout::HotState::p_pit_c1), h[Layout::HotState::p_pit_c1] - pit_ticks);
                     });
-                auto pulse = speaker_step(pit_ticks, h[Layout::HotState::p_port61], h[Layout::HotState::p_pit_m2], h[Layout::HotState::p_pit_r2], h[Layout::HotState::p_pit_c2], h[Layout::HotState::p_pit2_period], h[Layout::HotState::p_pit_o2]);
-                write(h, unsignedInteger(Layout::HotState::p_pit_c2), pulse.count);
-                write(h, unsignedInteger(Layout::HotState::p_pit2_period), pulse.period);
-                write(h, unsignedInteger(Layout::HotState::p_pit_o2), pulse.level);
-                auto raw_sample = var(pulse.sample_);
+                auto pulse = var(speaker_step(pit_ticks, h[Layout::HotState::p_port61], h[Layout::HotState::p_pit_m2], h[Layout::HotState::p_pit_r2], h[Layout::HotState::p_pit_c2], h[Layout::HotState::p_pit2_period], h[Layout::HotState::p_pit_o2]));
+                write(h, unsignedInteger(Layout::HotState::p_pit_c2), pulse.get().count);
+                write(h, unsignedInteger(Layout::HotState::p_pit2_period), pulse.get().period);
+                write(h, unsignedInteger(Layout::HotState::p_pit_o2), pulse.get().level);
+                auto raw_sample = var(pulse.get().sample_);
                 ifThen(use_bitbang_accum && ((h[Layout::HotState::p_port61] & 1u) == 0u),
                     [&]
                     {
@@ -5811,13 +5811,13 @@ struct PcCpu final : ComputeProgram
                         spk_flush_partial();
                         raw_sample = clamp(asFloat(h[Layout::HotState::g_spk_accum]), constant(0.0f), constant(1.0f));
                     });
-                auto centered = (raw_sample.get() - 0.5f) * 0.65f;
-                auto hp = (centered - asFloat(h[Layout::HotState::p_spk_hp_x])) + (0.996f * asFloat(h[Layout::HotState::p_spk_hp_y]));
-                write(h, unsignedInteger(Layout::HotState::p_spk_hp_x), asUInt(centered));
-                write(h, unsignedInteger(Layout::HotState::p_spk_hp_y), asUInt(hp));
-                auto lp = asFloat(h[Layout::HotState::p_spk_lp]) + (0.35f * (hp - asFloat(h[Layout::HotState::p_spk_lp])));
-                write(h, unsignedInteger(Layout::HotState::p_spk_lp), asUInt(lp));
-                return clamp(lp, constant(-0.95f), constant(0.95f));
+                auto centered = var((raw_sample.get() - 0.5f) * 0.65f);
+                auto hp = var((centered.get() - asFloat(h[Layout::HotState::p_spk_hp_x])) + (0.996f * asFloat(h[Layout::HotState::p_spk_hp_y])));
+                write(h, unsignedInteger(Layout::HotState::p_spk_hp_x), asUInt(centered.get()));
+                write(h, unsignedInteger(Layout::HotState::p_spk_hp_y), asUInt(hp.get()));
+                auto lp = var(asFloat(h[Layout::HotState::p_spk_lp]) + (0.35f * (hp.get() - asFloat(h[Layout::HotState::p_spk_lp]))));
+                write(h, unsignedInteger(Layout::HotState::p_spk_lp), asUInt(lp.get()));
+                return clamp(lp.get(), constant(-0.95f), constant(0.95f));
             });
 
         auto ingest_key = function<void(UInt)>(
@@ -5967,11 +5967,11 @@ struct PcCpu final : ComputeProgram
                 write(st, Layout::PcState::rtc_dow, inp[Layout::InputFrame::weekday] + 1u);
                 write(st, Layout::PcState::vga_frame_counter, st[Layout::PcState::pace + Layout::Pacing::frame]);
                 write(st, Layout::PcState::pace + Layout::Pacing::frame, st[Layout::PcState::pace + Layout::Pacing::frame] + 1u);
-                auto start = (st[Layout::PcState::vga_cr + 12u] << 8u) | st[Layout::PcState::vga_cr + 13u];
-                ifThen(start != st[Layout::PcState::display_start],
+                auto start = var((st[Layout::PcState::vga_cr + 12u] << 8u) | st[Layout::PcState::vga_cr + 13u]);
+                ifThen(start.get() != st[Layout::PcState::display_start],
                     [&]
                     {
-                        write(st, Layout::PcState::display_start, start);
+                        write(st, Layout::PcState::display_start, start.get());
                         write(st, Layout::PcState::display_changes, st[Layout::PcState::display_changes] + 1u);
                     });
                 write(st, Layout::PcState::floppy_sectors, inp[Layout::InputFrame::floppy_bytes] / 0x200u);
@@ -6027,20 +6027,20 @@ struct PcCpu final : ComputeProgram
                         ifThen(inp[Layout::InputFrame::mouse_has_move] != 0u,
                             [&]
                             {
-                                auto span_x = max(toInt(st[Layout::PcState::mouse_max_x]) - toInt(st[Layout::PcState::mouse_min_x]), 1);
-                                auto span_y = max(toInt(st[Layout::PcState::mouse_max_y]) - toInt(st[Layout::PcState::mouse_min_y]), 1);
-                                auto nx = toInt(st[Layout::PcState::mouse_min_x]) + toInt((inp[Layout::InputFrame::mouse_abs_x] * toUInt(span_x)) / 0xFFFFu);
-                                auto ny = toInt(st[Layout::PcState::mouse_min_y]) + toInt((inp[Layout::InputFrame::mouse_abs_y] * toUInt(span_y)) / 0xFFFFu);
-                                dx = nx - toInt(st[Layout::PcState::mouse_x]);
-                                dy = ny - toInt(st[Layout::PcState::mouse_y]);
-                                write(st, Layout::PcState::mouse_x, toUInt(min(max(nx, toInt(st[Layout::PcState::mouse_min_x])), toInt(st[Layout::PcState::mouse_max_x]))));
-                                write(st, Layout::PcState::mouse_y, toUInt(min(max(ny, toInt(st[Layout::PcState::mouse_min_y])), toInt(st[Layout::PcState::mouse_max_y]))));
+                                auto span_x = var(max(toInt(st[Layout::PcState::mouse_max_x]) - toInt(st[Layout::PcState::mouse_min_x]), 1));
+                                auto span_y = var(max(toInt(st[Layout::PcState::mouse_max_y]) - toInt(st[Layout::PcState::mouse_min_y]), 1));
+                                auto nx = var(toInt(st[Layout::PcState::mouse_min_x]) + toInt((inp[Layout::InputFrame::mouse_abs_x] * toUInt(span_x.get())) / 0xFFFFu));
+                                auto ny = var(toInt(st[Layout::PcState::mouse_min_y]) + toInt((inp[Layout::InputFrame::mouse_abs_y] * toUInt(span_y.get())) / 0xFFFFu));
+                                dx = nx.get() - toInt(st[Layout::PcState::mouse_x]);
+                                dy = ny.get() - toInt(st[Layout::PcState::mouse_y]);
+                                write(st, Layout::PcState::mouse_x, toUInt(min(max(nx.get(), toInt(st[Layout::PcState::mouse_min_x])), toInt(st[Layout::PcState::mouse_max_x]))));
+                                write(st, Layout::PcState::mouse_y, toUInt(min(max(ny.get(), toInt(st[Layout::PcState::mouse_min_y])), toInt(st[Layout::PcState::mouse_max_y]))));
                             });
                     });
                 write(st, Layout::PcState::mouse_mickey_x, toUInt(toInt(st[Layout::PcState::mouse_mickey_x]) + dx.get()));
                 write(st, Layout::PcState::mouse_mickey_y, toUInt(toInt(st[Layout::PcState::mouse_mickey_y]) + dy.get()));
                 auto new_btn = inp[Layout::InputFrame::mouse_buttons] & 7u;
-                auto old_btn = st[Layout::PcState::mouse_prev_buttons] & 7u;
+                auto old_btn = var(st[Layout::PcState::mouse_prev_buttons] & 7u);
                 write(st, Layout::PcState::mouse_buttons, new_btn);
                 {
                     auto b = var(0u);
@@ -6051,15 +6051,15 @@ struct PcCpu final : ComputeProgram
                         },
                         [&]
                         {
-                            auto mask = wgslShl(unsignedInteger(1u), b.get());
-                            ifThen(((old_btn & mask) == 0u) && ((new_btn & mask) != 0u),
+                            auto mask = var(wgslShl(unsignedInteger(1u), b.get()));
+                            ifThen(((old_btn.get() & mask.get()) == 0u) && ((new_btn & mask.get()) != 0u),
                                 [&]
                                 {
                                     write(st, b.get() + Layout::PcState::mouse_press_cnt, st[b.get() + Layout::PcState::mouse_press_cnt] + 1u);
                                     write(st, b.get() + Layout::PcState::mouse_press_x, toUInt(toInt(st[Layout::PcState::mouse_x])));
                                     write(st, b.get() + Layout::PcState::mouse_press_y, toUInt(toInt(st[Layout::PcState::mouse_y])));
                                 });
-                            ifThen(((old_btn & mask) != 0u) && ((new_btn & mask) == 0u),
+                            ifThen(((old_btn.get() & mask.get()) != 0u) && ((new_btn & mask.get()) == 0u),
                                 [&]
                                 {
                                     write(st, b.get() + Layout::PcState::mouse_rel_cnt, st[b.get() + Layout::PcState::mouse_rel_cnt] + 1u);
@@ -6068,7 +6068,7 @@ struct PcCpu final : ComputeProgram
                                 });
                         });
                 }
-                ifThen(((dx.get() != 0) || (dy.get() != 0)) || (new_btn != old_btn),
+                ifThen(((dx.get() != 0) || (dy.get() != 0)) || (new_btn != old_btn.get()),
                     [&]
                     {
                         send_ms_serial_mouse_packet(dx.get(), dy.get(), new_btn);
@@ -6136,8 +6136,8 @@ struct PcCpu final : ComputeProgram
                     }));
                     switchOn(alu, cases1);
                 }
-                auto f = ((((((flags_in & 0xFFFFF72Au) | select((res.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(res.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(res.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf.get(), unsignedInteger(F_CF), unsignedInteger(0u))) | select(of_f.get(), unsignedInteger(F_OF), unsignedInteger(0u))) | select(af.get(), unsignedInteger(F_AF), unsignedInteger(0u));
-                return uint2(res.get(), f);
+                auto f = var(((((((flags_in & 0xFFFFF72Au) | select((res.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(res.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(res.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf.get(), unsignedInteger(F_CF), unsignedInteger(0u))) | select(of_f.get(), unsignedInteger(F_OF), unsignedInteger(0u))) | select(af.get(), unsignedInteger(F_AF), unsignedInteger(0u)));
+                return uint2(res.get(), f.get());
             });
 
         auto fast_eval_cc = function<Bool(UInt, UInt)>(
@@ -6275,8 +6275,8 @@ struct PcCpu final : ComputeProgram
             "fr8",
             [&](UInt idx) -> UInt
             {
-                auto r = h[(idx & 3u) + Layout::HotState::p_regs];
-                return select(idx >= 4u, ((r >> 8u) & 255u), (r & 255u));
+                auto r = var(h[(idx & 3u) + Layout::HotState::p_regs]);
+                return select(idx >= 4u, ((r.get() >> 8u) & 255u), (r.get() & 255u));
             });
 
         auto fw8 = function<void(UInt, UInt)>(
@@ -6284,8 +6284,8 @@ struct PcCpu final : ComputeProgram
             [&](UInt idx, UInt v)
             {
                 auto ri = idx & 3u;
-                auto r = h[ri + Layout::HotState::p_regs];
-                write(h, ri + Layout::HotState::p_regs, select(idx >= 4u, ((r & 255u) | ((v & 255u) << 8u)), ((r & 0xFF00u) | (v & 255u))));
+                auto r = var(h[ri + Layout::HotState::p_regs]);
+                write(h, ri + Layout::HotState::p_regs, select(idx >= 4u, ((r.get() & 255u) | ((v & 255u) << 8u)), ((r.get() & 0xFF00u) | (v & 255u))));
             });
 
         auto f_ea = function<UInt3(UInt, UInt, UInt, Int, UInt, UInt)>(
@@ -6375,8 +6375,8 @@ struct PcCpu final : ComputeProgram
             {
                 auto is16 = (lf_kind == 2u) || (lf_kind == 4u);
                 auto fl_in = (flags & 0xFFFFFFFEu) | lf_cf_in;
-                auto af = fast_alu_flags(lf_op, lf_a, lf_b, is16, fl_in);
-                return select(lf_kind >= 3u, ((af.y() & 0xFFFFFFFEu) | lf_cf_in), af.y());
+                auto af = var(fast_alu_flags(lf_op, lf_a, lf_b, is16, fl_in));
+                return select(lf_kind >= 3u, ((af.get().y() & 0xFFFFFFFEu) | lf_cf_in), af.get().y());
             });
 
         auto run_fast_burst = function<UInt2(UInt, UInt)>(
@@ -6386,9 +6386,9 @@ struct PcCpu final : ComputeProgram
                 auto ip = var(h[Layout::HotState::p_ip]);
                 auto flags = var(h[Layout::HotState::p_flags]);
                 auto cs_base = var(h[Layout::HotState::p_sbase + 1u]);
-                auto ss_base = h[Layout::HotState::p_sbase + 2u];
+                auto ss_base = var(h[Layout::HotState::p_sbase + 2u]);
                 auto ds_base = var(h[Layout::HotState::p_sbase + 3u]);
-                auto is_m13 = (((st[Layout::PcState::vga_sr + 4u] & 8u) != 0u) && ((st[Layout::PcState::vga_sr + 2u] & 15u) == 15u)) && (((st[Layout::PcState::vga_gc + 6u] >> 2u) & 3u) <= 1u);
+                auto is_m13 = var((((st[Layout::PcState::vga_sr + 4u] & 8u) != 0u) && ((st[Layout::PcState::vga_sr + 2u] & 15u) == 15u)) && (((st[Layout::PcState::vga_gc + 6u] >> 2u) & 3u) <= 1u));
                 auto fcyc = var(0u);
                 auto finsts = var(0u);
                 auto lf_kind = var(0u);
@@ -6405,14 +6405,14 @@ struct PcCpu final : ComputeProgram
                             {
                                 breakLoop();
                             });
-                        auto iaddr0 = (cs_base.get() + ip.get()) & 0xFFFFFu;
-                        ifThen(((iaddr0 >= 0x9FFF8u) && (iaddr0 < 0xC0000u)) || (iaddr0 >= 0xFFFF8u),
+                        auto iaddr0 = var((cs_base.get() + ip.get()) & 0xFFFFFu);
+                        ifThen(((iaddr0.get() >= 0x9FFF8u) && (iaddr0.get() < 0xC0000u)) || (iaddr0.get() >= 0xFFFF8u),
                             [&]
                             {
                                 breakLoop();
                             });
-                        auto wi0 = iaddr0 >> 2u;
-                        auto sh0 = (iaddr0 & 3u) * 8u;
+                        auto wi0 = iaddr0.get() >> 2u;
+                        auto sh0 = (iaddr0.get() & 3u) * 8u;
                         auto ib = var(mem[wi0]);
                         ifThen(sh0 != 0u,
                             [&]
@@ -6427,9 +6427,9 @@ struct PcCpu final : ComputeProgram
                             {
                                 seg_ovr = toInt((op.get() >> 3u) & 3u);
                                 pfx_len = 1u;
-                                auto i1 = ((cs_base.get() + ip.get()) + 1u) & 0xFFFFFu;
-                                auto wi1 = i1 >> 2u;
-                                auto sh1 = (i1 & 3u) * 8u;
+                                auto i1 = var(((cs_base.get() + ip.get()) + 1u) & 0xFFFFFu);
+                                auto wi1 = i1.get() >> 2u;
+                                auto sh1 = (i1.get() & 3u) * 8u;
                                 ib = mem[wi1];
                                 ifThen(sh1 != 0u,
                                     [&]
@@ -6455,16 +6455,16 @@ struct PcCpu final : ComputeProgram
                             cases1.add(caseOf({0, 1, 2, 3}, [&]
                             {
                                 auto wgsl2edsl_brk1 = var(false);
-                                auto sub = op.get() & 7u;
-                                ifThen(sub < 4u,
+                                auto sub = var(op.get() & 7u);
+                                ifThen(sub.get() < 4u,
                                     [&]
                                     {
-                                        auto m = (ib.get() >> 8u) & 255u;
-                                        auto mf = m >> 6u;
-                                        auto rf = (m >> 3u) & 7u;
-                                        auto rmf = m & 7u;
-                                        auto is16 = (sub & 1u) != 0u;
-                                        auto to_reg = (sub & 2u) != 0u;
+                                        auto m = var((ib.get() >> 8u) & 255u);
+                                        auto mf = m.get() >> 6u;
+                                        auto rf = (m.get() >> 3u) & 7u;
+                                        auto rmf = m.get() & 7u;
+                                        auto is16 = (sub.get() & 1u) != 0u;
+                                        auto to_reg = (sub.get() & 2u) != 0u;
                                         alu_op_c = (op.get() >> 3u) & 7u;
                                         do_alu = select(is16, unsignedInteger(2u), unsignedInteger(1u));
                                         auto rmv = var(0u);
@@ -6485,13 +6485,13 @@ struct PcCpu final : ComputeProgram
                                             },
                                             [&]
                                             {
-                                                auto ea = f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base);
-                                                eap = (ea.x() + ea.y()) & 0xFFFFFu;
-                                                ilen = ea.z();
+                                                auto ea = var(f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base.get()));
+                                                eap = (ea.get().x() + ea.get().y()) & 0xFFFFFu;
+                                                ilen = ea.get().z();
                                                 ifThen(is16,
                                                     [&]
                                                     {
-                                                        ifThen((ea.y() == 0xFFFFu) || ((((!to_reg && (alu_op_c.get() != 7u)) && (eap.get() >= 0x9FFFFu)) || ((eap.get() >= 0x9FFFFu) && (eap.get() < 0xC0000u))) || (eap.get() >= 0xFFFFFu)),
+                                                        ifThen((ea.get().y() == 0xFFFFu) || ((((!to_reg && (alu_op_c.get() != 7u)) && (eap.get() >= 0x9FFFFu)) || ((eap.get() >= 0x9FFFFu) && (eap.get() < 0xC0000u))) || (eap.get() >= 0xFFFFFu)),
                                                             [&]
                                                             {
                                                                 cold = true;
@@ -6521,11 +6521,11 @@ struct PcCpu final : ComputeProgram
                                         ifThen(!wgsl2edsl_brk1.get(),
                                             [&]
                                             {
-                                                auto rv = select(is16, h[rf + Layout::HotState::p_regs], fr8(rf));
+                                                auto rv = var(select(is16, h[rf + Layout::HotState::p_regs], fr8(rf)));
                                                 ifThen(to_reg,
                                                     [&]
                                                     {
-                                                        alu_a = rv;
+                                                        alu_a = rv.get();
                                                         alu_b = rmv.get();
                                                         ifThen(alu_op_c.get() != 7u,
                                                             [&]
@@ -6537,7 +6537,7 @@ struct PcCpu final : ComputeProgram
                                                     [&]
                                                     {
                                                         alu_a = rmv.get();
-                                                        alu_b = rv;
+                                                        alu_b = rv.get();
                                                         ifThen(alu_op_c.get() != 7u,
                                                             [&]
                                                             {
@@ -6560,10 +6560,10 @@ struct PcCpu final : ComputeProgram
                                     },
                                     [&]
                                     {
-                                        ifThen(sub < 6u,
+                                        ifThen(sub.get() < 6u,
                                             [&]
                                             {
-                                                auto is16 = sub == 5u;
+                                                auto is16 = sub.get() == 5u;
                                                 alu_op_c = (op.get() >> 3u) & 7u;
                                                 do_alu = select(is16, unsignedInteger(2u), unsignedInteger(1u));
                                                 ifThen(is16,
@@ -6592,9 +6592,9 @@ struct PcCpu final : ComputeProgram
                                                 ifThen((((op.get() == 6u) || (op.get() == 14u)) || (op.get() == 22u)) || (op.get() == 30u),
                                                     [&]
                                                     {
-                                                        auto nsp = (h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu;
-                                                        auto p = (ss_base + nsp) & 0xFFFFFu;
-                                                        ifThen((nsp == 0xFFFFu) || (p >= 0x9FFFFu),
+                                                        auto nsp = var((h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu);
+                                                        auto p = (ss_base.get() + nsp.get()) & 0xFFFFFu;
+                                                        ifThen((nsp.get() == 0xFFFFu) || (p >= 0x9FFFFu),
                                                             [&]
                                                             {
                                                                 cold = true;
@@ -6604,7 +6604,7 @@ struct PcCpu final : ComputeProgram
                                                             [&]
                                                             {
                                                                 fm_w16(p, h[((op.get() >> 3u) & 3u) + Layout::HotState::p_sregs]);
-                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp);
+                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp.get());
                                                                 ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
                                                                 fcyc = fcyc.get() + 4u;
                                                             });
@@ -6614,9 +6614,9 @@ struct PcCpu final : ComputeProgram
                                                         ifThen((op.get() == 7u) || (op.get() == 31u),
                                                             [&]
                                                             {
-                                                                auto sp = h[Layout::HotState::p_regs + 4u];
-                                                                auto p = (ss_base + sp) & 0xFFFFFu;
-                                                                ifThen(((sp == 0xFFFFu) || ((p >= 0x9FFFFu) && (p < 0xC0000u))) || (p >= 0xFFFFFu),
+                                                                auto sp = var(h[Layout::HotState::p_regs + 4u]);
+                                                                auto p = (ss_base.get() + sp.get()) & 0xFFFFFu;
+                                                                ifThen(((sp.get() == 0xFFFFu) || ((p >= 0x9FFFFu) && (p < 0xC0000u))) || (p >= 0xFFFFFu),
                                                                     [&]
                                                                     {
                                                                         cold = true;
@@ -6625,13 +6625,13 @@ struct PcCpu final : ComputeProgram
                                                                 ifThen(!wgsl2edsl_brk1.get(),
                                                                     [&]
                                                                     {
-                                                                        auto v = fm_r16(p);
-                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (sp + 2u) & 0xFFFFu);
-                                                                        auto sr = (op.get() >> 3u) & 3u;
-                                                                        write(h, sr + Layout::HotState::p_sregs, v);
-                                                                        auto b = v << 4u;
-                                                                        write(h, sr + Layout::HotState::p_sbase, b);
-                                                                        ifThen(sr == 3u,
+                                                                        auto v = var(fm_r16(p));
+                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (sp.get() + 2u) & 0xFFFFu);
+                                                                        auto sr = var((op.get() >> 3u) & 3u);
+                                                                        write(h, sr.get() + Layout::HotState::p_sregs, v.get());
+                                                                        auto b = v.get() << 4u;
+                                                                        write(h, sr.get() + Layout::HotState::p_sbase, b);
+                                                                        ifThen(sr.get() == 3u,
                                                                             [&]
                                                                             {
                                                                                 ds_base = b;
@@ -6650,26 +6650,26 @@ struct PcCpu final : ComputeProgram
                             }));
                             cases1.add(caseOf(4, [&]
                             {
-                                auto idx = op.get() & 7u;
+                                auto idx = var(op.get() & 7u);
                                 alu_op_c = select(op.get() >= 72u, unsignedInteger(5u), unsignedInteger(0u));
-                                alu_a = h[idx + Layout::HotState::p_regs];
+                                alu_a = h[idx.get() + Layout::HotState::p_regs];
                                 alu_b = 1u;
                                 do_alu = 4u;
                                 wb_kind = 2u;
-                                wb_dst = idx;
+                                wb_dst = idx.get();
                                 ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
                                 fcyc = fcyc.get() + 2u;
                             }));
                             cases1.add(caseOf(5, [&]
                             {
                                 auto wgsl2edsl_brk2 = var(false);
-                                auto idx = op.get() & 7u;
+                                auto idx = var(op.get() & 7u);
                                 ifThen(op.get() < 88u,
                                     [&]
                                     {
-                                        auto nsp = (h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu;
-                                        auto p = (ss_base + nsp) & 0xFFFFFu;
-                                        ifThen((nsp == 0xFFFFu) || (p >= 0x9FFFFu),
+                                        auto nsp = var((h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu);
+                                        auto p = (ss_base.get() + nsp.get()) & 0xFFFFFu;
+                                        ifThen((nsp.get() == 0xFFFFu) || (p >= 0x9FFFFu),
                                             [&]
                                             {
                                                 cold = true;
@@ -6678,15 +6678,15 @@ struct PcCpu final : ComputeProgram
                                         ifThen(!wgsl2edsl_brk2.get(),
                                             [&]
                                             {
-                                                fm_w16(p, h[idx + Layout::HotState::p_regs]);
-                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp);
+                                                fm_w16(p, h[idx.get() + Layout::HotState::p_regs]);
+                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp.get());
                                             });
                                     },
                                     [&]
                                     {
-                                        auto sp = h[Layout::HotState::p_regs + 4u];
-                                        auto p = (ss_base + sp) & 0xFFFFFu;
-                                        ifThen(((sp == 0xFFFFu) || ((p >= 0x9FFFFu) && (p < 0xC0000u))) || (p >= 0xFFFFFu),
+                                        auto sp = var(h[Layout::HotState::p_regs + 4u]);
+                                        auto p = (ss_base.get() + sp.get()) & 0xFFFFFu;
+                                        ifThen(((sp.get() == 0xFFFFu) || ((p >= 0x9FFFFu) && (p < 0xC0000u))) || (p >= 0xFFFFFu),
                                             [&]
                                             {
                                                 cold = true;
@@ -6695,8 +6695,8 @@ struct PcCpu final : ComputeProgram
                                         ifThen(!wgsl2edsl_brk2.get(),
                                             [&]
                                             {
-                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (sp + 2u) & 0xFFFFu);
-                                                write(h, idx + Layout::HotState::p_regs, fm_r16(p));
+                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (sp.get() + 2u) & 0xFFFFu);
+                                                write(h, idx.get() + Layout::HotState::p_regs, fm_r16(p));
                                             });
                                     });
                                 ifThen(!wgsl2edsl_brk2.get(),
@@ -6708,14 +6708,14 @@ struct PcCpu final : ComputeProgram
                             }));
                             cases1.add(caseOf(7, [&]
                             {
-                                auto b = (ib.get() >> 8u) & 255u;
+                                auto b = var((ib.get() >> 8u) & 255u);
                                 ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
                                 auto taken = var(false);
                                 ifThen((op.get() == 116u) || (op.get() == 117u),
                                     [&]
                                     {
-                                        auto zf = select(lf_kind.get() != 0u, (lf_res.get() == 0u), ((flags.get() & F_ZF) != 0u));
-                                        taken = select(op.get() == 117u, !zf, zf);
+                                        auto zf = var(select(lf_kind.get() != 0u, (lf_res.get() == 0u), ((flags.get() & F_ZF) != 0u)));
+                                        taken = select(op.get() == 117u, !zf.get(), zf.get());
                                     },
                                     [&]
                                     {
@@ -6730,7 +6730,7 @@ struct PcCpu final : ComputeProgram
                                 ifThen(taken.get(),
                                     [&]
                                     {
-                                        ip = (ip.get() + select((b & 128u) != 0u, (b | 0xFF00u), b)) & 0xFFFFu;
+                                        ip = (ip.get() + select((b.get() & 128u) != 0u, (b.get() | 0xFF00u), b.get())) & 0xFFFFu;
                                         fcyc = fcyc.get() + 6u;
                                     },
                                     [&]
@@ -6741,22 +6741,22 @@ struct PcCpu final : ComputeProgram
                             cases1.add(caseOf(8, [&]
                             {
                                 auto wgsl2edsl_brk3 = var(false);
-                                auto m = (ib.get() >> 8u) & 255u;
-                                auto mf = m >> 6u;
-                                auto rf = (m >> 3u) & 7u;
-                                auto rmf = m & 7u;
+                                auto m = var((ib.get() >> 8u) & 255u);
+                                auto mf = m.get() >> 6u;
+                                auto rf = (m.get() >> 3u) & 7u;
+                                auto rmf = m.get() & 7u;
                                 auto ilen = var(2u);
                                 auto eap = var(0u);
                                 auto eao = var(0u);
                                 ifThen(mf != 3u,
                                     [&]
                                     {
-                                        auto ea = f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base);
-                                        eap = (ea.x() + ea.y()) & 0xFFFFFu;
-                                        eao = ea.y();
-                                        ilen = ea.z();
-                                        auto m13_ok = is_m13 && ((((op.get() == 136u) && (eap.get() >= 0xA0000u)) && (eap.get() < 0xB0000u)) || ((((op.get() == 137u) && (eao.get() != 0xFFFFu)) && (eap.get() >= 0xA0000u)) && (eap.get() <= 0xAFFFEu)));
-                                        ifThen(((op.get() != 141u) && !m13_ok) && (((eao.get() == 0xFFFFu) || ((eap.get() >= 0x9FFFFu) && (eap.get() < 0xC0000u))) || (eap.get() >= 0xFFFFFu)),
+                                        auto ea = var(f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base.get()));
+                                        eap = (ea.get().x() + ea.get().y()) & 0xFFFFFu;
+                                        eao = ea.get().y();
+                                        ilen = ea.get().z();
+                                        auto m13_ok = var(is_m13.get() && ((((op.get() == 136u) && (eap.get() >= 0xA0000u)) && (eap.get() < 0xB0000u)) || ((((op.get() == 137u) && (eao.get() != 0xFFFFu)) && (eap.get() >= 0xA0000u)) && (eap.get() <= 0xAFFFEu))));
+                                        ifThen(((op.get() != 141u) && !m13_ok.get()) && (((eao.get() == 0xFFFFu) || ((eap.get() >= 0x9FFFFu) && (eap.get() < 0xC0000u))) || (eap.get() >= 0xFFFFFu)),
                                             [&]
                                             {
                                                 cold = true;
@@ -6769,16 +6769,16 @@ struct PcCpu final : ComputeProgram
                                         ifThen((op.get() >= 136u) && (op.get() <= 139u),
                                             [&]
                                             {
-                                                auto is16 = (op.get() & 1u) != 0u;
-                                                auto to_reg = (op.get() & 2u) != 0u;
-                                                ifThen(to_reg,
+                                                auto is16 = var((op.get() & 1u) != 0u);
+                                                auto to_reg = var((op.get() & 2u) != 0u);
+                                                ifThen(to_reg.get(),
                                                     [&]
                                                     {
                                                         auto v = var(0u);
                                                         ifThen(mf == 3u,
                                                             [&]
                                                             {
-                                                                ifThen(is16,
+                                                                ifThen(is16.get(),
                                                                     [&]
                                                                     {
                                                                         v = h[rmf + Layout::HotState::p_regs];
@@ -6790,7 +6790,7 @@ struct PcCpu final : ComputeProgram
                                                             },
                                                             [&]
                                                             {
-                                                                ifThen(is16,
+                                                                ifThen(is16.get(),
                                                                     [&]
                                                                     {
                                                                         v = fm_r16(eap.get());
@@ -6800,7 +6800,7 @@ struct PcCpu final : ComputeProgram
                                                                         v = fm_r8(eap.get());
                                                                     });
                                                             });
-                                                        ifThen(is16,
+                                                        ifThen(is16.get(),
                                                             [&]
                                                             {
                                                                 write(h, rf + Layout::HotState::p_regs, v.get());
@@ -6812,40 +6812,40 @@ struct PcCpu final : ComputeProgram
                                                     },
                                                     [&]
                                                     {
-                                                        auto v = select(is16, h[rf + Layout::HotState::p_regs], fr8(rf));
+                                                        auto v = var(select(is16.get(), h[rf + Layout::HotState::p_regs], fr8(rf)));
                                                         ifThen(mf == 3u,
                                                             [&]
                                                             {
-                                                                ifThen(is16,
+                                                                ifThen(is16.get(),
                                                                     [&]
                                                                     {
-                                                                        write(h, rmf + Layout::HotState::p_regs, v);
+                                                                        write(h, rmf + Layout::HotState::p_regs, v.get());
                                                                     },
                                                                     [&]
                                                                     {
-                                                                        fw8(rmf, v);
+                                                                        fw8(rmf, v.get());
                                                                     });
                                                             },
                                                             [&]
                                                             {
-                                                                ifThen(((is_m13 && (eap.get() >= 0xA0000u)) && (eap.get() < 0xB0000u)) && (!is16 || (eap.get() <= 0xAFFFEu)),
+                                                                ifThen(((is_m13.get() && (eap.get() >= 0xA0000u)) && (eap.get() < 0xB0000u)) && (!is16.get() || (eap.get() <= 0xAFFFEu)),
                                                                     [&]
                                                                     {
-                                                                        ifThen(is16,
+                                                                        ifThen(is16.get(),
                                                                             [&]
                                                                             {
-                                                                                fvga13_w16(eap.get() - 0xA0000u, v);
+                                                                                fvga13_w16(eap.get() - 0xA0000u, v.get());
                                                                             },
                                                                             [&]
                                                                             {
-                                                                                fvga13_w8(eap.get() - 0xA0000u, v);
+                                                                                fvga13_w8(eap.get() - 0xA0000u, v.get());
                                                                             });
                                                                         write(h, unsignedInteger(Layout::HotState::p_3da_polls), unsignedInteger(0u));
                                                                         write(h, unsignedInteger(Layout::HotState::p_idle_polls), unsignedInteger(0u));
                                                                     },
                                                                     [&]
                                                                     {
-                                                                        ifThen((is16 && (eap.get() >= 0x9FFFFu)) || (!is16 && (eap.get() >= 0xA0000u)),
+                                                                        ifThen((is16.get() && (eap.get() >= 0x9FFFFu)) || (!is16.get() && (eap.get() >= 0xA0000u)),
                                                                             [&]
                                                                             {
                                                                                 cold = true;
@@ -6854,14 +6854,14 @@ struct PcCpu final : ComputeProgram
                                                                         ifThen(!wgsl2edsl_brk3.get(),
                                                                             [&]
                                                                             {
-                                                                                ifThen(is16,
+                                                                                ifThen(is16.get(),
                                                                                     [&]
                                                                                     {
-                                                                                        fm_w16(eap.get(), v);
+                                                                                        fm_w16(eap.get(), v.get());
                                                                                     },
                                                                                     [&]
                                                                                     {
-                                                                                        fm_w8(eap.get(), v);
+                                                                                        fm_w8(eap.get(), v.get());
                                                                                     });
                                                                             });
                                                                     });
@@ -6879,11 +6879,11 @@ struct PcCpu final : ComputeProgram
                                                 ifThen(op.get() <= 131u,
                                                     [&]
                                                     {
-                                                        auto is16 = (op.get() & 1u) != 0u;
-                                                        auto imml = select(op.get() == 129u, unsignedInteger(2u), unsignedInteger(1u));
+                                                        auto is16 = var((op.get() & 1u) != 0u);
+                                                        auto imml = var(select(op.get() == 129u, unsignedInteger(2u), unsignedInteger(1u)));
                                                         alu_op_c = rf;
-                                                        do_alu = select(is16, unsignedInteger(2u), unsignedInteger(1u));
-                                                        ifThen(((mf != 3u) && (alu_op_c.get() != 7u)) && ((is16 && (eap.get() >= 0x9FFFFu)) || (!is16 && (eap.get() >= 0xA0000u))),
+                                                        do_alu = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
+                                                        ifThen(((mf != 3u) && (alu_op_c.get() != 7u)) && ((is16.get() && (eap.get() >= 0x9FFFFu)) || (!is16.get() && (eap.get() >= 0xA0000u))),
                                                             [&]
                                                             {
                                                                 cold = true;
@@ -6893,22 +6893,22 @@ struct PcCpu final : ComputeProgram
                                                             [&]
                                                             {
                                                                 auto imm = var(0u);
-                                                                ifThen((ilen.get() + imml) <= 4u,
+                                                                ifThen((ilen.get() + imml.get()) <= 4u,
                                                                     [&]
                                                                     {
-                                                                        imm = wgslShr(ib.get(), ilen.get() * 8u) & select(imml == 2u, unsignedInteger(0xFFFFu), unsignedInteger(255u));
+                                                                        imm = wgslShr(ib.get(), ilen.get() * 8u) & select(imml.get() == 2u, unsignedInteger(0xFFFFu), unsignedInteger(255u));
                                                                     },
                                                                     [&]
                                                                     {
-                                                                        auto ima = (((cs_base.get() + ip.get()) + pfx_len.get()) + ilen.get()) & 0xFFFFFu;
-                                                                        ifThen(imml == 2u,
+                                                                        auto ima = var((((cs_base.get() + ip.get()) + pfx_len.get()) + ilen.get()) & 0xFFFFFu);
+                                                                        ifThen(imml.get() == 2u,
                                                                             [&]
                                                                             {
-                                                                                imm = fm_r16(ima);
+                                                                                imm = fm_r16(ima.get());
                                                                             },
                                                                             [&]
                                                                             {
-                                                                                imm = fm_r8(ima);
+                                                                                imm = fm_r8(ima.get());
                                                                             });
                                                                     });
                                                                 ifThen(op.get() == 131u,
@@ -6920,7 +6920,7 @@ struct PcCpu final : ComputeProgram
                                                                 ifThen(mf == 3u,
                                                                     [&]
                                                                     {
-                                                                        ifThen(is16,
+                                                                        ifThen(is16.get(),
                                                                             [&]
                                                                             {
                                                                                 alu_a = h[rmf + Layout::HotState::p_regs];
@@ -6932,13 +6932,13 @@ struct PcCpu final : ComputeProgram
                                                                         ifThen(alu_op_c.get() != 7u,
                                                                             [&]
                                                                             {
-                                                                                wb_kind = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                                wb_kind = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
                                                                                 wb_dst = rmf;
                                                                             });
                                                                     },
                                                                     [&]
                                                                     {
-                                                                        ifThen(is16,
+                                                                        ifThen(is16.get(),
                                                                             [&]
                                                                             {
                                                                                 alu_a = fm_r16(eap.get());
@@ -6950,11 +6950,11 @@ struct PcCpu final : ComputeProgram
                                                                         ifThen(alu_op_c.get() != 7u,
                                                                             [&]
                                                                             {
-                                                                                wb_kind = select(is16, unsignedInteger(4u), unsignedInteger(3u));
+                                                                                wb_kind = select(is16.get(), unsignedInteger(4u), unsignedInteger(3u));
                                                                                 wb_dst = eap.get();
                                                                             });
                                                                     });
-                                                                ip = (((ip.get() + pfx_len.get()) + ilen.get()) + imml) & 0xFFFFu;
+                                                                ip = (((ip.get() + pfx_len.get()) + ilen.get()) + imml.get()) & 0xFFFFu;
                                                                 fcyc = fcyc.get() + 3u;
                                                             });
                                                     },
@@ -6963,13 +6963,13 @@ struct PcCpu final : ComputeProgram
                                                         ifThen((op.get() == 132u) || (op.get() == 133u),
                                                             [&]
                                                             {
-                                                                auto is16 = op.get() == 133u;
+                                                                auto is16 = var(op.get() == 133u);
                                                                 alu_op_c = 4u;
-                                                                do_alu = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                do_alu = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
                                                                 ifThen(mf == 3u,
                                                                     [&]
                                                                     {
-                                                                        ifThen(is16,
+                                                                        ifThen(is16.get(),
                                                                             [&]
                                                                             {
                                                                                 alu_a = h[rmf + Layout::HotState::p_regs];
@@ -6981,7 +6981,7 @@ struct PcCpu final : ComputeProgram
                                                                     },
                                                                     [&]
                                                                     {
-                                                                        ifThen(is16,
+                                                                        ifThen(is16.get(),
                                                                             [&]
                                                                             {
                                                                                 alu_a = fm_r16(eap.get());
@@ -6991,7 +6991,7 @@ struct PcCpu final : ComputeProgram
                                                                                 alu_a = fm_r8(eap.get());
                                                                             });
                                                                     });
-                                                                alu_b = select(is16, h[rf + Layout::HotState::p_regs], fr8(rf));
+                                                                alu_b = select(is16.get(), h[rf + Layout::HotState::p_regs], fr8(rf));
                                                                 ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
                                                                 fcyc = fcyc.get() + 3u;
                                                             },
@@ -7009,11 +7009,11 @@ struct PcCpu final : ComputeProgram
                                                                         ifThen(op.get() == 140u,
                                                                             [&]
                                                                             {
-                                                                                auto sv = h[(rf & 3u) + Layout::HotState::p_sregs];
+                                                                                auto sv = var(h[(rf & 3u) + Layout::HotState::p_sregs]);
                                                                                 ifThen(mf == 3u,
                                                                                     [&]
                                                                                     {
-                                                                                        write(h, rmf + Layout::HotState::p_regs, sv);
+                                                                                        write(h, rmf + Layout::HotState::p_regs, sv.get());
                                                                                     },
                                                                                     [&]
                                                                                     {
@@ -7026,7 +7026,7 @@ struct PcCpu final : ComputeProgram
                                                                                         ifThen(!wgsl2edsl_brk3.get(),
                                                                                             [&]
                                                                                             {
-                                                                                                fm_w16(eap.get(), sv);
+                                                                                                fm_w16(eap.get(), sv.get());
                                                                                             });
                                                                                     });
                                                                                 ifThen(!wgsl2edsl_brk3.get(),
@@ -7053,19 +7053,19 @@ struct PcCpu final : ComputeProgram
                                                                                                 v = fm_r16(eap.get());
                                                                                             });
                                                                                         write(h, sr + Layout::HotState::p_sregs, v.get());
-                                                                                        auto b = v.get() << 4u;
-                                                                                        write(h, sr + Layout::HotState::p_sbase, b);
+                                                                                        auto b = var(v.get() << 4u);
+                                                                                        write(h, sr + Layout::HotState::p_sbase, b.get());
                                                                                         ifThen(sr == 3u,
                                                                                             [&]
                                                                                             {
-                                                                                                ds_base = b;
+                                                                                                ds_base = b.get();
                                                                                             },
                                                                                             [&]
                                                                                             {
                                                                                                 ifThen(sr == 1u,
                                                                                                     [&]
                                                                                                     {
-                                                                                                        cs_base = b;
+                                                                                                        cs_base = b.get();
                                                                                                     });
                                                                                             });
                                                                                         ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
@@ -7076,9 +7076,9 @@ struct PcCpu final : ComputeProgram
                                                                                         ifThen(op.get() == 143u,
                                                                                             [&]
                                                                                             {
-                                                                                                auto sp = h[Layout::HotState::p_regs + 4u];
-                                                                                                auto sp_p = (ss_base + sp) & 0xFFFFFu;
-                                                                                                ifThen(((sp == 0xFFFFu) || ((sp_p >= 0x9FFFFu) && (sp_p < 0xC0000u))) || (sp_p >= 0xFFFFFu),
+                                                                                                auto sp = var(h[Layout::HotState::p_regs + 4u]);
+                                                                                                auto sp_p = (ss_base.get() + sp.get()) & 0xFFFFFu;
+                                                                                                ifThen(((sp.get() == 0xFFFFu) || ((sp_p >= 0x9FFFFu) && (sp_p < 0xC0000u))) || (sp_p >= 0xFFFFFu),
                                                                                                     [&]
                                                                                                     {
                                                                                                         cold = true;
@@ -7096,16 +7096,16 @@ struct PcCpu final : ComputeProgram
                                                                                                         ifThen(!wgsl2edsl_brk3.get(),
                                                                                                             [&]
                                                                                                             {
-                                                                                                                auto v = fm_r16(sp_p);
-                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (sp + 2u) & 0xFFFFu);
+                                                                                                                auto v = var(fm_r16(sp_p));
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (sp.get() + 2u) & 0xFFFFu);
                                                                                                                 ifThen(mf == 3u,
                                                                                                                     [&]
                                                                                                                     {
-                                                                                                                        write(h, rmf + Layout::HotState::p_regs, v);
+                                                                                                                        write(h, rmf + Layout::HotState::p_regs, v.get());
                                                                                                                     },
                                                                                                                     [&]
                                                                                                                     {
-                                                                                                                        fm_w16(eap.get(), v);
+                                                                                                                        fm_w16(eap.get(), v.get());
                                                                                                                     });
                                                                                                                 ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
                                                                                                                 fcyc = fcyc.get() + 4u;
@@ -7133,10 +7133,10 @@ struct PcCpu final : ComputeProgram
                                         ifThen(op.get() != 144u,
                                             [&]
                                             {
-                                                auto idx = op.get() & 7u;
-                                                auto t = h[Layout::HotState::p_regs];
-                                                write(h, unsignedInteger(Layout::HotState::p_regs), h[idx + Layout::HotState::p_regs]);
-                                                write(h, idx + Layout::HotState::p_regs, t);
+                                                auto idx = var(op.get() & 7u);
+                                                auto t = var(h[Layout::HotState::p_regs]);
+                                                write(h, unsignedInteger(Layout::HotState::p_regs), h[idx.get() + Layout::HotState::p_regs]);
+                                                write(h, idx.get() + Layout::HotState::p_regs, t.get());
                                             });
                                         ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
                                         fcyc = fcyc.get() + 2u;
@@ -7146,8 +7146,8 @@ struct PcCpu final : ComputeProgram
                                         ifThen(op.get() == 152u,
                                             [&]
                                             {
-                                                auto al = h[Layout::HotState::p_regs] & 255u;
-                                                write(h, unsignedInteger(Layout::HotState::p_regs), select((al & 128u) != 0u, (al | 0xFF00u), al));
+                                                auto al = var(h[Layout::HotState::p_regs] & 255u);
+                                                write(h, unsignedInteger(Layout::HotState::p_regs), select((al.get() & 128u) != 0u, (al.get() | 0xFF00u), al.get()));
                                                 ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
                                                 fcyc = fcyc.get() + 2u;
                                             },
@@ -7165,9 +7165,9 @@ struct PcCpu final : ComputeProgram
                                                         ifThen(op.get() == 156u,
                                                             [&]
                                                             {
-                                                                auto nsp = (h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu;
-                                                                auto p = (ss_base + nsp) & 0xFFFFFu;
-                                                                ifThen((nsp == 0xFFFFu) || (p >= 0x9FFFFu),
+                                                                auto nsp = var((h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu);
+                                                                auto p = (ss_base.get() + nsp.get()) & 0xFFFFFu;
+                                                                ifThen((nsp.get() == 0xFFFFu) || (p >= 0x9FFFFu),
                                                                     [&]
                                                                     {
                                                                         cold = true;
@@ -7183,7 +7183,7 @@ struct PcCpu final : ComputeProgram
                                                                                 lf_kind = 0u;
                                                                             });
                                                                         fm_w16(p, (flags.get() & FLAGS_VALID_MASK) | FLAGS_FIXED_ON);
-                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp);
+                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp.get());
                                                                         ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
                                                                         fcyc = fcyc.get() + 4u;
                                                                     });
@@ -7202,20 +7202,20 @@ struct PcCpu final : ComputeProgram
                                 ifThen(op.get() <= 163u,
                                     [&]
                                     {
-                                        auto off = (ib.get() >> 8u) & 0xFFFFu;
+                                        auto off = var((ib.get() >> 8u) & 0xFFFFu);
                                         auto base = var(ds_base.get());
                                         ifThen(seg_ovr.get() >= 0,
                                             [&]
                                             {
                                                 base = h[toUInt(seg_ovr.get()) + Layout::HotState::p_sbase];
                                             });
-                                        auto p = (base.get() + off) & 0xFFFFFu;
-                                        auto is16 = (op.get() & 1u) != 0u;
-                                        auto is_w = op.get() >= 162u;
-                                        ifThen(is16,
+                                        auto p = var((base.get() + off.get()) & 0xFFFFFu);
+                                        auto is16 = var((op.get() & 1u) != 0u);
+                                        auto is_w = var(op.get() >= 162u);
+                                        ifThen(is16.get(),
                                             [&]
                                             {
-                                                ifThen(((off == 0xFFFFu) || (is_w && (p >= 0x9FFFFu))) || (!is_w && (((p >= 0x9FFFFu) && (p < 0xC0000u)) || (p >= 0xFFFFFu))),
+                                                ifThen(((off.get() == 0xFFFFu) || (is_w.get() && (p.get() >= 0x9FFFFu))) || (!is_w.get() && (((p.get() >= 0x9FFFFu) && (p.get() < 0xC0000u)) || (p.get() >= 0xFFFFFu))),
                                                     [&]
                                                     {
                                                         cold = true;
@@ -7224,20 +7224,20 @@ struct PcCpu final : ComputeProgram
                                                 ifThen(!wgsl2edsl_brk5.get(),
                                                     [&]
                                                     {
-                                                        ifThen(is_w,
+                                                        ifThen(is_w.get(),
                                                             [&]
                                                             {
-                                                                fm_w16(p, h[Layout::HotState::p_regs]);
+                                                                fm_w16(p.get(), h[Layout::HotState::p_regs]);
                                                             },
                                                             [&]
                                                             {
-                                                                write(h, unsignedInteger(Layout::HotState::p_regs), fm_r16(p));
+                                                                write(h, unsignedInteger(Layout::HotState::p_regs), fm_r16(p.get()));
                                                             });
                                                     });
                                             },
                                             [&]
                                             {
-                                                ifThen((is_w && (p >= 0xA0000u)) || ((!is_w && (p >= 0xA0000u)) && (p < 0xC0000u)),
+                                                ifThen((is_w.get() && (p.get() >= 0xA0000u)) || ((!is_w.get() && (p.get() >= 0xA0000u)) && (p.get() < 0xC0000u)),
                                                     [&]
                                                     {
                                                         cold = true;
@@ -7246,14 +7246,14 @@ struct PcCpu final : ComputeProgram
                                                 ifThen(!wgsl2edsl_brk5.get(),
                                                     [&]
                                                     {
-                                                        ifThen(is_w,
+                                                        ifThen(is_w.get(),
                                                             [&]
                                                             {
-                                                                fm_w8(p, h[Layout::HotState::p_regs] & 255u);
+                                                                fm_w8(p.get(), h[Layout::HotState::p_regs] & 255u);
                                                             },
                                                             [&]
                                                             {
-                                                                write(h, unsignedInteger(Layout::HotState::p_regs), (h[Layout::HotState::p_regs] & 0xFF00u) | fm_r8(p));
+                                                                write(h, unsignedInteger(Layout::HotState::p_regs), (h[Layout::HotState::p_regs] & 0xFF00u) | fm_r8(p.get()));
                                                             });
                                                     });
                                             });
@@ -7269,21 +7269,21 @@ struct PcCpu final : ComputeProgram
                                         ifThen((op.get() == 164u) || (op.get() == 165u),
                                             [&]
                                             {
-                                                auto si = h[Layout::HotState::p_regs + 6u];
-                                                auto di = h[Layout::HotState::p_regs + 7u];
-                                                auto is16 = op.get() == 165u;
+                                                auto si = var(h[Layout::HotState::p_regs + 6u]);
+                                                auto di = var(h[Layout::HotState::p_regs + 7u]);
+                                                auto is16 = var(op.get() == 165u);
                                                 auto sb = var(ds_base.get());
                                                 ifThen(seg_ovr.get() >= 0,
                                                     [&]
                                                     {
                                                         sb = h[toUInt(seg_ovr.get()) + Layout::HotState::p_sbase];
                                                     });
-                                                auto ps = (sb.get() + si) & 0xFFFFFu;
-                                                auto pd = (h[Layout::HotState::p_sbase] + di) & 0xFFFFFu;
-                                                ifThen(is16,
+                                                auto ps = var((sb.get() + si.get()) & 0xFFFFFu);
+                                                auto pd = var((h[Layout::HotState::p_sbase] + di.get()) & 0xFFFFFu);
+                                                ifThen(is16.get(),
                                                     [&]
                                                     {
-                                                        ifThen(((((si == 0xFFFFu) || (di == 0xFFFFu)) || ((ps >= 0x9FFFFu) && (ps < 0xC0000u))) || (ps >= 0xFFFFFu)) || (pd >= 0x9FFFFu),
+                                                        ifThen(((((si.get() == 0xFFFFu) || (di.get() == 0xFFFFu)) || ((ps.get() >= 0x9FFFFu) && (ps.get() < 0xC0000u))) || (ps.get() >= 0xFFFFFu)) || (pd.get() >= 0x9FFFFu),
                                                             [&]
                                                             {
                                                                 cold = true;
@@ -7292,12 +7292,12 @@ struct PcCpu final : ComputeProgram
                                                         ifThen(!wgsl2edsl_brk5.get(),
                                                             [&]
                                                             {
-                                                                fm_w16(pd, fm_r16(ps));
+                                                                fm_w16(pd.get(), fm_r16(ps.get()));
                                                             });
                                                     },
                                                     [&]
                                                     {
-                                                        ifThen(((ps >= 0xA0000u) && (ps < 0xC0000u)) || (pd >= 0xA0000u),
+                                                        ifThen(((ps.get() >= 0xA0000u) && (ps.get() < 0xC0000u)) || (pd.get() >= 0xA0000u),
                                                             [&]
                                                             {
                                                                 cold = true;
@@ -7306,16 +7306,16 @@ struct PcCpu final : ComputeProgram
                                                         ifThen(!wgsl2edsl_brk5.get(),
                                                             [&]
                                                             {
-                                                                fm_w8(pd, fm_r8(ps));
+                                                                fm_w8(pd.get(), fm_r8(ps.get()));
                                                             });
                                                     });
                                                 ifThen(!wgsl2edsl_brk5.get(),
                                                     [&]
                                                     {
-                                                        auto df = (flags.get() & F_DF) != 0u;
-                                                        auto stp = select(is16, unsignedInteger(2u), unsignedInteger(1u));
-                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 6u), select(df, (si - stp), (si + stp)) & 0xFFFFu);
-                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 7u), select(df, (di - stp), (di + stp)) & 0xFFFFu);
+                                                        auto df = var((flags.get() & F_DF) != 0u);
+                                                        auto stp = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
+                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 6u), select(df.get(), (si.get() - stp), (si.get() + stp)) & 0xFFFFu);
+                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 7u), select(df.get(), (di.get() - stp), (di.get() + stp)) & 0xFFFFu);
                                                         ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
                                                         fcyc = fcyc.get() + 4u;
                                                     });
@@ -7325,10 +7325,10 @@ struct PcCpu final : ComputeProgram
                                                 ifThen((op.get() == 168u) || (op.get() == 169u),
                                                     [&]
                                                     {
-                                                        auto is16 = op.get() == 169u;
+                                                        auto is16 = var(op.get() == 169u);
                                                         alu_op_c = 4u;
-                                                        do_alu = select(is16, unsignedInteger(2u), unsignedInteger(1u));
-                                                        ifThen(is16,
+                                                        do_alu = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
+                                                        ifThen(is16.get(),
                                                             [&]
                                                             {
                                                                 alu_a = h[Layout::HotState::p_regs];
@@ -7348,30 +7348,30 @@ struct PcCpu final : ComputeProgram
                                                         ifThen((op.get() == 170u) || (op.get() == 171u),
                                                             [&]
                                                             {
-                                                                auto di = h[Layout::HotState::p_regs + 7u];
-                                                                auto is16 = op.get() == 171u;
-                                                                auto pd = (h[Layout::HotState::p_sbase] + di) & 0xFFFFFu;
-                                                                ifThen(((is_m13 && (pd >= 0xA0000u)) && (pd < 0xB0000u)) && (!is16 || ((di != 0xFFFFu) && (pd <= 0xAFFFEu))),
+                                                                auto di = var(h[Layout::HotState::p_regs + 7u]);
+                                                                auto is16 = var(op.get() == 171u);
+                                                                auto pd = var((h[Layout::HotState::p_sbase] + di.get()) & 0xFFFFFu);
+                                                                ifThen(((is_m13.get() && (pd.get() >= 0xA0000u)) && (pd.get() < 0xB0000u)) && (!is16.get() || ((di.get() != 0xFFFFu) && (pd.get() <= 0xAFFFEu))),
                                                                     [&]
                                                                     {
-                                                                        ifThen(is16,
+                                                                        ifThen(is16.get(),
                                                                             [&]
                                                                             {
-                                                                                fvga13_w16(pd - 0xA0000u, h[Layout::HotState::p_regs]);
+                                                                                fvga13_w16(pd.get() - 0xA0000u, h[Layout::HotState::p_regs]);
                                                                             },
                                                                             [&]
                                                                             {
-                                                                                fvga13_w8(pd - 0xA0000u, h[Layout::HotState::p_regs] & 255u);
+                                                                                fvga13_w8(pd.get() - 0xA0000u, h[Layout::HotState::p_regs] & 255u);
                                                                             });
                                                                         write(h, unsignedInteger(Layout::HotState::p_3da_polls), unsignedInteger(0u));
                                                                         write(h, unsignedInteger(Layout::HotState::p_idle_polls), unsignedInteger(0u));
                                                                     },
                                                                     [&]
                                                                     {
-                                                                        ifThen(is16,
+                                                                        ifThen(is16.get(),
                                                                             [&]
                                                                             {
-                                                                                ifThen((di == 0xFFFFu) || (pd >= 0x9FFFFu),
+                                                                                ifThen((di.get() == 0xFFFFu) || (pd.get() >= 0x9FFFFu),
                                                                                     [&]
                                                                                     {
                                                                                         cold = true;
@@ -7380,12 +7380,12 @@ struct PcCpu final : ComputeProgram
                                                                                 ifThen(!wgsl2edsl_brk5.get(),
                                                                                     [&]
                                                                                     {
-                                                                                        fm_w16(pd, h[Layout::HotState::p_regs]);
+                                                                                        fm_w16(pd.get(), h[Layout::HotState::p_regs]);
                                                                                     });
                                                                             },
                                                                             [&]
                                                                             {
-                                                                                ifThen(pd >= 0xA0000u,
+                                                                                ifThen(pd.get() >= 0xA0000u,
                                                                                     [&]
                                                                                     {
                                                                                         cold = true;
@@ -7394,15 +7394,15 @@ struct PcCpu final : ComputeProgram
                                                                                 ifThen(!wgsl2edsl_brk5.get(),
                                                                                     [&]
                                                                                     {
-                                                                                        fm_w8(pd, h[Layout::HotState::p_regs] & 255u);
+                                                                                        fm_w8(pd.get(), h[Layout::HotState::p_regs] & 255u);
                                                                                     });
                                                                             });
                                                                     });
                                                                 ifThen(!wgsl2edsl_brk5.get(),
                                                                     [&]
                                                                     {
-                                                                        auto stp = select(is16, unsignedInteger(2u), unsignedInteger(1u));
-                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 7u), select((flags.get() & F_DF) != 0u, (di - stp), (di + stp)) & 0xFFFFu);
+                                                                        auto stp = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
+                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 7u), select((flags.get() & F_DF) != 0u, (di.get() - stp), (di.get() + stp)) & 0xFFFFu);
                                                                         ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
                                                                         fcyc = fcyc.get() + 4u;
                                                                     });
@@ -7412,19 +7412,19 @@ struct PcCpu final : ComputeProgram
                                                                 ifThen((op.get() == 172u) || (op.get() == 173u),
                                                                     [&]
                                                                     {
-                                                                        auto si = h[Layout::HotState::p_regs + 6u];
-                                                                        auto is16 = op.get() == 173u;
+                                                                        auto si = var(h[Layout::HotState::p_regs + 6u]);
+                                                                        auto is16 = var(op.get() == 173u);
                                                                         auto sb = var(ds_base.get());
                                                                         ifThen(seg_ovr.get() >= 0,
                                                                             [&]
                                                                             {
                                                                                 sb = h[toUInt(seg_ovr.get()) + Layout::HotState::p_sbase];
                                                                             });
-                                                                        auto ps = (sb.get() + si) & 0xFFFFFu;
-                                                                        ifThen(is16,
+                                                                        auto ps = var((sb.get() + si.get()) & 0xFFFFFu);
+                                                                        ifThen(is16.get(),
                                                                             [&]
                                                                             {
-                                                                                ifThen(((si == 0xFFFFu) || ((ps >= 0x9FFFFu) && (ps < 0xC0000u))) || (ps >= 0xFFFFFu),
+                                                                                ifThen(((si.get() == 0xFFFFu) || ((ps.get() >= 0x9FFFFu) && (ps.get() < 0xC0000u))) || (ps.get() >= 0xFFFFFu),
                                                                                     [&]
                                                                                     {
                                                                                         cold = true;
@@ -7433,12 +7433,12 @@ struct PcCpu final : ComputeProgram
                                                                                 ifThen(!wgsl2edsl_brk5.get(),
                                                                                     [&]
                                                                                     {
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs), fm_r16(ps));
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs), fm_r16(ps.get()));
                                                                                     });
                                                                             },
                                                                             [&]
                                                                             {
-                                                                                ifThen((ps >= 0xA0000u) && (ps < 0xC0000u),
+                                                                                ifThen((ps.get() >= 0xA0000u) && (ps.get() < 0xC0000u),
                                                                                     [&]
                                                                                     {
                                                                                         cold = true;
@@ -7447,14 +7447,14 @@ struct PcCpu final : ComputeProgram
                                                                                 ifThen(!wgsl2edsl_brk5.get(),
                                                                                     [&]
                                                                                     {
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs), (h[Layout::HotState::p_regs] & 0xFF00u) | fm_r8(ps));
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs), (h[Layout::HotState::p_regs] & 0xFF00u) | fm_r8(ps.get()));
                                                                                     });
                                                                             });
                                                                         ifThen(!wgsl2edsl_brk5.get(),
                                                                             [&]
                                                                             {
-                                                                                auto stp = select(is16, unsignedInteger(2u), unsignedInteger(1u));
-                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 6u), select((flags.get() & F_DF) != 0u, (si - stp), (si + stp)) & 0xFFFFu);
+                                                                                auto stp = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
+                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 6u), select((flags.get() & F_DF) != 0u, (si.get() - stp), (si.get() + stp)) & 0xFFFFu);
                                                                                 ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
                                                                                 fcyc = fcyc.get() + 4u;
                                                                             });
@@ -7489,9 +7489,9 @@ struct PcCpu final : ComputeProgram
                                 ifThen((op.get() == 194u) || (op.get() == 195u),
                                     [&]
                                     {
-                                        auto sp = h[Layout::HotState::p_regs + 4u];
-                                        auto p = (ss_base + sp) & 0xFFFFFu;
-                                        ifThen(((sp == 0xFFFFu) || ((p >= 0x9FFFFu) && (p < 0xC0000u))) || (p >= 0xFFFFFu),
+                                        auto sp = var(h[Layout::HotState::p_regs + 4u]);
+                                        auto p = (ss_base.get() + sp.get()) & 0xFFFFFu;
+                                        ifThen(((sp.get() == 0xFFFFu) || ((p >= 0x9FFFFu) && (p < 0xC0000u))) || (p >= 0xFFFFFu),
                                             [&]
                                             {
                                                 cold = true;
@@ -7500,9 +7500,9 @@ struct PcCpu final : ComputeProgram
                                         ifThen(!wgsl2edsl_brk6.get(),
                                             [&]
                                             {
-                                                auto ret_ip = fm_r16(p);
-                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), ((sp + 2u) + select(op.get() == 194u, ((ib.get() >> 8u) & 0xFFFFu), 0u)) & 0xFFFFu);
-                                                ip = ret_ip;
+                                                auto ret_ip = var(fm_r16(p));
+                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), ((sp.get() + 2u) + select(op.get() == 194u, ((ib.get() >> 8u) & 0xFFFFu), 0u)) & 0xFFFFu);
+                                                ip = ret_ip.get();
                                                 fcyc = fcyc.get() + 6u;
                                             });
                                     },
@@ -7511,10 +7511,10 @@ struct PcCpu final : ComputeProgram
                                         ifThen((op.get() == 196u) || (op.get() == 197u),
                                             [&]
                                             {
-                                                auto m = (ib.get() >> 8u) & 255u;
-                                                auto mf = m >> 6u;
-                                                auto rf = (m >> 3u) & 7u;
-                                                auto rmf = m & 7u;
+                                                auto m = var((ib.get() >> 8u) & 255u);
+                                                auto mf = m.get() >> 6u;
+                                                auto rf = (m.get() >> 3u) & 7u;
+                                                auto rmf = m.get() & 7u;
                                                 ifThen(mf == 3u,
                                                     [&]
                                                     {
@@ -7524,9 +7524,9 @@ struct PcCpu final : ComputeProgram
                                                 ifThen(!wgsl2edsl_brk6.get(),
                                                     [&]
                                                     {
-                                                        auto ea = f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base);
-                                                        auto eap = (ea.x() + ea.y()) & 0xFFFFFu;
-                                                        ifThen(((ea.y() >= 0xFFFDu) || ((eap >= 0x9FFFDu) && (eap < 0xC0000u))) || (eap >= 0xFFFFDu),
+                                                        auto ea = var(f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base.get()));
+                                                        auto eap = (ea.get().x() + ea.get().y()) & 0xFFFFFu;
+                                                        ifThen(((ea.get().y() >= 0xFFFDu) || ((eap >= 0x9FFFDu) && (eap < 0xC0000u))) || (eap >= 0xFFFFDu),
                                                             [&]
                                                             {
                                                                 cold = true;
@@ -7535,19 +7535,19 @@ struct PcCpu final : ComputeProgram
                                                         ifThen(!wgsl2edsl_brk6.get(),
                                                             [&]
                                                             {
-                                                                auto off_v = fm_r16(eap);
-                                                                auto seg_v = fm_r16((eap + 2u) & 0xFFFFFu);
-                                                                write(h, rf + Layout::HotState::p_regs, off_v);
-                                                                auto sr = select(op.get() == 197u, unsignedInteger(3u), unsignedInteger(0u));
-                                                                write(h, sr + Layout::HotState::p_sregs, seg_v);
-                                                                auto b = seg_v << 4u;
-                                                                write(h, sr + Layout::HotState::p_sbase, b);
-                                                                ifThen(sr == 3u,
+                                                                auto off_v = var(fm_r16(eap));
+                                                                auto seg_v = var(fm_r16((eap + 2u) & 0xFFFFFu));
+                                                                write(h, rf + Layout::HotState::p_regs, off_v.get());
+                                                                auto sr = var(select(op.get() == 197u, unsignedInteger(3u), unsignedInteger(0u)));
+                                                                write(h, sr.get() + Layout::HotState::p_sregs, seg_v.get());
+                                                                auto b = seg_v.get() << 4u;
+                                                                write(h, sr.get() + Layout::HotState::p_sbase, b);
+                                                                ifThen(sr.get() == 3u,
                                                                     [&]
                                                                     {
                                                                         ds_base = b;
                                                                     });
-                                                                ip = ((ip.get() + pfx_len.get()) + ea.z()) & 0xFFFFu;
+                                                                ip = ((ip.get() + pfx_len.get()) + ea.get().z()) & 0xFFFFu;
                                                                 fcyc = fcyc.get() + 5u;
                                                             });
                                                     });
@@ -7557,10 +7557,10 @@ struct PcCpu final : ComputeProgram
                                                 ifThen((op.get() == 198u) || (op.get() == 199u),
                                                     [&]
                                                     {
-                                                        auto m = (ib.get() >> 8u) & 255u;
-                                                        auto mf = m >> 6u;
-                                                        auto rf = (m >> 3u) & 7u;
-                                                        auto rmf = m & 7u;
+                                                        auto m = var((ib.get() >> 8u) & 255u);
+                                                        auto mf = m.get() >> 6u;
+                                                        auto rf = (m.get() >> 3u) & 7u;
+                                                        auto rmf = m.get() & 7u;
                                                         ifThen(rf != 0u,
                                                             [&]
                                                             {
@@ -7570,19 +7570,19 @@ struct PcCpu final : ComputeProgram
                                                         ifThen(!wgsl2edsl_brk6.get(),
                                                             [&]
                                                             {
-                                                                auto is16 = op.get() == 199u;
-                                                                auto imml = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                auto is16 = var(op.get() == 199u);
+                                                                auto imml = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
                                                                 auto ilen = var(2u);
                                                                 auto eap = var(0u);
                                                                 auto m13_dst = var(false);
                                                                 ifThen(mf != 3u,
                                                                     [&]
                                                                     {
-                                                                        auto ea = f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base);
-                                                                        eap = (ea.x() + ea.y()) & 0xFFFFFu;
-                                                                        ilen = ea.z();
-                                                                        m13_dst = ((is_m13 && (eap.get() >= 0xA0000u)) && (eap.get() < 0xB0000u)) && (!is16 || ((ea.y() != 0xFFFFu) && (eap.get() <= 0xAFFFEu)));
-                                                                        ifThen(!m13_dst.get() && (((ea.y() == 0xFFFFu) || (is16 && (eap.get() >= 0x9FFFFu))) || (!is16 && (eap.get() >= 0xA0000u))),
+                                                                        auto ea = var(f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base.get()));
+                                                                        eap = (ea.get().x() + ea.get().y()) & 0xFFFFFu;
+                                                                        ilen = ea.get().z();
+                                                                        m13_dst = ((is_m13.get() && (eap.get() >= 0xA0000u)) && (eap.get() < 0xB0000u)) && (!is16.get() || ((ea.get().y() != 0xFFFFu) && (eap.get() <= 0xAFFFEu)));
+                                                                        ifThen(!m13_dst.get() && (((ea.get().y() == 0xFFFFu) || (is16.get() && (eap.get() >= 0x9FFFFu))) || (!is16.get() && (eap.get() >= 0xA0000u))),
                                                                             [&]
                                                                             {
                                                                                 cold = true;
@@ -7596,25 +7596,25 @@ struct PcCpu final : ComputeProgram
                                                                         ifThen((ilen.get() + imml) <= 4u,
                                                                             [&]
                                                                             {
-                                                                                imm = wgslShr(ib.get(), ilen.get() * 8u) & select(is16, unsignedInteger(0xFFFFu), unsignedInteger(255u));
+                                                                                imm = wgslShr(ib.get(), ilen.get() * 8u) & select(is16.get(), unsignedInteger(0xFFFFu), unsignedInteger(255u));
                                                                             },
                                                                             [&]
                                                                             {
-                                                                                auto ima = (((cs_base.get() + ip.get()) + pfx_len.get()) + ilen.get()) & 0xFFFFFu;
-                                                                                ifThen(is16,
+                                                                                auto ima = var((((cs_base.get() + ip.get()) + pfx_len.get()) + ilen.get()) & 0xFFFFFu);
+                                                                                ifThen(is16.get(),
                                                                                     [&]
                                                                                     {
-                                                                                        imm = fm_r16(ima);
+                                                                                        imm = fm_r16(ima.get());
                                                                                     },
                                                                                     [&]
                                                                                     {
-                                                                                        imm = fm_r8(ima);
+                                                                                        imm = fm_r8(ima.get());
                                                                                     });
                                                                             });
                                                                         ifThen(mf == 3u,
                                                                             [&]
                                                                             {
-                                                                                ifThen(is16,
+                                                                                ifThen(is16.get(),
                                                                                     [&]
                                                                                     {
                                                                                         write(h, rmf + Layout::HotState::p_regs, imm.get());
@@ -7629,7 +7629,7 @@ struct PcCpu final : ComputeProgram
                                                                                 ifThen(m13_dst.get(),
                                                                                     [&]
                                                                                     {
-                                                                                        ifThen(is16,
+                                                                                        ifThen(is16.get(),
                                                                                             [&]
                                                                                             {
                                                                                                 fvga13_w16(eap.get() - 0xA0000u, imm.get());
@@ -7643,7 +7643,7 @@ struct PcCpu final : ComputeProgram
                                                                                     },
                                                                                     [&]
                                                                                     {
-                                                                                        ifThen(is16,
+                                                                                        ifThen(is16.get(),
                                                                                             [&]
                                                                                             {
                                                                                                 fm_w16(eap.get(), imm.get());
@@ -7664,10 +7664,10 @@ struct PcCpu final : ComputeProgram
                                                         ifThen(op.get() == 205u,
                                                             [&]
                                                             {
-                                                                auto sp = h[Layout::HotState::p_regs + 4u];
-                                                                auto nsp = (sp - 6u) & 0xFFFFu;
-                                                                auto p = (ss_base + nsp) & 0xFFFFFu;
-                                                                ifThen((sp < 6u) || ((p + 6u) > 0xA0000u),
+                                                                auto sp = var(h[Layout::HotState::p_regs + 4u]);
+                                                                auto nsp = (sp.get() - 6u) & 0xFFFFu;
+                                                                auto p = (ss_base.get() + nsp) & 0xFFFFFu;
+                                                                ifThen((sp.get() < 6u) || ((p + 6u) > 0xA0000u),
                                                                     [&]
                                                                     {
                                                                         cold = true;
@@ -7676,13 +7676,13 @@ struct PcCpu final : ComputeProgram
                                                                 ifThen(!wgsl2edsl_brk6.get(),
                                                                     [&]
                                                                     {
-                                                                        auto vec = (ib.get() >> 8u) & 255u;
+                                                                        auto vec = var((ib.get() >> 8u) & 255u);
                                                                         write(h, unsignedInteger(Layout::HotState::p_3da_polls), unsignedInteger(0u));
-                                                                        ifThen(vec == 22u,
+                                                                        ifThen(vec.get() == 22u,
                                                                             [&]
                                                                             {
-                                                                                auto ah = (h[Layout::HotState::p_regs] >> 8u) & 255u;
-                                                                                ifThen(((ah == 1u) || (ah == 17u)) && ((flags.get() & F_IF) != 0u),
+                                                                                auto ah = var((h[Layout::HotState::p_regs] >> 8u) & 255u);
+                                                                                ifThen(((ah.get() == 1u) || (ah.get() == 17u)) && ((flags.get() & F_IF) != 0u),
                                                                                     [&]
                                                                                     {
                                                                                         ifThen(fm_r16(unsignedInteger(0x41Au)) == fm_r16(unsignedInteger(0x41Cu)),
@@ -7705,7 +7705,7 @@ struct PcCpu final : ComputeProgram
                                                                             },
                                                                             [&]
                                                                             {
-                                                                                ifThen((vec != 26u) && (vec != 40u),
+                                                                                ifThen((vec.get() != 26u) && (vec.get() != 40u),
                                                                                     [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_idle_polls), unsignedInteger(0u));
@@ -7720,16 +7720,16 @@ struct PcCpu final : ComputeProgram
                                                                                         flags = mat_lf(lf_kind.get(), lf_op.get(), lf_a.get(), lf_b.get(), lf_cf_in.get(), flags.get());
                                                                                         lf_kind = 0u;
                                                                                     });
-                                                                                auto ret_ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
+                                                                                auto ret_ip = var(((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu);
                                                                                 fm_w16(p + 4u, (flags.get() & FLAGS_VALID_MASK) | FLAGS_FIXED_ON);
                                                                                 fm_w16(p + 2u, h[Layout::HotState::p_sregs + 1u]);
-                                                                                fm_w16(p, ret_ip);
+                                                                                fm_w16(p, ret_ip.get());
                                                                                 write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp);
                                                                                 flags = flags.get() & 0xFFFFFCFFu;
-                                                                                ip = fm_r16(vec * 4u);
-                                                                                auto ncs = fm_r16((vec * 4u) + 2u);
-                                                                                write(h, unsignedInteger(Layout::HotState::p_sregs + 1u), ncs);
-                                                                                cs_base = ncs << 4u;
+                                                                                ip = fm_r16(vec.get() * 4u);
+                                                                                auto ncs = var(fm_r16((vec.get() * 4u) + 2u));
+                                                                                write(h, unsignedInteger(Layout::HotState::p_sregs + 1u), ncs.get());
+                                                                                cs_base = ncs.get() << 4u;
                                                                                 write(h, unsignedInteger(Layout::HotState::p_sbase + 1u), cs_base.get());
                                                                                 fcyc = fcyc.get() + 12u;
                                                                             });
@@ -7740,9 +7740,9 @@ struct PcCpu final : ComputeProgram
                                                                 ifThen(op.get() == 207u,
                                                                     [&]
                                                                     {
-                                                                        auto sp = h[Layout::HotState::p_regs + 4u];
-                                                                        auto p = (ss_base + sp) & 0xFFFFFu;
-                                                                        ifThen((sp > 0xFFF9u) || ((p + 6u) > 0xA0000u),
+                                                                        auto sp = var(h[Layout::HotState::p_regs + 4u]);
+                                                                        auto p = (ss_base.get() + sp.get()) & 0xFFFFFu;
+                                                                        ifThen((sp.get() > 0xFFF9u) || ((p + 6u) > 0xA0000u),
                                                                             [&]
                                                                             {
                                                                                 cold = true;
@@ -7751,10 +7751,10 @@ struct PcCpu final : ComputeProgram
                                                                         ifThen(!wgsl2edsl_brk6.get(),
                                                                             [&]
                                                                             {
-                                                                                auto nip = fm_r16(p);
-                                                                                auto ncs = fm_r16(p + 2u);
-                                                                                auto nfl = (fm_r16(p + 4u) & FLAGS_VALID_MASK) | FLAGS_FIXED_ON;
-                                                                                ifThen(((nfl & F_TF) != 0u) || (((nfl & F_IF) != 0u) && ((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) != 0u)),
+                                                                                auto nip = var(fm_r16(p));
+                                                                                auto ncs = var(fm_r16(p + 2u));
+                                                                                auto nfl = var((fm_r16(p + 4u) & FLAGS_VALID_MASK) | FLAGS_FIXED_ON);
+                                                                                ifThen(((nfl.get() & F_TF) != 0u) || (((nfl.get() & F_IF) != 0u) && ((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) != 0u)),
                                                                                     [&]
                                                                                     {
                                                                                         cold = true;
@@ -7763,12 +7763,12 @@ struct PcCpu final : ComputeProgram
                                                                                 ifThen(!wgsl2edsl_brk6.get(),
                                                                                     [&]
                                                                                     {
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (sp + 6u) & 0xFFFFu);
-                                                                                        ip = nip;
-                                                                                        write(h, unsignedInteger(Layout::HotState::p_sregs + 1u), ncs);
-                                                                                        cs_base = ncs << 4u;
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (sp.get() + 6u) & 0xFFFFu);
+                                                                                        ip = nip.get();
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_sregs + 1u), ncs.get());
+                                                                                        cs_base = ncs.get() << 4u;
                                                                                         write(h, unsignedInteger(Layout::HotState::p_sbase + 1u), cs_base.get());
-                                                                                        flags = nfl;
+                                                                                        flags = nfl.get();
                                                                                         lf_kind = 0u;
                                                                                         fcyc = fcyc.get() + 10u;
                                                                                     });
@@ -7789,14 +7789,14 @@ struct PcCpu final : ComputeProgram
                                 ifThen((op.get() >= 208u) && (op.get() <= 211u),
                                     [&]
                                     {
-                                        auto m = (ib.get() >> 8u) & 255u;
-                                        auto mf = m >> 6u;
-                                        auto rf = (m >> 3u) & 7u;
-                                        auto rmf = m & 7u;
-                                        auto is16 = (op.get() & 1u) != 0u;
-                                        auto bits = select(is16, unsignedInteger(16u), unsignedInteger(8u));
-                                        auto cnt = select(op.get() >= 210u, (h[Layout::HotState::p_regs + 1u] & 31u), 1u);
-                                        ifThen(((rf == 2u) || (rf == 3u)) || (cnt >= bits),
+                                        auto m = var((ib.get() >> 8u) & 255u);
+                                        auto mf = m.get() >> 6u;
+                                        auto rf = (m.get() >> 3u) & 7u;
+                                        auto rmf = m.get() & 7u;
+                                        auto is16 = var((op.get() & 1u) != 0u);
+                                        auto bits = select(is16.get(), unsignedInteger(16u), unsignedInteger(8u));
+                                        auto cnt = var(select(op.get() >= 210u, (h[Layout::HotState::p_regs + 1u] & 31u), 1u));
+                                        ifThen(((rf == 2u) || (rf == 3u)) || (cnt.get() >= bits),
                                             [&]
                                             {
                                                 cold = true;
@@ -7811,7 +7811,7 @@ struct PcCpu final : ComputeProgram
                                                 ifThen(mf == 3u,
                                                     [&]
                                                     {
-                                                        ifThen(is16,
+                                                        ifThen(is16.get(),
                                                             [&]
                                                             {
                                                                 v = h[rmf + Layout::HotState::p_regs];
@@ -7823,10 +7823,10 @@ struct PcCpu final : ComputeProgram
                                                     },
                                                     [&]
                                                     {
-                                                        auto ea = f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base);
-                                                        eap = (ea.x() + ea.y()) & 0xFFFFFu;
-                                                        ilen = ea.z();
-                                                        ifThen(((ea.y() == 0xFFFFu) || (is16 && (eap.get() >= 0x9FFFFu))) || (!is16 && (eap.get() >= 0xA0000u)),
+                                                        auto ea = var(f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base.get()));
+                                                        eap = (ea.get().x() + ea.get().y()) & 0xFFFFFu;
+                                                        ilen = ea.get().z();
+                                                        ifThen(((ea.get().y() == 0xFFFFu) || (is16.get() && (eap.get() >= 0x9FFFFu))) || (!is16.get() && (eap.get() >= 0xA0000u)),
                                                             [&]
                                                             {
                                                                 cold = true;
@@ -7835,7 +7835,7 @@ struct PcCpu final : ComputeProgram
                                                         ifThen(!wgsl2edsl_brk7.get(),
                                                             [&]
                                                             {
-                                                                ifThen(is16,
+                                                                ifThen(is16.get(),
                                                                     [&]
                                                                     {
                                                                         v = fm_r16(eap.get());
@@ -7849,7 +7849,7 @@ struct PcCpu final : ComputeProgram
                                                 ifThen(!wgsl2edsl_brk7.get(),
                                                     [&]
                                                     {
-                                                        ifThen(cnt != 0u,
+                                                        ifThen(cnt.get() != 0u,
                                                             [&]
                                                             {
                                                                 ifThen(lf_kind.get() != 0u,
@@ -7858,50 +7858,50 @@ struct PcCpu final : ComputeProgram
                                                                         flags = mat_lf(lf_kind.get(), lf_op.get(), lf_a.get(), lf_b.get(), lf_cf_in.get(), flags.get());
                                                                         lf_kind = 0u;
                                                                     });
-                                                                auto mask = select(is16, unsignedInteger(0xFFFFu), unsignedInteger(255u));
-                                                                auto sign = select(is16, unsignedInteger(0x8000u), unsignedInteger(128u));
+                                                                auto mask = select(is16.get(), unsignedInteger(0xFFFFu), unsignedInteger(255u));
+                                                                auto sign = select(is16.get(), unsignedInteger(0x8000u), unsignedInteger(128u));
                                                                 auto top = bits - 1u;
                                                                 auto res = var(0u);
                                                                 ifThen((rf == 4u) || (rf == 6u),
                                                                     [&]
                                                                     {
-                                                                        auto cf = wgslShr(v.get(), bits - cnt) & 1u;
-                                                                        res = wgslShl(v.get(), cnt) & mask;
-                                                                        flags = (((((flags.get() & 0xFFFFF72Au) | select((res.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(res.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(res.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select(((wgslShr(res.get(), top) ^ cf) & 1u) != 0u, unsignedInteger(F_OF), unsignedInteger(0u));
+                                                                        auto cf = var(wgslShr(v.get(), bits - cnt.get()) & 1u);
+                                                                        res = wgslShl(v.get(), cnt.get()) & mask;
+                                                                        flags = (((((flags.get() & 0xFFFFF72Au) | select((res.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(res.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(res.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf.get() != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select(((wgslShr(res.get(), top) ^ cf.get()) & 1u) != 0u, unsignedInteger(F_OF), unsignedInteger(0u));
                                                                     },
                                                                     [&]
                                                                     {
                                                                         ifThen(rf == 5u,
                                                                             [&]
                                                                             {
-                                                                                auto cf = wgslShr(v.get(), cnt - 1u) & 1u;
-                                                                                res = wgslShr(v.get(), cnt);
-                                                                                flags = (((((flags.get() & 0xFFFFF72Au) | select((res.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(res.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(res.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select((v.get() & sign) != 0u, unsignedInteger(F_OF), unsignedInteger(0u));
+                                                                                auto cf = var(wgslShr(v.get(), cnt.get() - 1u) & 1u);
+                                                                                res = wgslShr(v.get(), cnt.get());
+                                                                                flags = (((((flags.get() & 0xFFFFF72Au) | select((res.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(res.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(res.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf.get() != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select((v.get() & sign) != 0u, unsignedInteger(F_OF), unsignedInteger(0u));
                                                                             },
                                                                             [&]
                                                                             {
                                                                                 ifThen(rf == 7u,
                                                                                     [&]
                                                                                     {
-                                                                                        auto cf = wgslShr(v.get(), cnt - 1u) & 1u;
-                                                                                        auto sfill = select((v.get() & sign) != 0u, wgslShl(mask, bits - cnt), 0u);
-                                                                                        res = (wgslShr(v.get(), cnt) | sfill) & mask;
-                                                                                        flags = ((((flags.get() & 0xFFFFF72Au) | select((res.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(res.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(res.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf != 0u, unsignedInteger(F_CF), unsignedInteger(0u));
+                                                                                        auto cf = var(wgslShr(v.get(), cnt.get() - 1u) & 1u);
+                                                                                        auto sfill = var(select((v.get() & sign) != 0u, wgslShl(mask, bits - cnt.get()), 0u));
+                                                                                        res = (wgslShr(v.get(), cnt.get()) | sfill.get()) & mask;
+                                                                                        flags = ((((flags.get() & 0xFFFFF72Au) | select((res.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(res.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(res.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf.get() != 0u, unsignedInteger(F_CF), unsignedInteger(0u));
                                                                                     },
                                                                                     [&]
                                                                                     {
                                                                                         ifThen(rf == 0u,
                                                                                             [&]
                                                                                             {
-                                                                                                res = (wgslShl(v.get(), cnt) | wgslShr(v.get(), bits - cnt)) & mask;
-                                                                                                auto cf = res.get() & 1u;
-                                                                                                flags = ((flags.get() & 0xFFFFF7FEu) | select(cf != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select(((wgslShr(res.get(), top) ^ cf) & 1u) != 0u, unsignedInteger(F_OF), unsignedInteger(0u));
+                                                                                                res = (wgslShl(v.get(), cnt.get()) | wgslShr(v.get(), bits - cnt.get())) & mask;
+                                                                                                auto cf = var(res.get() & 1u);
+                                                                                                flags = ((flags.get() & 0xFFFFF7FEu) | select(cf.get() != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select(((wgslShr(res.get(), top) ^ cf.get()) & 1u) != 0u, unsignedInteger(F_OF), unsignedInteger(0u));
                                                                                             },
                                                                                             [&]
                                                                                             {
-                                                                                                res = (wgslShr(v.get(), cnt) | wgslShl(v.get(), bits - cnt)) & mask;
-                                                                                                auto cf = wgslShr(res.get(), top) & 1u;
-                                                                                                flags = ((flags.get() & 0xFFFFF7FEu) | select(cf != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select(((wgslShr(res.get(), top) ^ wgslShr(res.get(), top - 1u)) & 1u) != 0u, unsignedInteger(F_OF), unsignedInteger(0u));
+                                                                                                res = (wgslShr(v.get(), cnt.get()) | wgslShl(v.get(), bits - cnt.get())) & mask;
+                                                                                                auto cf = var(wgslShr(res.get(), top) & 1u);
+                                                                                                flags = ((flags.get() & 0xFFFFF7FEu) | select(cf.get() != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select(((wgslShr(res.get(), top) ^ wgslShr(res.get(), top - 1u)) & 1u) != 0u, unsignedInteger(F_OF), unsignedInteger(0u));
                                                                                             });
                                                                                     });
                                                                             });
@@ -7909,7 +7909,7 @@ struct PcCpu final : ComputeProgram
                                                                 ifThen(mf == 3u,
                                                                     [&]
                                                                     {
-                                                                        ifThen(is16,
+                                                                        ifThen(is16.get(),
                                                                             [&]
                                                                             {
                                                                                 write(h, rmf + Layout::HotState::p_regs, res.get());
@@ -7921,7 +7921,7 @@ struct PcCpu final : ComputeProgram
                                                                     },
                                                                     [&]
                                                                     {
-                                                                        ifThen(is16,
+                                                                        ifThen(is16.get(),
                                                                             [&]
                                                                             {
                                                                                 fm_w16(eap.get(), res.get());
@@ -7933,7 +7933,7 @@ struct PcCpu final : ComputeProgram
                                                                     });
                                                             });
                                                         ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
-                                                        fcyc = fcyc.get() + (3u + cnt);
+                                                        fcyc = fcyc.get() + (3u + cnt.get());
                                                     });
                                             });
                                     },
@@ -7948,8 +7948,8 @@ struct PcCpu final : ComputeProgram
                                 ifThen(op.get() <= 227u,
                                     [&]
                                     {
-                                        auto b = (ib.get() >> 8u) & 255u;
-                                        auto rel = select((b & 128u) != 0u, (b | 0xFF00u), b);
+                                        auto b = var((ib.get() >> 8u) & 255u);
+                                        auto rel = select((b.get() & 128u) != 0u, (b.get() | 0xFF00u), b.get());
                                         ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
                                         ifThen(op.get() == 227u,
                                             [&]
@@ -7962,10 +7962,10 @@ struct PcCpu final : ComputeProgram
                                             },
                                             [&]
                                             {
-                                                auto cx = (h[Layout::HotState::p_regs + 1u] - 1u) & 0xFFFFu;
-                                                write(h, unsignedInteger(Layout::HotState::p_regs + 1u), cx);
-                                                auto zf = select(lf_kind.get() != 0u, (lf_res.get() == 0u), ((flags.get() & F_ZF) != 0u));
-                                                ifThen((cx != 0u) && ((op.get() == 226u) || select(op.get() == 225u, zf, !zf)),
+                                                auto cx = var((h[Layout::HotState::p_regs + 1u] - 1u) & 0xFFFFu);
+                                                write(h, unsignedInteger(Layout::HotState::p_regs + 1u), cx.get());
+                                                auto zf = var(select(lf_kind.get() != 0u, (lf_res.get() == 0u), ((flags.get() & F_ZF) != 0u)));
+                                                ifThen((cx.get() != 0u) && ((op.get() == 226u) || select(op.get() == 225u, zf.get(), !zf.get())),
                                                     [&]
                                                     {
                                                         ip = (ip.get() + rel) & 0xFFFFu;
@@ -7978,9 +7978,9 @@ struct PcCpu final : ComputeProgram
                                         ifThen(op.get() == 232u,
                                             [&]
                                             {
-                                                auto nsp = (h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu;
-                                                auto p = (ss_base + nsp) & 0xFFFFFu;
-                                                ifThen((nsp == 0xFFFFu) || (p >= 0x9FFFFu),
+                                                auto nsp = var((h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu);
+                                                auto p = (ss_base.get() + nsp.get()) & 0xFFFFFu;
+                                                ifThen((nsp.get() == 0xFFFFu) || (p >= 0x9FFFFu),
                                                     [&]
                                                     {
                                                         cold = true;
@@ -7989,10 +7989,10 @@ struct PcCpu final : ComputeProgram
                                                 ifThen(!wgsl2edsl_brk8.get(),
                                                     [&]
                                                     {
-                                                        auto ret_ip = ((ip.get() + pfx_len.get()) + 3u) & 0xFFFFu;
-                                                        fm_w16(p, ret_ip);
-                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp);
-                                                        ip = (ret_ip + ((ib.get() >> 8u) & 0xFFFFu)) & 0xFFFFu;
+                                                        auto ret_ip = var(((ip.get() + pfx_len.get()) + 3u) & 0xFFFFu);
+                                                        fm_w16(p, ret_ip.get());
+                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp.get());
+                                                        ip = (ret_ip.get() + ((ib.get() >> 8u) & 0xFFFFu)) & 0xFFFFu;
                                                         fcyc = fcyc.get() + 6u;
                                                     });
                                             },
@@ -8009,8 +8009,8 @@ struct PcCpu final : ComputeProgram
                                                         ifThen(op.get() == 235u,
                                                             [&]
                                                             {
-                                                                auto b = (ib.get() >> 8u) & 255u;
-                                                                ip = (((ip.get() + pfx_len.get()) + 2u) + select((b & 128u) != 0u, (b | 0xFF00u), b)) & 0xFFFFu;
+                                                                auto b = var((ib.get() >> 8u) & 255u);
+                                                                ip = (((ip.get() + pfx_len.get()) + 2u) + select((b.get() & 128u) != 0u, (b.get() | 0xFF00u), b.get())) & 0xFFFFu;
                                                                 fcyc = fcyc.get() + 4u;
                                                             },
                                                             [&]
@@ -8096,14 +8096,14 @@ struct PcCpu final : ComputeProgram
                                                                         ifThen(op.get() == 243u,
                                                                             [&]
                                                                             {
-                                                                                auto sub = (ib.get() >> 8u) & 255u;
-                                                                                auto cx = h[Layout::HotState::p_regs + 1u];
-                                                                                ifThen((sub == 164u) || (sub == 165u),
+                                                                                auto sub = var((ib.get() >> 8u) & 255u);
+                                                                                auto cx = var(h[Layout::HotState::p_regs + 1u]);
+                                                                                ifThen((sub.get() == 164u) || (sub.get() == 165u),
                                                                                     [&]
                                                                                     {
-                                                                                        auto is16 = sub == 165u;
+                                                                                        auto is16 = sub.get() == 165u;
                                                                                         auto stp = select(is16, unsignedInteger(2u), unsignedInteger(1u));
-                                                                                        ifThen(cx == 0u,
+                                                                                        ifThen(cx.get() == 0u,
                                                                                             [&]
                                                                                             {
                                                                                                 ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
@@ -8111,28 +8111,28 @@ struct PcCpu final : ComputeProgram
                                                                                             },
                                                                                             [&]
                                                                                             {
-                                                                                                auto df = (flags.get() & F_DF) != 0u;
-                                                                                                auto si = h[Layout::HotState::p_regs + 6u];
-                                                                                                auto di = h[Layout::HotState::p_regs + 7u];
+                                                                                                auto df = var((flags.get() & F_DF) != 0u);
+                                                                                                auto si = var(h[Layout::HotState::p_regs + 6u]);
+                                                                                                auto di = var(h[Layout::HotState::p_regs + 7u]);
                                                                                                 auto sb = var(ds_base.get());
                                                                                                 ifThen(seg_ovr.get() >= 0,
                                                                                                     [&]
                                                                                                     {
                                                                                                         sb = h[toUInt(seg_ovr.get()) + Layout::HotState::p_sbase];
                                                                                                     });
-                                                                                                auto db = h[Layout::HotState::p_sbase];
-                                                                                                auto batch = min(cx, min(unsignedInteger(0x100u), max(unsignedInteger(1u), ((frem - fcyc.get()) / 3u))));
-                                                                                                auto nb = batch * stp;
-                                                                                                auto ps0 = (sb.get() + si) & 0xFFFFFu;
-                                                                                                auto pd0 = (db + di) & 0xFFFFFu;
-                                                                                                ifThen(((((!df && ((si + nb) <= 0x10000u)) && ((di + nb) <= 0x10000u)) && ((ps0 + nb) <= 0xA0000u)) && ((pd0 + nb) <= 0xA0000u)) && (((pd0 >= (ps0 + nb)) || (ps0 >= (pd0 + nb))) || (pd0 <= ps0)),
+                                                                                                auto db = var(h[Layout::HotState::p_sbase]);
+                                                                                                auto batch = var(min(cx.get(), min(unsignedInteger(0x100u), max(unsignedInteger(1u), ((frem - fcyc.get()) / 3u)))));
+                                                                                                auto nb = batch.get() * stp;
+                                                                                                auto ps0 = var((sb.get() + si.get()) & 0xFFFFFu);
+                                                                                                auto pd0 = (db.get() + di.get()) & 0xFFFFFu;
+                                                                                                ifThen(((((!df.get() && ((si.get() + nb) <= 0x10000u)) && ((di.get() + nb) <= 0x10000u)) && ((ps0.get() + nb) <= 0xA0000u)) && ((pd0 + nb) <= 0xA0000u)) && (((pd0 >= (ps0.get() + nb)) || (ps0.get() >= (pd0 + nb))) || (pd0 <= ps0.get())),
                                                                                                     [&]
                                                                                                     {
-                                                                                                        ifThen((((ps0 | pd0) | nb) & 3u) == 0u,
+                                                                                                        ifThen((((ps0.get() | pd0) | nb) & 3u) == 0u,
                                                                                                             [&]
                                                                                                             {
                                                                                                                 auto wc = nb >> 2u;
-                                                                                                                auto sw = ps0 >> 2u;
+                                                                                                                auto sw = ps0.get() >> 2u;
                                                                                                                 auto dw = pd0 >> 2u;
                                                                                                                 {
                                                                                                                     auto i = var(0u);
@@ -8155,14 +8155,14 @@ struct PcCpu final : ComputeProgram
                                                                                                                     {
                                                                                                                         {
                                                                                                                             auto i = var(0u);
-                                                                                                                            forLoop(i.get() < batch,
+                                                                                                                            forLoop(i.get() < batch.get(),
                                                                                                                                 [&]
                                                                                                                                 {
                                                                                                                                     i = i.get() + 1u;
                                                                                                                                 },
                                                                                                                                 [&]
                                                                                                                                 {
-                                                                                                                                    fm_w16(pd0 + (i.get() * 2u), fm_r16(ps0 + (i.get() * 2u)));
+                                                                                                                                    fm_w16(pd0 + (i.get() * 2u), fm_r16(ps0.get() + (i.get() * 2u)));
                                                                                                                                 });
                                                                                                                         }
                                                                                                                     },
@@ -8170,39 +8170,39 @@ struct PcCpu final : ComputeProgram
                                                                                                                     {
                                                                                                                         {
                                                                                                                             auto i = var(0u);
-                                                                                                                            forLoop(i.get() < batch,
+                                                                                                                            forLoop(i.get() < batch.get(),
                                                                                                                                 [&]
                                                                                                                                 {
                                                                                                                                     i = i.get() + 1u;
                                                                                                                                 },
                                                                                                                                 [&]
                                                                                                                                 {
-                                                                                                                                    fm_w8(pd0 + i.get(), fm_r8(ps0 + i.get()));
+                                                                                                                                    fm_w8(pd0 + i.get(), fm_r8(ps0.get() + i.get()));
                                                                                                                                 });
                                                                                                                         }
                                                                                                                     });
                                                                                                             });
-                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 6u), (si + nb) & 0xFFFFu);
-                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 7u), (di + nb) & 0xFFFFu);
-                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 1u), (cx - batch) & 0xFFFFu);
-                                                                                                        ifThen(cx == batch,
+                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 6u), (si.get() + nb) & 0xFFFFu);
+                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 7u), (di.get() + nb) & 0xFFFFu);
+                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 1u), (cx.get() - batch.get()) & 0xFFFFu);
+                                                                                                        ifThen(cx.get() == batch.get(),
                                                                                                             [&]
                                                                                                             {
                                                                                                                 ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
                                                                                                             });
-                                                                                                        fcyc = fcyc.get() + (batch * 3u);
+                                                                                                        fcyc = fcyc.get() + (batch.get() * 3u);
                                                                                                     },
                                                                                                     [&]
                                                                                                     {
-                                                                                                        ifThen((((((!df && is_m13) && ((si + nb) <= 0x10000u)) && ((di + nb) <= 0x10000u)) && ((ps0 + nb) <= 0xA0000u)) && (pd0 >= 0xA0000u)) && ((pd0 + nb) <= 0xB0000u),
+                                                                                                        ifThen((((((!df.get() && is_m13.get()) && ((si.get() + nb) <= 0x10000u)) && ((di.get() + nb) <= 0x10000u)) && ((ps0.get() + nb) <= 0xA0000u)) && (pd0 >= 0xA0000u)) && ((pd0 + nb) <= 0xB0000u),
                                                                                                             [&]
                                                                                                             {
                                                                                                                 auto doff = pd0 - 0xA0000u;
-                                                                                                                ifThen((((ps0 | doff) | nb) & 3u) == 0u,
+                                                                                                                ifThen((((ps0.get() | doff) | nb) & 3u) == 0u,
                                                                                                                     [&]
                                                                                                                     {
                                                                                                                         auto wc = nb >> 2u;
-                                                                                                                        auto sw = ps0 >> 2u;
+                                                                                                                        auto sw = ps0.get() >> 2u;
                                                                                                                         {
                                                                                                                             auto i = var(0u);
                                                                                                                             forLoop(i.get() < wc,
@@ -8223,14 +8223,14 @@ struct PcCpu final : ComputeProgram
                                                                                                                             {
                                                                                                                                 {
                                                                                                                                     auto i = var(0u);
-                                                                                                                                    forLoop(i.get() < batch,
+                                                                                                                                    forLoop(i.get() < batch.get(),
                                                                                                                                         [&]
                                                                                                                                         {
                                                                                                                                             i = i.get() + 1u;
                                                                                                                                         },
                                                                                                                                         [&]
                                                                                                                                         {
-                                                                                                                                            fvga13_w16(doff + (i.get() * 2u), fm_r16(ps0 + (i.get() * 2u)));
+                                                                                                                                            fvga13_w16(doff + (i.get() * 2u), fm_r16(ps0.get() + (i.get() * 2u)));
                                                                                                                                         });
                                                                                                                                 }
                                                                                                                             },
@@ -8238,29 +8238,29 @@ struct PcCpu final : ComputeProgram
                                                                                                                             {
                                                                                                                                 {
                                                                                                                                     auto i = var(0u);
-                                                                                                                                    forLoop(i.get() < batch,
+                                                                                                                                    forLoop(i.get() < batch.get(),
                                                                                                                                         [&]
                                                                                                                                         {
                                                                                                                                             i = i.get() + 1u;
                                                                                                                                         },
                                                                                                                                         [&]
                                                                                                                                         {
-                                                                                                                                            fvga13_w8(doff + i.get(), fm_r8(ps0 + i.get()));
+                                                                                                                                            fvga13_w8(doff + i.get(), fm_r8(ps0.get() + i.get()));
                                                                                                                                         });
                                                                                                                                 }
                                                                                                                             });
                                                                                                                     });
                                                                                                                 write(h, unsignedInteger(Layout::HotState::p_3da_polls), unsignedInteger(0u));
                                                                                                                 write(h, unsignedInteger(Layout::HotState::p_idle_polls), unsignedInteger(0u));
-                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 6u), (si + nb) & 0xFFFFu);
-                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 7u), (di + nb) & 0xFFFFu);
-                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 1u), (cx - batch) & 0xFFFFu);
-                                                                                                                ifThen(cx == batch,
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 6u), (si.get() + nb) & 0xFFFFu);
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 7u), (di.get() + nb) & 0xFFFFu);
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 1u), (cx.get() - batch.get()) & 0xFFFFu);
+                                                                                                                ifThen(cx.get() == batch.get(),
                                                                                                                     [&]
                                                                                                                     {
                                                                                                                         ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
                                                                                                                     });
-                                                                                                                fcyc = fcyc.get() + (batch * 3u);
+                                                                                                                fcyc = fcyc.get() + (batch.get() * 3u);
                                                                                                             },
                                                                                                             [&]
                                                                                                             {
@@ -8271,12 +8271,12 @@ struct PcCpu final : ComputeProgram
                                                                                     },
                                                                                     [&]
                                                                                     {
-                                                                                        ifThen((sub == 170u) || (sub == 171u),
+                                                                                        ifThen((sub.get() == 170u) || (sub.get() == 171u),
                                                                                             [&]
                                                                                             {
-                                                                                                auto is16 = sub == 171u;
+                                                                                                auto is16 = sub.get() == 171u;
                                                                                                 auto stp = select(is16, unsignedInteger(2u), unsignedInteger(1u));
-                                                                                                ifThen(cx == 0u,
+                                                                                                ifThen(cx.get() == 0u,
                                                                                                     [&]
                                                                                                     {
                                                                                                         ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
@@ -8284,21 +8284,21 @@ struct PcCpu final : ComputeProgram
                                                                                                     },
                                                                                                     [&]
                                                                                                     {
-                                                                                                        auto df = (flags.get() & F_DF) != 0u;
-                                                                                                        auto di = h[Layout::HotState::p_regs + 7u];
-                                                                                                        auto db = h[Layout::HotState::p_sbase];
-                                                                                                        auto batch = min(cx, min(unsignedInteger(0x100u), max(unsignedInteger(1u), ((frem - fcyc.get()) / 3u))));
-                                                                                                        auto nb = batch * stp;
-                                                                                                        auto pd0 = (db + di) & 0xFFFFFu;
-                                                                                                        ifThen((!df && ((di + nb) <= 0x10000u)) && ((pd0 + nb) <= 0xA0000u),
+                                                                                                        auto df = var((flags.get() & F_DF) != 0u);
+                                                                                                        auto di = var(h[Layout::HotState::p_regs + 7u]);
+                                                                                                        auto db = var(h[Layout::HotState::p_sbase]);
+                                                                                                        auto batch = var(min(cx.get(), min(unsignedInteger(0x100u), max(unsignedInteger(1u), ((frem - fcyc.get()) / 3u)))));
+                                                                                                        auto nb = batch.get() * stp;
+                                                                                                        auto pd0 = (db.get() + di.get()) & 0xFFFFFu;
+                                                                                                        ifThen((!df.get() && ((di.get() + nb) <= 0x10000u)) && ((pd0 + nb) <= 0xA0000u),
                                                                                                             [&]
                                                                                                             {
-                                                                                                                auto ax = h[Layout::HotState::p_regs];
+                                                                                                                auto ax = var(h[Layout::HotState::p_regs]);
                                                                                                                 ifThen(((pd0 | nb) & 3u) == 0u,
                                                                                                                     [&]
                                                                                                                     {
-                                                                                                                        auto b0 = ax & 255u;
-                                                                                                                        auto wv = select(is16, (ax | (ax << 16u)), (((b0 | (b0 << 8u)) | (b0 << 16u)) | (b0 << 24u)));
+                                                                                                                        auto b0 = ax.get() & 255u;
+                                                                                                                        auto wv = select(is16, (ax.get() | (ax.get() << 16u)), (((b0 | (b0 << 8u)) | (b0 << 16u)) | (b0 << 24u)));
                                                                                                                         auto wc = nb >> 2u;
                                                                                                                         auto dw = pd0 >> 2u;
                                                                                                                         {
@@ -8322,14 +8322,14 @@ struct PcCpu final : ComputeProgram
                                                                                                                             {
                                                                                                                                 {
                                                                                                                                     auto i = var(0u);
-                                                                                                                                    forLoop(i.get() < batch,
+                                                                                                                                    forLoop(i.get() < batch.get(),
                                                                                                                                         [&]
                                                                                                                                         {
                                                                                                                                             i = i.get() + 1u;
                                                                                                                                         },
                                                                                                                                         [&]
                                                                                                                                         {
-                                                                                                                                            fm_w16(pd0 + (i.get() * 2u), ax);
+                                                                                                                                            fm_w16(pd0 + (i.get() * 2u), ax.get());
                                                                                                                                         });
                                                                                                                                 }
                                                                                                                             },
@@ -8337,39 +8337,39 @@ struct PcCpu final : ComputeProgram
                                                                                                                             {
                                                                                                                                 {
                                                                                                                                     auto i = var(0u);
-                                                                                                                                    forLoop(i.get() < batch,
+                                                                                                                                    forLoop(i.get() < batch.get(),
                                                                                                                                         [&]
                                                                                                                                         {
                                                                                                                                             i = i.get() + 1u;
                                                                                                                                         },
                                                                                                                                         [&]
                                                                                                                                         {
-                                                                                                                                            fm_w8(pd0 + i.get(), ax & 255u);
+                                                                                                                                            fm_w8(pd0 + i.get(), ax.get() & 255u);
                                                                                                                                         });
                                                                                                                                 }
                                                                                                                             });
                                                                                                                     });
-                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 7u), (di + nb) & 0xFFFFu);
-                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 1u), (cx - batch) & 0xFFFFu);
-                                                                                                                ifThen(cx == batch,
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 7u), (di.get() + nb) & 0xFFFFu);
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 1u), (cx.get() - batch.get()) & 0xFFFFu);
+                                                                                                                ifThen(cx.get() == batch.get(),
                                                                                                                     [&]
                                                                                                                     {
                                                                                                                         ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
                                                                                                                     });
-                                                                                                                fcyc = fcyc.get() + (batch * 3u);
+                                                                                                                fcyc = fcyc.get() + (batch.get() * 3u);
                                                                                                             },
                                                                                                             [&]
                                                                                                             {
-                                                                                                                ifThen((((!df && is_m13) && ((di + nb) <= 0x10000u)) && (pd0 >= 0xA0000u)) && ((pd0 + nb) <= 0xB0000u),
+                                                                                                                ifThen((((!df.get() && is_m13.get()) && ((di.get() + nb) <= 0x10000u)) && (pd0 >= 0xA0000u)) && ((pd0 + nb) <= 0xB0000u),
                                                                                                                     [&]
                                                                                                                     {
-                                                                                                                        auto ax = h[Layout::HotState::p_regs];
+                                                                                                                        auto ax = var(h[Layout::HotState::p_regs]);
                                                                                                                         auto off = var(pd0 - 0xA0000u);
                                                                                                                         auto rem_b = var(nb);
                                                                                                                         ifThen(is16,
                                                                                                                             [&]
                                                                                                                             {
-                                                                                                                                auto wv = ax | (ax << 16u);
+                                                                                                                                auto wv = ax.get() | (ax.get() << 16u);
                                                                                                                                 ifThen(((off.get() | rem_b.get()) & 3u) == 0u,
                                                                                                                                     [&]
                                                                                                                                     {
@@ -8390,21 +8390,21 @@ struct PcCpu final : ComputeProgram
                                                                                                                                     {
                                                                                                                                         {
                                                                                                                                             auto i = var(0u);
-                                                                                                                                            forLoop(i.get() < batch,
+                                                                                                                                            forLoop(i.get() < batch.get(),
                                                                                                                                                 [&]
                                                                                                                                                 {
                                                                                                                                                     i = i.get() + 1u;
                                                                                                                                                 },
                                                                                                                                                 [&]
                                                                                                                                                 {
-                                                                                                                                                    fvga13_w16(off.get() + (i.get() * 2u), ax);
+                                                                                                                                                    fvga13_w16(off.get() + (i.get() * 2u), ax.get());
                                                                                                                                                 });
                                                                                                                                         }
                                                                                                                                     });
                                                                                                                             },
                                                                                                                             [&]
                                                                                                                             {
-                                                                                                                                auto b0 = ax & 255u;
+                                                                                                                                auto b0 = ax.get() & 255u;
                                                                                                                                 auto wv = ((b0 | (b0 << 8u)) | (b0 << 16u)) | (b0 << 24u);
                                                                                                                                 loop((rem_b.get() > 0u) && ((off.get() & 3u) != 0u),
                                                                                                                                     [&]
@@ -8430,14 +8430,14 @@ struct PcCpu final : ComputeProgram
                                                                                                                             });
                                                                                                                         write(h, unsignedInteger(Layout::HotState::p_3da_polls), unsignedInteger(0u));
                                                                                                                         write(h, unsignedInteger(Layout::HotState::p_idle_polls), unsignedInteger(0u));
-                                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 7u), (di + nb) & 0xFFFFu);
-                                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 1u), (cx - batch) & 0xFFFFu);
-                                                                                                                        ifThen(cx == batch,
+                                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 7u), (di.get() + nb) & 0xFFFFu);
+                                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 1u), (cx.get() - batch.get()) & 0xFFFFu);
+                                                                                                                        ifThen(cx.get() == batch.get(),
                                                                                                                             [&]
                                                                                                                             {
                                                                                                                                 ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
                                                                                                                             });
-                                                                                                                        fcyc = fcyc.get() + (batch * 3u);
+                                                                                                                        fcyc = fcyc.get() + (batch.get() * 3u);
                                                                                                                     },
                                                                                                                     [&]
                                                                                                                     {
@@ -8457,11 +8457,11 @@ struct PcCpu final : ComputeProgram
                                                                                 ifThen((op.get() == 246u) || (op.get() == 247u),
                                                                                     [&]
                                                                                     {
-                                                                                        auto m = (ib.get() >> 8u) & 255u;
-                                                                                        auto mf = m >> 6u;
-                                                                                        auto rf = (m >> 3u) & 7u;
-                                                                                        auto rmf = m & 7u;
-                                                                                        auto is16 = op.get() == 247u;
+                                                                                        auto m = var((ib.get() >> 8u) & 255u);
+                                                                                        auto mf = m.get() >> 6u;
+                                                                                        auto rf = (m.get() >> 3u) & 7u;
+                                                                                        auto rmf = m.get() & 7u;
+                                                                                        auto is16 = var(op.get() == 247u);
                                                                                         ifThen(rf <= 3u,
                                                                                             [&]
                                                                                             {
@@ -8471,7 +8471,7 @@ struct PcCpu final : ComputeProgram
                                                                                                 ifThen(mf == 3u,
                                                                                                     [&]
                                                                                                     {
-                                                                                                        ifThen(is16,
+                                                                                                        ifThen(is16.get(),
                                                                                                             [&]
                                                                                                             {
                                                                                                                 v = h[rmf + Layout::HotState::p_regs];
@@ -8483,10 +8483,10 @@ struct PcCpu final : ComputeProgram
                                                                                                     },
                                                                                                     [&]
                                                                                                     {
-                                                                                                        auto ea = f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base);
-                                                                                                        eap = (ea.x() + ea.y()) & 0xFFFFFu;
-                                                                                                        ilen = ea.z();
-                                                                                                        ifThen((((ea.y() == 0xFFFFu) || ((rf >= 2u) && ((is16 && (eap.get() >= 0x9FFFFu)) || (!is16 && (eap.get() >= 0xA0000u))))) || ((eap.get() >= 0x9FFFFu) && (eap.get() < 0xC0000u))) || (eap.get() >= 0xFFFFFu),
+                                                                                                        auto ea = var(f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base.get()));
+                                                                                                        eap = (ea.get().x() + ea.get().y()) & 0xFFFFFu;
+                                                                                                        ilen = ea.get().z();
+                                                                                                        ifThen((((ea.get().y() == 0xFFFFu) || ((rf >= 2u) && ((is16.get() && (eap.get() >= 0x9FFFFu)) || (!is16.get() && (eap.get() >= 0xA0000u))))) || ((eap.get() >= 0x9FFFFu) && (eap.get() < 0xC0000u))) || (eap.get() >= 0xFFFFFu),
                                                                                                             [&]
                                                                                                             {
                                                                                                                 cold = true;
@@ -8495,7 +8495,7 @@ struct PcCpu final : ComputeProgram
                                                                                                         ifThen(!wgsl2edsl_brk9.get(),
                                                                                                             [&]
                                                                                                             {
-                                                                                                                ifThen(is16,
+                                                                                                                ifThen(is16.get(),
                                                                                                                     [&]
                                                                                                                     {
                                                                                                                         v = fm_r16(eap.get());
@@ -8512,30 +8512,30 @@ struct PcCpu final : ComputeProgram
                                                                                                         ifThen(rf <= 1u,
                                                                                                             [&]
                                                                                                             {
-                                                                                                                auto imml = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                                                                auto imml = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
                                                                                                                 auto imm = var(0u);
                                                                                                                 ifThen((ilen.get() + imml) <= 4u,
                                                                                                                     [&]
                                                                                                                     {
-                                                                                                                        imm = wgslShr(ib.get(), ilen.get() * 8u) & select(is16, unsignedInteger(0xFFFFu), unsignedInteger(255u));
+                                                                                                                        imm = wgslShr(ib.get(), ilen.get() * 8u) & select(is16.get(), unsignedInteger(0xFFFFu), unsignedInteger(255u));
                                                                                                                     },
                                                                                                                     [&]
                                                                                                                     {
-                                                                                                                        auto ima = (((cs_base.get() + ip.get()) + pfx_len.get()) + ilen.get()) & 0xFFFFFu;
-                                                                                                                        ifThen(is16,
+                                                                                                                        auto ima = var((((cs_base.get() + ip.get()) + pfx_len.get()) + ilen.get()) & 0xFFFFFu);
+                                                                                                                        ifThen(is16.get(),
                                                                                                                             [&]
                                                                                                                             {
-                                                                                                                                imm = fm_r16(ima);
+                                                                                                                                imm = fm_r16(ima.get());
                                                                                                                             },
                                                                                                                             [&]
                                                                                                                             {
-                                                                                                                                imm = fm_r8(ima);
+                                                                                                                                imm = fm_r8(ima.get());
                                                                                                                             });
                                                                                                                     });
                                                                                                                 alu_op_c = 4u;
                                                                                                                 alu_a = v.get();
                                                                                                                 alu_b = imm.get();
-                                                                                                                do_alu = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                                                                do_alu = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
                                                                                                                 ip = (((ip.get() + pfx_len.get()) + ilen.get()) + imml) & 0xFFFFu;
                                                                                                             },
                                                                                                             [&]
@@ -8543,30 +8543,30 @@ struct PcCpu final : ComputeProgram
                                                                                                                 ifThen(rf == 2u,
                                                                                                                     [&]
                                                                                                                     {
-                                                                                                                        auto nv = ~v.get() & select(is16, unsignedInteger(0xFFFFu), unsignedInteger(255u));
+                                                                                                                        auto nv = var(~v.get() & select(is16.get(), unsignedInteger(0xFFFFu), unsignedInteger(255u)));
                                                                                                                         ifThen(mf == 3u,
                                                                                                                             [&]
                                                                                                                             {
-                                                                                                                                ifThen(is16,
+                                                                                                                                ifThen(is16.get(),
                                                                                                                                     [&]
                                                                                                                                     {
-                                                                                                                                        write(h, rmf + Layout::HotState::p_regs, nv);
+                                                                                                                                        write(h, rmf + Layout::HotState::p_regs, nv.get());
                                                                                                                                     },
                                                                                                                                     [&]
                                                                                                                                     {
-                                                                                                                                        fw8(rmf, nv);
+                                                                                                                                        fw8(rmf, nv.get());
                                                                                                                                     });
                                                                                                                             },
                                                                                                                             [&]
                                                                                                                             {
-                                                                                                                                ifThen(is16,
+                                                                                                                                ifThen(is16.get(),
                                                                                                                                     [&]
                                                                                                                                     {
-                                                                                                                                        fm_w16(eap.get(), nv);
+                                                                                                                                        fm_w16(eap.get(), nv.get());
                                                                                                                                     },
                                                                                                                                     [&]
                                                                                                                                     {
-                                                                                                                                        fm_w8(eap.get(), nv);
+                                                                                                                                        fm_w8(eap.get(), nv.get());
                                                                                                                                     });
                                                                                                                             });
                                                                                                                         ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
@@ -8576,16 +8576,16 @@ struct PcCpu final : ComputeProgram
                                                                                                                         alu_op_c = 5u;
                                                                                                                         alu_a = 0u;
                                                                                                                         alu_b = v.get();
-                                                                                                                        do_alu = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                                                                        do_alu = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
                                                                                                                         ifThen(mf == 3u,
                                                                                                                             [&]
                                                                                                                             {
-                                                                                                                                wb_kind = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                                                                                wb_kind = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
                                                                                                                                 wb_dst = rmf;
                                                                                                                             },
                                                                                                                             [&]
                                                                                                                             {
-                                                                                                                                wb_kind = select(is16, unsignedInteger(4u), unsignedInteger(3u));
+                                                                                                                                wb_kind = select(is16.get(), unsignedInteger(4u), unsignedInteger(3u));
                                                                                                                                 wb_dst = eap.get();
                                                                                                                             });
                                                                                                                         ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
@@ -8604,20 +8604,20 @@ struct PcCpu final : ComputeProgram
                                                                                         ifThen((op.get() == 254u) || (op.get() == 255u),
                                                                                             [&]
                                                                                             {
-                                                                                                auto m = (ib.get() >> 8u) & 255u;
-                                                                                                auto mf = m >> 6u;
-                                                                                                auto rf = (m >> 3u) & 7u;
-                                                                                                auto rmf = m & 7u;
-                                                                                                auto is16 = op.get() == 255u;
+                                                                                                auto m = var((ib.get() >> 8u) & 255u);
+                                                                                                auto mf = m.get() >> 6u;
+                                                                                                auto rf = (m.get() >> 3u) & 7u;
+                                                                                                auto rmf = m.get() & 7u;
+                                                                                                auto is16 = var(op.get() == 255u);
                                                                                                 auto ilen = var(2u);
                                                                                                 auto eap = var(0u);
                                                                                                 ifThen(mf != 3u,
                                                                                                     [&]
                                                                                                     {
-                                                                                                        auto ea = f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base);
-                                                                                                        eap = (ea.x() + ea.y()) & 0xFFFFFu;
-                                                                                                        ilen = ea.z();
-                                                                                                        ifThen(((ea.y() == 0xFFFFu) || ((eap.get() >= 0x9FFFFu) && (eap.get() < 0xC0000u))) || (eap.get() >= 0xFFFFFu),
+                                                                                                        auto ea = var(f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base.get()));
+                                                                                                        eap = (ea.get().x() + ea.get().y()) & 0xFFFFFu;
+                                                                                                        ilen = ea.get().z();
+                                                                                                        ifThen(((ea.get().y() == 0xFFFFu) || ((eap.get() >= 0x9FFFFu) && (eap.get() < 0xC0000u))) || (eap.get() >= 0xFFFFFu),
                                                                                                             [&]
                                                                                                             {
                                                                                                                 cold = true;
@@ -8632,11 +8632,11 @@ struct PcCpu final : ComputeProgram
                                                                                                             {
                                                                                                                 alu_op_c = select(rf == 1u, unsignedInteger(5u), unsignedInteger(0u));
                                                                                                                 alu_b = 1u;
-                                                                                                                do_alu = select(is16, unsignedInteger(4u), unsignedInteger(3u));
+                                                                                                                do_alu = select(is16.get(), unsignedInteger(4u), unsignedInteger(3u));
                                                                                                                 ifThen(mf == 3u,
                                                                                                                     [&]
                                                                                                                     {
-                                                                                                                        ifThen(is16,
+                                                                                                                        ifThen(is16.get(),
                                                                                                                             [&]
                                                                                                                             {
                                                                                                                                 alu_a = h[rmf + Layout::HotState::p_regs];
@@ -8651,7 +8651,7 @@ struct PcCpu final : ComputeProgram
                                                                                                                     },
                                                                                                                     [&]
                                                                                                                     {
-                                                                                                                        ifThen((is16 && (eap.get() >= 0x9FFFFu)) || (!is16 && (eap.get() >= 0xA0000u)),
+                                                                                                                        ifThen((is16.get() && (eap.get() >= 0x9FFFFu)) || (!is16.get() && (eap.get() >= 0xA0000u)),
                                                                                                                             [&]
                                                                                                                             {
                                                                                                                                 cold = true;
@@ -8660,7 +8660,7 @@ struct PcCpu final : ComputeProgram
                                                                                                                         ifThen(!wgsl2edsl_brk9.get(),
                                                                                                                             [&]
                                                                                                                             {
-                                                                                                                                ifThen(is16,
+                                                                                                                                ifThen(is16.get(),
                                                                                                                                     [&]
                                                                                                                                     {
                                                                                                                                         alu_a = fm_r16(eap.get());
@@ -8683,12 +8683,12 @@ struct PcCpu final : ComputeProgram
                                                                                                             },
                                                                                                             [&]
                                                                                                             {
-                                                                                                                ifThen(is16 && (rf == 6u),
+                                                                                                                ifThen(is16.get() && (rf == 6u),
                                                                                                                     [&]
                                                                                                                     {
-                                                                                                                        auto nsp = (h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu;
-                                                                                                                        auto sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                                                                                                        ifThen((nsp == 0xFFFFu) || (sp_p >= 0x9FFFFu),
+                                                                                                                        auto nsp = var((h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu);
+                                                                                                                        auto sp_p = (ss_base.get() + nsp.get()) & 0xFFFFFu;
+                                                                                                                        ifThen((nsp.get() == 0xFFFFu) || (sp_p >= 0x9FFFFu),
                                                                                                                             [&]
                                                                                                                             {
                                                                                                                                 cold = true;
@@ -8708,14 +8708,14 @@ struct PcCpu final : ComputeProgram
                                                                                                                                         v = fm_r16(eap.get());
                                                                                                                                     });
                                                                                                                                 fm_w16(sp_p, v.get());
-                                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp);
+                                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp.get());
                                                                                                                                 ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
                                                                                                                                 fcyc = fcyc.get() + 4u;
                                                                                                                             });
                                                                                                                     },
                                                                                                                     [&]
                                                                                                                     {
-                                                                                                                        ifThen(is16 && ((rf == 2u) || (rf == 4u)),
+                                                                                                                        ifThen(is16.get() && ((rf == 2u) || (rf == 4u)),
                                                                                                                             [&]
                                                                                                                             {
                                                                                                                                 auto dst_ip = var(0u);
@@ -8731,9 +8731,9 @@ struct PcCpu final : ComputeProgram
                                                                                                                                 ifThen(rf == 2u,
                                                                                                                                     [&]
                                                                                                                                     {
-                                                                                                                                        auto nsp = (h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu;
-                                                                                                                                        auto sp_p = (ss_base + nsp) & 0xFFFFFu;
-                                                                                                                                        ifThen((nsp == 0xFFFFu) || (sp_p >= 0x9FFFFu),
+                                                                                                                                        auto nsp = var((h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu);
+                                                                                                                                        auto sp_p = (ss_base.get() + nsp.get()) & 0xFFFFFu;
+                                                                                                                                        ifThen((nsp.get() == 0xFFFFu) || (sp_p >= 0x9FFFFu),
                                                                                                                                             [&]
                                                                                                                                             {
                                                                                                                                                 cold = true;
@@ -8743,7 +8743,7 @@ struct PcCpu final : ComputeProgram
                                                                                                                                             [&]
                                                                                                                                             {
                                                                                                                                                 fm_w16(sp_p, ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu);
-                                                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp);
+                                                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp.get());
                                                                                                                                             });
                                                                                                                                     });
                                                                                                                                 ifThen(!wgsl2edsl_brk9.get(),
@@ -8787,8 +8787,8 @@ struct PcCpu final : ComputeProgram
                         ifThen(do_alu.get() != 0u,
                             [&]
                             {
-                                auto is16 = (do_alu.get() == 2u) || (do_alu.get() == 4u);
-                                auto mask = select(is16, unsignedInteger(0xFFFFu), unsignedInteger(255u));
+                                auto is16 = var((do_alu.get() == 2u) || (do_alu.get() == 4u));
+                                auto mask = select(is16.get(), unsignedInteger(0xFFFFu), unsignedInteger(255u));
                                 auto cf_in = var(0u);
                                 ifThen(((alu_op_c.get() == 2u) || (alu_op_c.get() == 3u)) || (do_alu.get() >= 3u),
                                     [&]
@@ -8895,16 +8895,16 @@ struct PcCpu final : ComputeProgram
                 ifThen(finsts.get() > 0u,
                     [&]
                     {
-                        auto oi = h[Layout::HotState::p_inst_lo];
-                        write(h, unsignedInteger(Layout::HotState::p_inst_lo), oi + finsts.get());
-                        ifThen(h[Layout::HotState::p_inst_lo] < oi,
+                        auto oi = var(h[Layout::HotState::p_inst_lo]);
+                        write(h, unsignedInteger(Layout::HotState::p_inst_lo), oi.get() + finsts.get());
+                        ifThen(h[Layout::HotState::p_inst_lo] < oi.get(),
                             [&]
                             {
                                 write(h, unsignedInteger(Layout::HotState::p_inst_hi), h[Layout::HotState::p_inst_hi] + 1u);
                             });
-                        auto oc = h[Layout::HotState::p_cycles_lo];
-                        write(h, unsignedInteger(Layout::HotState::p_cycles_lo), oc + fcyc.get());
-                        ifThen(h[Layout::HotState::p_cycles_lo] < oc,
+                        auto oc = var(h[Layout::HotState::p_cycles_lo]);
+                        write(h, unsignedInteger(Layout::HotState::p_cycles_lo), oc.get() + fcyc.get());
+                        ifThen(h[Layout::HotState::p_cycles_lo] < oc.get(),
                             [&]
                             {
                                 write(h, unsignedInteger(Layout::HotState::p_cycles_hi), h[Layout::HotState::p_cycles_hi] + 1u);
@@ -8917,80 +8917,80 @@ struct PcCpu final : ComputeProgram
             "is_cpu_hot_eligible",
             [&]() -> Bool
             {
-                auto bitbang = (h[Layout::HotState::p_port61] & 3u) == 2u;
-                auto has_io_q = ((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head]));
-                auto irq_ready = ((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) != 0u) && ((h[Layout::HotState::p_flags] & F_IF) != 0u);
-                auto pc = (h[Layout::HotState::p_sbase + 1u] + h[Layout::HotState::p_ip]) & 0xFFFFFu;
-                auto near_edge = (((h[Layout::HotState::p_ip] >= 0xFFF8u) || (pc < 0x600u)) || ((pc >= 0x9FFF8u) && (pc < 0xC0000u))) || (pc >= 0xFFFF8u);
-                return ((((((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && !irq_ready) && !bitbang) && !has_io_q) && !near_edge;
+                auto bitbang = var((h[Layout::HotState::p_port61] & 3u) == 2u);
+                auto has_io_q = var(((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head])));
+                auto irq_ready = var(((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) != 0u) && ((h[Layout::HotState::p_flags] & F_IF) != 0u));
+                auto pc = var((h[Layout::HotState::p_sbase + 1u] + h[Layout::HotState::p_ip]) & 0xFFFFFu);
+                auto near_edge = var((((h[Layout::HotState::p_ip] >= 0xFFF8u) || (pc.get() < 0x600u)) || ((pc.get() >= 0x9FFF8u) && (pc.get() < 0xC0000u))) || (pc.get() >= 0xFFFF8u));
+                return ((((((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && !irq_ready.get()) && !bitbang.get()) && !has_io_q.get()) && !near_edge.get();
             });
 
         auto is_next_op_known_cold = function<Bool()>(
             "is_next_op_known_cold",
             [&]() -> Bool
             {
-                auto pc = (h[Layout::HotState::p_sbase + 1u] + h[Layout::HotState::p_ip]) & 0xFFFFFu;
-                auto op = fm_r8(pc);
-                ifThen((op >= 228u) && (op <= 231u),
+                auto pc = var((h[Layout::HotState::p_sbase + 1u] + h[Layout::HotState::p_ip]) & 0xFFFFFu);
+                auto op = var(fm_r8(pc.get()));
+                ifThen((op.get() >= 228u) && (op.get() <= 231u),
                     [&]
                     {
-                        auto port = fm_r8(pc + 1u);
-                        ifThen((op == 228u) && (port == 97u),
+                        auto port = var(fm_r8(pc.get() + 1u));
+                        ifThen((op.get() == 228u) && (port.get() == 97u),
                             [&]
                             {
                                 returnEarly(wgslBool(false));
                             });
-                        ifThen((op == 230u) && ((port == 32u) || (port == 97u)),
+                        ifThen((op.get() == 230u) && ((port.get() == 32u) || (port.get() == 97u)),
                             [&]
                             {
                                 returnEarly(wgslBool(false));
                             });
                         returnEarly(wgslBool(true));
                     });
-                ifThen((((op == 244u) || (op == 157u)) || (op == 240u)) || ((op == 242u) && (fm_r8(pc + 1u) != 174u)),
+                ifThen((((op.get() == 244u) || (op.get() == 157u)) || (op.get() == 240u)) || ((op.get() == 242u) && (fm_r8(pc.get() + 1u) != 174u)),
                     [&]
                     {
                         returnEarly(wgslBool(true));
                     });
-                ifThen(op == 237u,
+                ifThen(op.get() == 237u,
                     [&]
                     {
-                        auto port = h[Layout::HotState::p_regs + 2u];
-                        returnEarly(!(((((((((port == 0x510u) || (port == 0x512u)) || (port == 0x514u)) || (port == 0x516u)) || (port == 0x518u)) || (port == 0x530u)) || (port == 0x532u)) || (port == 0x534u)) || (port == 0x536u)));
+                        auto port = var(h[Layout::HotState::p_regs + 2u]);
+                        returnEarly(!(((((((((port.get() == 0x510u) || (port.get() == 0x512u)) || (port.get() == 0x514u)) || (port.get() == 0x516u)) || (port.get() == 0x518u)) || (port.get() == 0x530u)) || (port.get() == 0x532u)) || (port.get() == 0x534u)) || (port.get() == 0x536u)));
                     });
-                ifThen(op == 236u,
+                ifThen(op.get() == 236u,
                     [&]
                     {
-                        auto port = h[Layout::HotState::p_regs + 2u];
-                        returnEarly((((((port != 0x3DAu) && (port != 0x3BAu)) && (port != 0x3C9u)) && (port != 0x3CFu)) && (port != 0x201u)) && (port != 0x388u));
+                        auto port = var(h[Layout::HotState::p_regs + 2u]);
+                        returnEarly((((((port.get() != 0x3DAu) && (port.get() != 0x3BAu)) && (port.get() != 0x3C9u)) && (port.get() != 0x3CFu)) && (port.get() != 0x201u)) && (port.get() != 0x388u));
                     });
-                ifThen((op == 238u) || (op == 239u),
+                ifThen((op.get() == 238u) || (op.get() == 239u),
                     [&]
                     {
-                        auto port = h[Layout::HotState::p_regs + 2u];
-                        ifThen((((op == 239u) && (port >= 0x530u)) && (port <= 0x536u)) && ((port & 1u) == 0u),
+                        auto port = var(h[Layout::HotState::p_regs + 2u]);
+                        ifThen((((op.get() == 239u) && (port.get() >= 0x530u)) && (port.get() <= 0x536u)) && ((port.get() & 1u) == 0u),
                             [&]
                             {
                                 returnEarly(wgslBool(false));
                             });
-                        returnEarly((((((((((((port != 0x3C4u) && (port != 0x3C5u)) && (port != 0x3CEu)) && (port != 0x3CFu)) && (port != 0x3D4u)) && (port != 0x3D5u)) && (port != 0x3B4u)) && (port != 0x3B5u)) && (port != 0x3C0u)) && (port != 0x3C7u)) && (port != 0x3C8u)) && (port != 0x3C9u));
+                        returnEarly((((((((((((port.get() != 0x3C4u) && (port.get() != 0x3C5u)) && (port.get() != 0x3CEu)) && (port.get() != 0x3CFu)) && (port.get() != 0x3D4u)) && (port.get() != 0x3D5u)) && (port.get() != 0x3B4u)) && (port.get() != 0x3B5u)) && (port.get() != 0x3C0u)) && (port.get() != 0x3C7u)) && (port.get() != 0x3C8u)) && (port.get() != 0x3C9u));
                     });
-                ifThen(((op == 15u) || (op == 204u)) || (op == 206u),
+                ifThen(((op.get() == 15u) || (op.get() == 204u)) || (op.get() == 206u),
                     [&]
                     {
                         returnEarly(wgslBool(true));
                     });
-                ifThen((((((op == 39u) || (op == 47u)) || (op == 55u)) || (op == 63u)) || (op == 224u)) || (op == 225u),
+                ifThen((((((op.get() == 39u) || (op.get() == 47u)) || (op.get() == 55u)) || (op.get() == 63u)) || (op.get() == 224u)) || (op.get() == 225u),
                     [&]
                     {
                         returnEarly(wgslBool(true));
                     });
-                ifThen((((((op >= 212u) && (op <= 215u)) || (op == 166u)) || (op == 167u)) || (op == 174u)) || (op == 175u),
+                ifThen((((((op.get() >= 212u) && (op.get() <= 215u)) || (op.get() == 166u)) || (op.get() == 167u)) || (op.get() == 174u)) || (op.get() == 175u),
                     [&]
                     {
                         returnEarly(wgslBool(true));
                     });
-                ifThen(((op == 105u) || (op == 107u)) || ((op >= 108u) && (op <= 111u)),
+                ifThen(((op.get() == 105u) || (op.get() == 107u)) || ((op.get() >= 108u) && (op.get() <= 111u)),
                     [&]
                     {
                         returnEarly(wgslBool(true));
@@ -9007,8 +9007,8 @@ struct PcCpu final : ComputeProgram
                     {
                         returnEarly(wgslBool(false));
                     });
-                auto op = fm_r8(pc);
-                return ((op != 138u) && (op != 203u)) && !((op == 38u) && (fm_r8(pc + 1u) == 136u));
+                auto op = var(fm_r8(pc));
+                return ((op.get() != 138u) && (op.get() != 203u)) && !((op.get() == 38u) && (fm_r8(pc + 1u) == 136u));
             });
 
         auto route_next_init = function<void(UInt, UInt)>(
@@ -9029,9 +9029,9 @@ struct PcCpu final : ComputeProgram
                 ifThen(is_cpu_hot_eligible() && !is_next_op_known_cold(),
                     [&]
                     {
-                        auto pc = (h[Layout::HotState::p_sbase + 1u] + h[Layout::HotState::p_ip]) & 0xFFFFFu;
-                        auto pg = pc >> 12u;
-                        ifThen(needs_decode_page(pc, pg),
+                        auto pc = var((h[Layout::HotState::p_sbase + 1u] + h[Layout::HotState::p_ip]) & 0xFFFFFu);
+                        auto pg = pc.get() >> 12u;
+                        ifThen(needs_decode_page(pc.get(), pg),
                             [&]
                             {
                                 write(st, Layout::PcState::comp_page, pg);
@@ -9077,9 +9077,9 @@ struct PcCpu final : ComputeProgram
                 ifThen(is_cpu_hot_eligible() && !is_next_op_known_cold(),
                     [&]
                     {
-                        auto pc = (h[Layout::HotState::p_sbase + 1u] + h[Layout::HotState::p_ip]) & 0xFFFFFu;
-                        auto pg = pc >> 12u;
-                        ifThen(needs_decode_page(pc, pg),
+                        auto pc = var((h[Layout::HotState::p_sbase + 1u] + h[Layout::HotState::p_ip]) & 0xFFFFFu);
+                        auto pg = pc.get() >> 12u;
+                        ifThen(needs_decode_page(pc.get(), pg),
                             [&]
                             {
                                 write(st, Layout::PcState::comp_page, pg);
@@ -9113,24 +9113,24 @@ struct PcCpu final : ComputeProgram
                 ifThen(h[Layout::HotState::p_io_sync] >= 2u,
                     [&]
                     {
-                        auto sync_mode = h[Layout::HotState::p_io_sync];
+                        auto sync_mode = var(h[Layout::HotState::p_io_sync]);
                         write(h, unsignedInteger(Layout::HotState::p_io_sync), unsignedInteger(0u));
                         write(h, unsignedInteger(Layout::HotState::p_3da_polls), unsignedInteger(0u));
                         write(h, unsignedInteger(Layout::HotState::p_idle_polls), unsignedInteger(0u));
                         ifThen((s.get() < num_samples) && !bitbang,
                             [&]
                             {
-                                auto has_q2 = ((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head]));
-                                ifThen((!has_q2 && (pic_pending_irq() < 0)) && (h[Layout::HotState::p_pit_c0] > 26u),
+                                auto has_q2 = var(((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head])));
+                                ifThen((!has_q2.get() && (pic_pending_irq() < 0)) && (h[Layout::HotState::p_pit_c0] > 26u),
                                     [&]
                                     {
-                                        auto safe_pit = (h[Layout::HotState::p_pit_c0] - 1u) / 25u;
-                                        auto skip = var(min(num_samples - s.get(), safe_pit));
-                                        ifThen(sync_mode == 2u,
+                                        auto safe_pit = var((h[Layout::HotState::p_pit_c0] - 1u) / 25u);
+                                        auto skip = var(min(num_samples - s.get(), safe_pit.get()));
+                                        ifThen(sync_mode.get() == 2u,
                                             [&]
                                             {
-                                                auto dist_edge = select(h[Layout::HotState::p_vga_beam] < 0x2EEu, (0x2EEu - h[Layout::HotState::p_vga_beam]), (0x320u - h[Layout::HotState::p_vga_beam]));
-                                                skip = select(vga_crossed, 0u, min(skip.get(), dist_edge));
+                                                auto dist_edge = var(select(h[Layout::HotState::p_vga_beam] < 0x2EEu, (0x2EEu - h[Layout::HotState::p_vga_beam]), (0x320u - h[Layout::HotState::p_vga_beam])));
+                                                skip = select(vga_crossed, 0u, min(skip.get(), dist_edge.get()));
                                             });
                                         {
                                             auto k = var(0u);
@@ -9141,12 +9141,12 @@ struct PcCpu final : ComputeProgram
                                                 },
                                                 [&]
                                                 {
-                                                    auto sample_ = pit_step_sample(wgslBool(false));
-                                                    auto out_idx = (audio_base + s.get()) + k.get();
-                                                    ifThen(out_idx < 0x1000u,
+                                                    auto sample_ = var(pit_step_sample(wgslBool(false)));
+                                                    auto out_idx = var((audio_base + s.get()) + k.get());
+                                                    ifThen(out_idx.get() < 0x1000u,
                                                         [&]
                                                         {
-                                                            write(audio_out, out_idx, sample_);
+                                                            write(audio_out, out_idx.get(), sample_.get());
                                                         });
                                                 });
                                         }
@@ -9173,16 +9173,16 @@ struct PcCpu final : ComputeProgram
                     {
                         write(st, Layout::PcState::pace + Layout::Pacing::has_pipeline, unsignedInteger(0u));
                         write(st, Layout::PcState::pace + Layout::Pacing::profile_age, st[Layout::PcState::pace + Layout::Pacing::profile_age] + 1u);
-                        auto age = st[Layout::PcState::pace + Layout::Pacing::profile_age];
-                        auto flips = st[Layout::PcState::display_changes] - st[Layout::PcState::pace + Layout::Pacing::profile_display];
-                        auto window = select(st[Layout::PcState::pace + Layout::Pacing::rebuild] != 0u, select(flips >= 2u, unsignedInteger(18u), unsignedInteger(48u)), 25u);
-                        ifThen((age >= 96u) || ((age >= window) && (mem[1835008u] >= 0x1D4C0u)),
+                        auto age = var(st[Layout::PcState::pace + Layout::Pacing::profile_age]);
+                        auto flips = var(st[Layout::PcState::display_changes] - st[Layout::PcState::pace + Layout::Pacing::profile_display]);
+                        auto window = var(select(st[Layout::PcState::pace + Layout::Pacing::rebuild] != 0u, select(flips.get() >= 2u, unsignedInteger(18u), unsignedInteger(48u)), 25u));
+                        ifThen((age.get() >= 96u) || ((age.get() >= window.get()) && (mem[1835008u] >= 0x1D4C0u)),
                             [&]
                             {
                                 write(st, Layout::PcState::pace + Layout::Pacing::retry, unsignedInteger(24u));
                                 returnEarly(select(st[Layout::PcState::pace + Layout::Pacing::rebuild] != 0u, unsignedInteger(REBUILD_PROBE), unsignedInteger(FULL_PROBE)));
                             });
-                        ifThen((st[Layout::PcState::pace + Layout::Pacing::rebuild] == 0u) && (((age == 12u) || (age == 24u)) || (age == 48u)),
+                        ifThen((st[Layout::PcState::pace + Layout::Pacing::rebuild] == 0u) && (((age.get() == 12u) || (age.get() == 24u)) || (age.get() == 48u)),
                             [&]
                             {
                                 returnEarly(unsignedInteger(EARLY_PROBE));
@@ -9205,11 +9205,11 @@ struct PcCpu final : ComputeProgram
                 ifThen(phase >= 3u,
                     [&]
                     {
-                        auto translated = mem[1835010u];
-                        auto total = mem[1835011u];
+                        auto translated = var(mem[1835010u]);
+                        auto total = var(mem[1835011u]);
                         write(mem, 1835010u, unsignedInteger(0u));
                         write(mem, 1835011u, unsignedInteger(0u));
-                        auto low = (translated == 0u) || ((translated * 2u) < total);
+                        auto low = (translated.get() == 0u) || ((translated.get() * 2u) < total.get());
                         ifThen(!low || (st[Layout::PcState::pace + Layout::Pacing::low] == 0u),
                             [&]
                             {
@@ -9252,8 +9252,8 @@ struct PcCpu final : ComputeProgram
             {
                 auto audio = inp[Layout::InputFrame::audio] != 0u;
                 auto low = inp[Layout::InputFrame::low_audio] != 0u;
-                auto ready = st[Layout::PcState::pace + Layout::Pacing::confirmed] != 0u;
-                auto ceiling = select(ready, unsignedInteger(0x320u), unsignedInteger(0x1E0u));
+                auto ready = var(st[Layout::PcState::pace + Layout::Pacing::confirmed] != 0u);
+                auto ceiling = select(ready.get(), unsignedInteger(0x320u), unsignedInteger(0x1E0u));
                 auto rate = var(toFloat(st[Layout::PcState::pace + Layout::Pacing::clock]));
                 ifThen((rate.get() == 0.0f) || (inp[Layout::InputFrame::reset_speed] != 0u),
                     [&]
@@ -9265,7 +9265,7 @@ struct PcCpu final : ComputeProgram
                     [&]
                     {
                         write(st, Layout::PcState::pace + Layout::Pacing::throttle, unsignedInteger(2u));
-                        rate = max(constant(20.0f), floor(rate.get() * select(ready && (inp[Layout::InputFrame::audio_drop] == 1u), constant(0.9f), constant(0.65f))));
+                        rate = max(constant(20.0f), floor(rate.get() * select(ready.get() && (inp[Layout::InputFrame::audio_drop] == 1u), constant(0.9f), constant(0.65f))));
                     });
                 ifThen(boost && !low,
                     [&]
@@ -9274,8 +9274,8 @@ struct PcCpu final : ComputeProgram
                         returnEarly(min(ceiling, toUInt(round(rate.get() * 2.05f))));
                     });
                 auto service = asFloat(inp[Layout::InputFrame::service_ms]) / toFloat(max(unsignedInteger(1u), inp[Layout::InputFrame::completions]));
-                auto urgent = ((inp[Layout::InputFrame::audio_drop] == 2u) || (asFloat(inp[Layout::InputFrame::backlog_ms]) > 115.0f)) || (!ready && (service > 48.0f));
-                ifThen(((service > 30.0f) && audio) && (urgent || (!ready && (low || ((inp[Layout::InputFrame::phase] != 2u) && (asFloat(inp[Layout::InputFrame::backlog_ms]) > 35.0f))))),
+                auto urgent = ((inp[Layout::InputFrame::audio_drop] == 2u) || (asFloat(inp[Layout::InputFrame::backlog_ms]) > 115.0f)) || (!ready.get() && (service > 48.0f));
+                ifThen(((service > 30.0f) && audio) && (urgent || (!ready.get() && (low || ((inp[Layout::InputFrame::phase] != 2u) && (asFloat(inp[Layout::InputFrame::backlog_ms]) > 35.0f))))),
                     [&]
                     {
                         reset_window();
@@ -9283,7 +9283,7 @@ struct PcCpu final : ComputeProgram
                     });
                 write(st, Layout::PcState::pace + Layout::Pacing::elapsed, asUInt(asFloat(st[Layout::PcState::pace + Layout::Pacing::elapsed]) + asFloat(inp[Layout::InputFrame::service_ms])));
                 write(st, Layout::PcState::pace + Layout::Pacing::completed, st[Layout::PcState::pace + Layout::Pacing::completed] + inp[Layout::InputFrame::completions]);
-                ifThen(!ready,
+                ifThen(!ready.get(),
                     [&]
                     {
                         write(st, Layout::PcState::pace + Layout::Pacing::used, st[Layout::PcState::pace + Layout::Pacing::used] + (st[Layout::PcState::cycles_lo] - st[Layout::PcState::pace + Layout::Pacing::prev_cycles]));
@@ -9294,10 +9294,10 @@ struct PcCpu final : ComputeProgram
                     {
                         returnEarly(toUInt(rate.get()));
                     });
-                auto idle = (st[Layout::PcState::pace + Layout::Pacing::used] * 3u) < st[Layout::PcState::pace + Layout::Pacing::planned];
-                auto ms = asFloat(st[Layout::PcState::pace + Layout::Pacing::elapsed]) / toFloat(st[Layout::PcState::pace + Layout::Pacing::completed]);
+                auto idle = var((st[Layout::PcState::pace + Layout::Pacing::used] * 3u) < st[Layout::PcState::pace + Layout::Pacing::planned]);
+                auto ms = var(asFloat(st[Layout::PcState::pace + Layout::Pacing::elapsed]) / toFloat(st[Layout::PcState::pace + Layout::Pacing::completed]));
                 reset_window();
-                ifThen(idle && (rate.get() >= 80.0f),
+                ifThen(idle.get() && (rate.get() >= 80.0f),
                     [&]
                     {
                         returnEarly(unsignedInteger(80u));
@@ -9308,11 +9308,11 @@ struct PcCpu final : ComputeProgram
                         write(st, Layout::PcState::pace + Layout::Pacing::throttle, st[Layout::PcState::pace + Layout::Pacing::throttle] - 1u);
                     });
                 auto behind = (low || (asFloat(inp[Layout::InputFrame::backlog_ms]) > 50.0f)) || (!audio && (asFloat(inp[Layout::InputFrame::queued_ms]) > 50.0f));
-                auto goal = select(behind, select(ready && !low, constant(15.0f), constant(14.0f)), select(ready, constant(17.25f), constant(16.666668f)));
-                auto scale = goal / max(constant(1.0f), ms);
-                auto limit = select(low || (st[Layout::PcState::pace + Layout::Pacing::throttle] > 0u), constant(1.0f), constant(1.2f));
-                auto minimum = select(ready && audio, 0.88f, select(ms > 30.0f, constant(0.5f), constant(0.8f)));
-                auto ratio = clamp(select(behind, scale, (1.0f + (0.46f * (scale - 1.0f)))), minimum, limit);
+                auto goal = select(behind, select(ready.get() && !low, constant(15.0f), constant(14.0f)), select(ready.get(), constant(17.25f), constant(16.666668f)));
+                auto scale = goal / max(constant(1.0f), ms.get());
+                auto limit = var(select(low || (st[Layout::PcState::pace + Layout::Pacing::throttle] > 0u), constant(1.0f), constant(1.2f)));
+                auto minimum = select(ready.get() && audio, 0.88f, select(ms.get() > 30.0f, constant(0.5f), constant(0.8f)));
+                auto ratio = clamp(select(behind, scale, (1.0f + (0.46f * (scale - 1.0f)))), minimum, limit.get());
                 ifThen(abs(ratio - 1.0f) <= 0.02f,
                     [&]
                     {
@@ -9325,7 +9325,7 @@ struct PcCpu final : ComputeProgram
             "pace_packet",
             [&]()
             {
-                auto was_ready = st[Layout::PcState::pace + Layout::Pacing::confirmed] != 0u;
+                auto was_ready = var(st[Layout::PcState::pace + Layout::Pacing::confirmed] != 0u);
                 write(ind_cf, Layout::CompFinArgs::request, profile_request());
                 ifThen(st[Layout::PcState::pace + Layout::Pacing::slots] == 0u,
                     [&]
@@ -9365,7 +9365,7 @@ struct PcCpu final : ComputeProgram
                 ifThen(inp[Layout::InputFrame::cycles_per_sample] == 0u,
                     [&]
                     {
-                        write(st, Layout::PcState::pace + Layout::Pacing::clock, auto_clock(!was_ready && (st[Layout::PcState::pace + Layout::Pacing::confirmed] != 0u)));
+                        write(st, Layout::PcState::pace + Layout::Pacing::clock, auto_clock(!was_ready.get() && (st[Layout::PcState::pace + Layout::Pacing::confirmed] != 0u)));
                     });
                 write(st, Layout::PcState::pace + Layout::Pacing::prev_cycles, st[Layout::PcState::cycles_lo]);
                 write(ind_cf, Layout::CompFinArgs::clock, st[Layout::PcState::pace + Layout::Pacing::clock]);
@@ -9377,64 +9377,64 @@ struct PcCpu final : ComputeProgram
             [&]()
             {
                 auto s = var(st[Layout::PcState::fs_s]);
-                auto num_samples = st[Layout::PcState::fs_num_samples];
+                auto num_samples = var(st[Layout::PcState::fs_num_samples]);
                 defer_ems = true;
                 load_hot_state();
-                auto audio_base = st[Layout::PcState::fs_audio_base];
-                auto cps = st[Layout::PcState::fs_cps];
-                write(h, unsignedInteger(Layout::HotState::g_cyc_per_sample), cps);
+                auto audio_base = var(st[Layout::PcState::fs_audio_base]);
+                auto cps = var(st[Layout::PcState::fs_cps]);
+                write(h, unsignedInteger(Layout::HotState::g_cyc_per_sample), cps.get());
                 ifThen(st[Layout::PcState::fs_block_rem_cyc] > 0u,
                     [&]
                     {
-                        auto block = st[Layout::PcState::fs_block_samples];
+                        auto block = var(st[Layout::PcState::fs_block_samples]);
                         auto blk_cyc = var(st[Layout::PcState::fs_block_cyc_done]);
-                        auto tgt_cyc = blk_cyc.get() + st[Layout::PcState::fs_block_rem_cyc];
-                        auto orig_p61 = h[Layout::HotState::p_port61];
-                        auto s_done = var(block);
+                        auto tgt_cyc = var(blk_cyc.get() + st[Layout::PcState::fs_block_rem_cyc]);
+                        auto orig_p61 = var(h[Layout::HotState::p_port61]);
+                        auto s_done = var(block.get());
                         auto finish_blk = var(false);
                         write(h, unsignedInteger(Layout::HotState::p_io_sync), unsignedInteger(0u));
-                        auto op = fm_r8((h[Layout::HotState::p_sbase + 1u] + h[Layout::HotState::p_ip]) & 0xFFFFFu);
-                        auto port_io = (op & 244u) == 228u;
+                        auto op = var(fm_r8((h[Layout::HotState::p_sbase + 1u] + h[Layout::HotState::p_ip]) & 0xFFFFFu));
+                        auto port_io = (op.get() & 244u) == 228u;
                         auto cold_budget = var(select(!is_cpu_hot_eligible(), unsignedInteger(0x400u), unsignedInteger(32u)));
-                        loop((blk_cyc.get() < tgt_cyc) && (cold_budget.get() > 0u),
+                        loop((blk_cyc.get() < tgt_cyc.get()) && (cold_budget.get() > 0u),
                             [&]
                             {
                                 ifThen(cold_budget.get() > 32u,
                                     [&]
                                     {
-                                        auto can_fast = (((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && (((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) == 0u) || ((h[Layout::HotState::p_flags] & F_IF) == 0u));
-                                        ifThen(can_fast,
+                                        auto can_fast = var((((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && (((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) == 0u) || ((h[Layout::HotState::p_flags] & F_IF) == 0u)));
+                                        ifThen(can_fast.get(),
                                             [&]
                                             {
-                                                auto fr = run_fast_burst(tgt_cyc - blk_cyc.get(), cold_budget.get());
-                                                blk_cyc = blk_cyc.get() + fr.x();
-                                                cold_budget = cold_budget.get() - fr.y();
+                                                auto fr = var(run_fast_burst(tgt_cyc.get() - blk_cyc.get(), cold_budget.get()));
+                                                blk_cyc = blk_cyc.get() + fr.get().x();
+                                                cold_budget = cold_budget.get() - fr.get().y();
                                                 ifThen(h[Layout::HotState::p_io_sync] >= 2u,
                                                     [&]
                                                     {
-                                                        s_done = max(unsignedInteger(1u), min(block, wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                                         finish_blk = true;
                                                         breakLoop();
                                                     });
-                                                ifThen((blk_cyc.get() >= tgt_cyc) || (cold_budget.get() == 0u),
+                                                ifThen((blk_cyc.get() >= tgt_cyc.get()) || (cold_budget.get() == 0u),
                                                     [&]
                                                     {
-                                                        finish_blk = blk_cyc.get() >= tgt_cyc;
+                                                        finish_blk = blk_cyc.get() >= tgt_cyc.get();
                                                         breakLoop();
                                                     });
                                             });
                                     });
                                 cold_budget = cold_budget.get() - 1u;
                                 write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
-                                auto step_c = cpu_step();
-                                blk_cyc = blk_cyc.get() + step_c;
+                                auto step_c = var(cpu_step());
+                                blk_cyc = blk_cyc.get() + step_c.get();
                                 write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
                                 ifThen(h[Layout::HotState::p_disk_cmd_req] != 0u,
                                     [&]
                                     {
-                                        auto cmd = h[Layout::HotState::p_disk_cmd_req] & 255u;
+                                        auto cmd = var(h[Layout::HotState::p_disk_cmd_req] & 255u);
                                         write(h, unsignedInteger(Layout::HotState::p_disk_cmd_req), unsignedInteger(0u));
-                                        disk_exec_cmd(cmd);
+                                        disk_exec_cmd(cmd.get());
                                     });
                                 ifThen(h[Layout::HotState::p_reset_req] != 0u,
                                     [&]
@@ -9442,7 +9442,7 @@ struct PcCpu final : ComputeProgram
                                         write(h, unsignedInteger(Layout::HotState::p_reset_req), unsignedInteger(0u));
                                         pc_reset();
                                         load_hot_state();
-                                        s_done = max(unsignedInteger(1u), min(block, wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                         finish_blk = true;
                                         breakLoop();
                                     });
@@ -9455,18 +9455,18 @@ struct PcCpu final : ComputeProgram
                                 ifThen(h[Layout::HotState::p_io_sync] >= 2u,
                                     [&]
                                     {
-                                        s_done = max(unsignedInteger(1u), min(block, wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                         finish_blk = true;
                                         breakLoop();
                                     });
-                                ifThen((block > 1u) && ((h[Layout::HotState::p_port61] != orig_p61) || (h[Layout::HotState::p_io_sync] != 0u)),
+                                ifThen((block.get() > 1u) && ((h[Layout::HotState::p_port61] != orig_p61.get()) || (h[Layout::HotState::p_io_sync] != 0u)),
                                     [&]
                                     {
-                                        s_done = max(unsignedInteger(1u), min(block, wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                         finish_blk = true;
                                         breakLoop();
                                     });
-                                ifThen(blk_cyc.get() >= tgt_cyc,
+                                ifThen(blk_cyc.get() >= tgt_cyc.get(),
                                     [&]
                                     {
                                         finish_blk = true;
@@ -9483,7 +9483,7 @@ struct PcCpu final : ComputeProgram
                                         breakLoop();
                                     });
                             });
-                        ifThen(finish_blk.get() || (blk_cyc.get() >= tgt_cyc),
+                        ifThen(finish_blk.get() || (blk_cyc.get() >= tgt_cyc.get()),
                             [&]
                             {
                                 {
@@ -9495,49 +9495,49 @@ struct PcCpu final : ComputeProgram
                                         },
                                         [&]
                                         {
-                                            auto sample_ = pit_step_sample(wgslBool(false));
-                                            auto out_idx = (audio_base + s.get()) + k.get();
-                                            ifThen(out_idx < 0x1000u,
+                                            auto sample_ = var(pit_step_sample(wgslBool(false)));
+                                            auto out_idx = var((audio_base.get() + s.get()) + k.get());
+                                            ifThen(out_idx.get() < 0x1000u,
                                                 [&]
                                                 {
-                                                    write(audio_out, out_idx, sample_);
+                                                    write(audio_out, out_idx.get(), sample_.get());
                                                 });
                                         });
                                 }
                                 s = s.get() + s_done.get();
-                                auto bm0 = h[Layout::HotState::p_vga_beam];
-                                write(h, unsignedInteger(Layout::HotState::p_vga_beam), (bm0 + s_done.get()) % 0x320u);
-                                auto crossed = (s_done.get() >= 50u) || ((bm0 >= 0x2EEu) != (h[Layout::HotState::p_vga_beam] >= 0x2EEu));
+                                auto bm0 = var(h[Layout::HotState::p_vga_beam]);
+                                write(h, unsignedInteger(Layout::HotState::p_vga_beam), (bm0.get() + s_done.get()) % 0x320u);
+                                auto crossed = var((s_done.get() >= 50u) || ((bm0.get() >= 0x2EEu) != (h[Layout::HotState::p_vga_beam] >= 0x2EEu)));
                                 write(st, Layout::PcState::fs_block_rem_cyc, unsignedInteger(0u));
                                 write(st, Layout::PcState::fs_block_samples, unsignedInteger(0u));
                                 write(st, Layout::PcState::fs_block_cyc_done, unsignedInteger(0u));
-                                s = do_io_sync_skip(s.get(), num_samples, audio_base, wgslBool(false), crossed);
+                                s = do_io_sync_skip(s.get(), num_samples.get(), audio_base.get(), wgslBool(false), crossed.get());
                             },
                             [&]
                             {
-                                write(st, Layout::PcState::fs_block_samples, block);
+                                write(st, Layout::PcState::fs_block_samples, block.get());
                                 write(st, Layout::PcState::fs_block_cyc_done, blk_cyc.get());
-                                write(st, Layout::PcState::fs_block_rem_cyc, tgt_cyc - blk_cyc.get());
+                                write(st, Layout::PcState::fs_block_rem_cyc, tgt_cyc.get() - blk_cyc.get());
                             });
                     },
                     [&]
                     {
                         auto loop_guard = var(0x400u);
-                        loop((s.get() < num_samples) && (loop_guard.get() > 0u),
+                        loop((s.get() < num_samples.get()) && (loop_guard.get() > 0u),
                             [&]
                             {
                                 loop_guard = loop_guard.get() - 1u;
-                                auto rem = num_samples - s.get();
-                                auto bitbang = (h[Layout::HotState::p_port61] & 3u) == 2u;
-                                auto spk_tone = (h[Layout::HotState::p_port61] & 3u) == 3u;
-                                auto has_io_q = ((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head]));
+                                auto rem = var(num_samples.get() - s.get());
+                                auto bitbang = var((h[Layout::HotState::p_port61] & 3u) == 2u);
+                                auto spk_tone = var((h[Layout::HotState::p_port61] & 3u) == 3u);
+                                auto has_io_q = var(((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head])));
                                 auto block = var(1u);
-                                ifThen((!bitbang && !has_io_q) && (h[Layout::HotState::p_pit_c0] > 26u),
+                                ifThen((!bitbang.get() && !has_io_q.get()) && (h[Layout::HotState::p_pit_c0] > 26u),
                                     [&]
                                     {
-                                        auto safe_pit = (h[Layout::HotState::p_pit_c0] - 1u) / 25u;
-                                        auto max_blk = select(spk_tone, unsignedInteger(8u), unsignedInteger(32u));
-                                        block = min(rem, max(unsignedInteger(1u), min(max_blk, safe_pit)));
+                                        auto safe_pit = var((h[Layout::HotState::p_pit_c0] - 1u) / 25u);
+                                        auto max_blk = select(spk_tone.get(), unsignedInteger(8u), unsignedInteger(32u));
+                                        block = min(rem.get(), max(unsignedInteger(1u), min(max_blk, safe_pit.get())));
                                     });
                                 ifThen((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head]),
                                     [&]
@@ -9561,12 +9561,12 @@ struct PcCpu final : ComputeProgram
                                                 },
                                                 [&]
                                                 {
-                                                    auto sample_ = pit_step_sample(wgslBool(false));
-                                                    auto out_idx = (audio_base + s.get()) + k.get();
-                                                    ifThen(out_idx < 0x1000u,
+                                                    auto sample_ = var(pit_step_sample(wgslBool(false)));
+                                                    auto out_idx = var((audio_base.get() + s.get()) + k.get());
+                                                    ifThen(out_idx.get() < 0x1000u,
                                                         [&]
                                                         {
-                                                            write(audio_out, out_idx, sample_);
+                                                            write(audio_out, out_idx.get(), sample_.get());
                                                         });
                                                 });
                                         }
@@ -9574,8 +9574,8 @@ struct PcCpu final : ComputeProgram
                                         write(h, unsignedInteger(Layout::HotState::p_vga_beam), (h[Layout::HotState::p_vga_beam] + block.get()) % 0x320u);
                                         continueLoop();
                                     });
-                                defer_ems = !bitbang;
-                                ifThen(bitbang,
+                                defer_ems = !bitbang.get();
+                                ifThen(bitbang.get(),
                                     [&]
                                     {
                                         write(h, unsignedInteger(Layout::HotState::g_sample_cyc), unsignedInteger(0u));
@@ -9585,17 +9585,17 @@ struct PcCpu final : ComputeProgram
                                         auto blk_cyc = var(0u);
                                         auto safety = var(128u);
                                         write(h, unsignedInteger(Layout::HotState::p_io_sync), unsignedInteger(0u));
-                                        loop((blk_cyc.get() < cps) && (safety.get() > 0u),
+                                        loop((blk_cyc.get() < cps.get()) && (safety.get() > 0u),
                                             [&]
                                             {
-                                                auto can_fast = (((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && (((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) == 0u) || ((h[Layout::HotState::p_flags] & F_IF) == 0u));
-                                                ifThen(can_fast,
+                                                auto can_fast = var((((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && (((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) == 0u) || ((h[Layout::HotState::p_flags] & F_IF) == 0u)));
+                                                ifThen(can_fast.get(),
                                                     [&]
                                                     {
-                                                        auto fr = run_fast_burst(cps - blk_cyc.get(), safety.get());
-                                                        blk_cyc = blk_cyc.get() + fr.x();
-                                                        safety = safety.get() - fr.y();
-                                                        ifThen(((h[Layout::HotState::p_io_sync] >= 2u) || (blk_cyc.get() >= cps)) || (safety.get() == 0u),
+                                                        auto fr = var(run_fast_burst(cps.get() - blk_cyc.get(), safety.get()));
+                                                        blk_cyc = blk_cyc.get() + fr.get().x();
+                                                        safety = safety.get() - fr.get().y();
+                                                        ifThen(((h[Layout::HotState::p_io_sync] >= 2u) || (blk_cyc.get() >= cps.get())) || (safety.get() == 0u),
                                                             [&]
                                                             {
                                                                 breakLoop();
@@ -9603,15 +9603,15 @@ struct PcCpu final : ComputeProgram
                                                     });
                                                 safety = safety.get() - 1u;
                                                 write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
-                                                auto step_c = cpu_step();
-                                                blk_cyc = blk_cyc.get() + step_c;
+                                                auto step_c = var(cpu_step());
+                                                blk_cyc = blk_cyc.get() + step_c.get();
                                                 write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
                                                 ifThen(h[Layout::HotState::p_disk_cmd_req] != 0u,
                                                     [&]
                                                     {
-                                                        auto cmd = h[Layout::HotState::p_disk_cmd_req] & 255u;
+                                                        auto cmd = var(h[Layout::HotState::p_disk_cmd_req] & 255u);
                                                         write(h, unsignedInteger(Layout::HotState::p_disk_cmd_req), unsignedInteger(0u));
-                                                        disk_exec_cmd(cmd);
+                                                        disk_exec_cmd(cmd.get());
                                                     });
                                                 ifThen(h[Layout::HotState::p_reset_req] != 0u,
                                                     [&]
@@ -9627,12 +9627,12 @@ struct PcCpu final : ComputeProgram
                                                         breakLoop();
                                                     });
                                             });
-                                        auto sample_ = pit_step_sample(wgslBool(true));
-                                        auto out_idx = audio_base + s.get();
-                                        ifThen(out_idx < 0x1000u,
+                                        auto sample_ = var(pit_step_sample(wgslBool(true)));
+                                        auto out_idx = var(audio_base.get() + s.get());
+                                        ifThen(out_idx.get() < 0x1000u,
                                             [&]
                                             {
-                                                write(audio_out, out_idx, sample_);
+                                                write(audio_out, out_idx.get(), sample_.get());
                                             });
                                         s = s.get() + 1u;
                                         write(h, unsignedInteger(Layout::HotState::p_vga_beam), (h[Layout::HotState::p_vga_beam] + 1u) % 0x320u);
@@ -9643,52 +9643,52 @@ struct PcCpu final : ComputeProgram
                                             });
                                         continueLoop();
                                     });
-                                auto tgt_cyc = block.get() * cps;
+                                auto tgt_cyc = var(block.get() * cps.get());
                                 auto blk_cyc = var(0u);
                                 auto s_done = var(block.get());
                                 auto finish_blk = var(false);
-                                auto orig_p61 = h[Layout::HotState::p_port61];
+                                auto orig_p61 = var(h[Layout::HotState::p_port61]);
                                 write(h, unsignedInteger(Layout::HotState::p_io_sync), unsignedInteger(0u));
-                                auto cold_budget = var(select(has_io_q, unsignedInteger(0x400u), unsignedInteger(32u)));
-                                loop((blk_cyc.get() < tgt_cyc) && (cold_budget.get() > 0u),
+                                auto cold_budget = var(select(has_io_q.get(), unsignedInteger(0x400u), unsignedInteger(32u)));
+                                loop((blk_cyc.get() < tgt_cyc.get()) && (cold_budget.get() > 0u),
                                     [&]
                                     {
-                                        ifThen(has_io_q,
+                                        ifThen(has_io_q.get(),
                                             [&]
                                             {
-                                                auto can_fast = (((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && (((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) == 0u) || ((h[Layout::HotState::p_flags] & F_IF) == 0u));
-                                                ifThen(can_fast,
+                                                auto can_fast = var((((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && (((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) == 0u) || ((h[Layout::HotState::p_flags] & F_IF) == 0u)));
+                                                ifThen(can_fast.get(),
                                                     [&]
                                                     {
-                                                        auto fr = run_fast_burst(tgt_cyc - blk_cyc.get(), cold_budget.get());
-                                                        blk_cyc = blk_cyc.get() + fr.x();
-                                                        cold_budget = cold_budget.get() - fr.y();
+                                                        auto fr = var(run_fast_burst(tgt_cyc.get() - blk_cyc.get(), cold_budget.get()));
+                                                        blk_cyc = blk_cyc.get() + fr.get().x();
+                                                        cold_budget = cold_budget.get() - fr.get().y();
                                                         ifThen(h[Layout::HotState::p_io_sync] >= 2u,
                                                             [&]
                                                             {
-                                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                                                 finish_blk = true;
                                                                 breakLoop();
                                                             });
-                                                        ifThen((blk_cyc.get() >= tgt_cyc) || (cold_budget.get() == 0u),
+                                                        ifThen((blk_cyc.get() >= tgt_cyc.get()) || (cold_budget.get() == 0u),
                                                             [&]
                                                             {
-                                                                finish_blk = blk_cyc.get() >= tgt_cyc;
+                                                                finish_blk = blk_cyc.get() >= tgt_cyc.get();
                                                                 breakLoop();
                                                             });
                                                     });
                                             });
                                         cold_budget = cold_budget.get() - 1u;
                                         write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
-                                        auto step_c = cpu_step();
-                                        blk_cyc = blk_cyc.get() + step_c;
+                                        auto step_c = var(cpu_step());
+                                        blk_cyc = blk_cyc.get() + step_c.get();
                                         write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
                                         ifThen(h[Layout::HotState::p_disk_cmd_req] != 0u,
                                             [&]
                                             {
-                                                auto cmd = h[Layout::HotState::p_disk_cmd_req] & 255u;
+                                                auto cmd = var(h[Layout::HotState::p_disk_cmd_req] & 255u);
                                                 write(h, unsignedInteger(Layout::HotState::p_disk_cmd_req), unsignedInteger(0u));
-                                                disk_exec_cmd(cmd);
+                                                disk_exec_cmd(cmd.get());
                                             });
                                         ifThen(h[Layout::HotState::p_reset_req] != 0u,
                                             [&]
@@ -9696,7 +9696,7 @@ struct PcCpu final : ComputeProgram
                                                 write(h, unsignedInteger(Layout::HotState::p_reset_req), unsignedInteger(0u));
                                                 pc_reset();
                                                 load_hot_state();
-                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                                 finish_blk = true;
                                                 breakLoop();
                                             });
@@ -9709,18 +9709,18 @@ struct PcCpu final : ComputeProgram
                                         ifThen(h[Layout::HotState::p_io_sync] >= 2u,
                                             [&]
                                             {
-                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                                 finish_blk = true;
                                                 breakLoop();
                                             });
-                                        ifThen((block.get() > 1u) && ((h[Layout::HotState::p_port61] != orig_p61) || (h[Layout::HotState::p_io_sync] != 0u)),
+                                        ifThen((block.get() > 1u) && ((h[Layout::HotState::p_port61] != orig_p61.get()) || (h[Layout::HotState::p_io_sync] != 0u)),
                                             [&]
                                             {
-                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                                 finish_blk = true;
                                                 breakLoop();
                                             });
-                                        ifThen(blk_cyc.get() >= tgt_cyc,
+                                        ifThen(blk_cyc.get() >= tgt_cyc.get(),
                                             [&]
                                             {
                                                 finish_blk = true;
@@ -9737,7 +9737,7 @@ struct PcCpu final : ComputeProgram
                                                 breakLoop();
                                             });
                                     });
-                                ifThen(finish_blk.get() || (blk_cyc.get() >= tgt_cyc),
+                                ifThen(finish_blk.get() || (blk_cyc.get() >= tgt_cyc.get()),
                                     [&]
                                     {
                                         {
@@ -9749,22 +9749,22 @@ struct PcCpu final : ComputeProgram
                                                 },
                                                 [&]
                                                 {
-                                                    auto sample_ = pit_step_sample(wgslBool(false));
-                                                    auto out_idx = (audio_base + s.get()) + k.get();
-                                                    ifThen(out_idx < 0x1000u,
+                                                    auto sample_ = var(pit_step_sample(wgslBool(false)));
+                                                    auto out_idx = var((audio_base.get() + s.get()) + k.get());
+                                                    ifThen(out_idx.get() < 0x1000u,
                                                         [&]
                                                         {
-                                                            write(audio_out, out_idx, sample_);
+                                                            write(audio_out, out_idx.get(), sample_.get());
                                                         });
                                                 });
                                         }
                                         s = s.get() + s_done.get();
-                                        auto bm0 = h[Layout::HotState::p_vga_beam];
-                                        write(h, unsignedInteger(Layout::HotState::p_vga_beam), (bm0 + s_done.get()) % 0x320u);
-                                        auto crossed = (s_done.get() >= 50u) || ((bm0 >= 0x2EEu) != (h[Layout::HotState::p_vga_beam] >= 0x2EEu));
-                                        s = do_io_sync_skip(s.get(), num_samples, audio_base, wgslBool(false), crossed);
-                                        auto still_q = ((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head]));
-                                        ifThen(((remap[0u] == 0u) && still_q) && (s.get() < num_samples),
+                                        auto bm0 = var(h[Layout::HotState::p_vga_beam]);
+                                        write(h, unsignedInteger(Layout::HotState::p_vga_beam), (bm0.get() + s_done.get()) % 0x320u);
+                                        auto crossed = var((s_done.get() >= 50u) || ((bm0.get() >= 0x2EEu) != (h[Layout::HotState::p_vga_beam] >= 0x2EEu)));
+                                        s = do_io_sync_skip(s.get(), num_samples.get(), audio_base.get(), wgslBool(false), crossed.get());
+                                        auto still_q = var(((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head])));
+                                        ifThen(((remap[0u] == 0u) && still_q.get()) && (s.get() < num_samples.get()),
                                             [&]
                                             {
                                                 continueLoop();
@@ -9774,7 +9774,7 @@ struct PcCpu final : ComputeProgram
                                     {
                                         write(st, Layout::PcState::fs_block_samples, block.get());
                                         write(st, Layout::PcState::fs_block_cyc_done, blk_cyc.get());
-                                        write(st, Layout::PcState::fs_block_rem_cyc, tgt_cyc - blk_cyc.get());
+                                        write(st, Layout::PcState::fs_block_rem_cyc, tgt_cyc.get() - blk_cyc.get());
                                     });
                                 breakLoop();
                             });
@@ -9787,6 +9787,30 @@ struct PcCpu final : ComputeProgram
         {
             case Entry::Main:
             {
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(Layout::HotState::words),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(h, z.get(), unsignedInteger(0u));
+                        });
+                }
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(3u),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(remap, z.get(), unsignedInteger(0u));
+                        });
+                }
                 ifThen(inp[Layout::InputFrame::reset_request] != 0u,
                     [&]
                     {
@@ -9799,24 +9823,24 @@ struct PcCpu final : ComputeProgram
                         ingest_host_input();
                     });
                 write(h, unsignedInteger(Layout::HotState::g_cyc_per_sample), max(inp[Layout::InputFrame::cycles_per_sample], 20u));
-                auto cps = h[Layout::HotState::g_cyc_per_sample];
+                auto cps = var(h[Layout::HotState::g_cyc_per_sample]);
                 auto num_samples = min(inp[Layout::InputFrame::dispatch_samples], 0x800u);
                 auto audio_base = inp[Layout::InputFrame::audio_offset];
                 auto s = var(0u);
                 loop(s.get() < num_samples,
                     [&]
                     {
-                        auto rem = num_samples - s.get();
-                        auto bitbang = (h[Layout::HotState::p_port61] & 3u) == 2u;
-                        auto spk_tone = (h[Layout::HotState::p_port61] & 3u) == 3u;
-                        auto has_io_q = ((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head]));
+                        auto rem = var(num_samples - s.get());
+                        auto bitbang = var((h[Layout::HotState::p_port61] & 3u) == 2u);
+                        auto spk_tone = var((h[Layout::HotState::p_port61] & 3u) == 3u);
+                        auto has_io_q = var(((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head])));
                         auto block = var(1u);
-                        ifThen((!bitbang && !has_io_q) && (h[Layout::HotState::p_pit_c0] > 26u),
+                        ifThen((!bitbang.get() && !has_io_q.get()) && (h[Layout::HotState::p_pit_c0] > 26u),
                             [&]
                             {
-                                auto safe_pit = (h[Layout::HotState::p_pit_c0] - 1u) / 25u;
-                                auto max_blk = select(spk_tone, unsignedInteger(8u), unsignedInteger(32u));
-                                block = min(rem, max(unsignedInteger(1u), min(max_blk, safe_pit)));
+                                auto safe_pit = var((h[Layout::HotState::p_pit_c0] - 1u) / 25u);
+                                auto max_blk = select(spk_tone.get(), unsignedInteger(8u), unsignedInteger(32u));
+                                block = min(rem.get(), max(unsignedInteger(1u), min(max_blk, safe_pit.get())));
                             });
                         ifThen((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head]),
                             [&]
@@ -9840,12 +9864,12 @@ struct PcCpu final : ComputeProgram
                                         },
                                         [&]
                                         {
-                                            auto sample_ = pit_step_sample(wgslBool(false));
-                                            auto out_idx = (audio_base + s.get()) + k.get();
-                                            ifThen(out_idx < 0x1000u,
+                                            auto sample_ = var(pit_step_sample(wgslBool(false)));
+                                            auto out_idx = var((audio_base + s.get()) + k.get());
+                                            ifThen(out_idx.get() < 0x1000u,
                                                 [&]
                                                 {
-                                                    write(audio_out, out_idx, sample_);
+                                                    write(audio_out, out_idx.get(), sample_.get());
                                                 });
                                         });
                                 }
@@ -9854,36 +9878,36 @@ struct PcCpu final : ComputeProgram
                                 continueLoop();
                             });
                         write(h, unsignedInteger(Layout::HotState::g_sample_cyc), unsignedInteger(0u));
-                        ifThen(bitbang,
+                        ifThen(bitbang.get(),
                             [&]
                             {
                                 write(h, unsignedInteger(Layout::HotState::g_spk_accum), asUInt(constant(0.0f)));
                                 write(h, unsignedInteger(Layout::HotState::g_spk_last_cyc), unsignedInteger(0u));
                                 write(h, unsignedInteger(Layout::HotState::p_spk_last_level), asUInt(spk_instant_level()));
                             });
-                        auto tgt_cyc = block.get() * cps;
+                        auto tgt_cyc = var(block.get() * cps.get());
                         auto blk_cyc = var(0u);
                         auto s_done = var(block.get());
                         auto safety = var(block.get() * 128u);
-                        auto orig_p61 = h[Layout::HotState::p_port61];
+                        auto orig_p61 = var(h[Layout::HotState::p_port61]);
                         write(h, unsignedInteger(Layout::HotState::p_io_sync), unsignedInteger(0u));
-                        loop((blk_cyc.get() < tgt_cyc) && (safety.get() > 0u),
+                        loop((blk_cyc.get() < tgt_cyc.get()) && (safety.get() > 0u),
                             [&]
                             {
-                                auto can_fast = (((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && (((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) == 0u) || ((h[Layout::HotState::p_flags] & F_IF) == 0u));
-                                ifThen(can_fast,
+                                auto can_fast = var((((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && (((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) == 0u) || ((h[Layout::HotState::p_flags] & F_IF) == 0u)));
+                                ifThen(can_fast.get(),
                                     [&]
                                     {
-                                        auto fr = run_fast_burst(tgt_cyc - blk_cyc.get(), safety.get());
-                                        blk_cyc = blk_cyc.get() + fr.x();
-                                        safety = safety.get() - fr.y();
+                                        auto fr = var(run_fast_burst(tgt_cyc.get() - blk_cyc.get(), safety.get()));
+                                        blk_cyc = blk_cyc.get() + fr.get().x();
+                                        safety = safety.get() - fr.get().y();
                                         ifThen(h[Layout::HotState::p_io_sync] >= 2u,
                                             [&]
                                             {
-                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                                 breakLoop();
                                             });
-                                        ifThen((blk_cyc.get() >= tgt_cyc) || (safety.get() == 0u),
+                                        ifThen((blk_cyc.get() >= tgt_cyc.get()) || (safety.get() == 0u),
                                             [&]
                                             {
                                                 breakLoop();
@@ -9891,15 +9915,15 @@ struct PcCpu final : ComputeProgram
                                     });
                                 safety = safety.get() - 1u;
                                 write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
-                                auto step_c = cpu_step();
-                                blk_cyc = blk_cyc.get() + step_c;
+                                auto step_c = var(cpu_step());
+                                blk_cyc = blk_cyc.get() + step_c.get();
                                 write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
                                 ifThen(h[Layout::HotState::p_disk_cmd_req] != 0u,
                                     [&]
                                     {
-                                        auto cmd = h[Layout::HotState::p_disk_cmd_req] & 255u;
+                                        auto cmd = var(h[Layout::HotState::p_disk_cmd_req] & 255u);
                                         write(h, unsignedInteger(Layout::HotState::p_disk_cmd_req), unsignedInteger(0u));
-                                        disk_exec_cmd(cmd);
+                                        disk_exec_cmd(cmd.get());
                                     });
                                 ifThen(h[Layout::HotState::p_reset_req] != 0u,
                                     [&]
@@ -9907,7 +9931,7 @@ struct PcCpu final : ComputeProgram
                                         write(h, unsignedInteger(Layout::HotState::p_reset_req), unsignedInteger(0u));
                                         pc_reset();
                                         load_hot_state();
-                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                         breakLoop();
                                     });
                                 ifThen((h[Layout::HotState::p_halted] != 0u) && (pic_pending_irq() < 0),
@@ -9918,25 +9942,25 @@ struct PcCpu final : ComputeProgram
                                 ifThen(h[Layout::HotState::p_io_sync] >= 2u,
                                     [&]
                                     {
-                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                         breakLoop();
                                     });
-                                ifThen((block.get() > 1u) && ((h[Layout::HotState::p_port61] != orig_p61) || (h[Layout::HotState::p_io_sync] != 0u)),
+                                ifThen((block.get() > 1u) && ((h[Layout::HotState::p_port61] != orig_p61.get()) || (h[Layout::HotState::p_io_sync] != 0u)),
                                     [&]
                                     {
-                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                         breakLoop();
                                     });
                             });
-                        ifThen(bitbang,
+                        ifThen(bitbang.get(),
                             [&]
                             {
-                                auto sample_ = pit_step_sample(wgslBool(true));
-                                auto out_idx = audio_base + s.get();
-                                ifThen(out_idx < 0x1000u,
+                                auto sample_ = var(pit_step_sample(wgslBool(true)));
+                                auto out_idx = var(audio_base + s.get());
+                                ifThen(out_idx.get() < 0x1000u,
                                     [&]
                                     {
-                                        write(audio_out, out_idx, sample_);
+                                        write(audio_out, out_idx.get(), sample_.get());
                                     });
                                 s = s.get() + 1u;
                                 write(h, unsignedInteger(Layout::HotState::p_vga_beam), (h[Layout::HotState::p_vga_beam] + 1u) % 0x320u);
@@ -9952,12 +9976,12 @@ struct PcCpu final : ComputeProgram
                                         },
                                         [&]
                                         {
-                                            auto sample_ = pit_step_sample(wgslBool(false));
-                                            auto out_idx = (audio_base + s.get()) + k.get();
-                                            ifThen(out_idx < 0x1000u,
+                                            auto sample_ = var(pit_step_sample(wgslBool(false)));
+                                            auto out_idx = var((audio_base + s.get()) + k.get());
+                                            ifThen(out_idx.get() < 0x1000u,
                                                 [&]
                                                 {
-                                                    write(audio_out, out_idx, sample_);
+                                                    write(audio_out, out_idx.get(), sample_.get());
                                                 });
                                         });
                                 }
@@ -9967,24 +9991,24 @@ struct PcCpu final : ComputeProgram
                         ifThen(h[Layout::HotState::p_io_sync] >= 2u,
                             [&]
                             {
-                                auto sync_mode = h[Layout::HotState::p_io_sync];
+                                auto sync_mode = var(h[Layout::HotState::p_io_sync]);
                                 write(h, unsignedInteger(Layout::HotState::p_io_sync), unsignedInteger(0u));
                                 write(h, unsignedInteger(Layout::HotState::p_3da_polls), unsignedInteger(0u));
                                 write(h, unsignedInteger(Layout::HotState::p_idle_polls), unsignedInteger(0u));
-                                ifThen((s.get() < num_samples) && !bitbang,
+                                ifThen((s.get() < num_samples) && !bitbang.get(),
                                     [&]
                                     {
-                                        auto has_q2 = ((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head]));
-                                        ifThen((!has_q2 && (pic_pending_irq() < 0)) && (h[Layout::HotState::p_pit_c0] > 26u),
+                                        auto has_q2 = var(((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head])));
+                                        ifThen((!has_q2.get() && (pic_pending_irq() < 0)) && (h[Layout::HotState::p_pit_c0] > 26u),
                                             [&]
                                             {
-                                                auto safe_pit = (h[Layout::HotState::p_pit_c0] - 1u) / 25u;
-                                                auto skip = var(min(num_samples - s.get(), safe_pit));
-                                                ifThen(sync_mode == 2u,
+                                                auto safe_pit = var((h[Layout::HotState::p_pit_c0] - 1u) / 25u);
+                                                auto skip = var(min(num_samples - s.get(), safe_pit.get()));
+                                                ifThen(sync_mode.get() == 2u,
                                                     [&]
                                                     {
-                                                        auto dist_edge = select(h[Layout::HotState::p_vga_beam] < 0x2EEu, (0x2EEu - h[Layout::HotState::p_vga_beam]), (0x320u - h[Layout::HotState::p_vga_beam]));
-                                                        skip = min(skip.get(), dist_edge);
+                                                        auto dist_edge = var(select(h[Layout::HotState::p_vga_beam] < 0x2EEu, (0x2EEu - h[Layout::HotState::p_vga_beam]), (0x320u - h[Layout::HotState::p_vga_beam])));
+                                                        skip = min(skip.get(), dist_edge.get());
                                                     });
                                                 {
                                                     auto k = var(0u);
@@ -9995,12 +10019,12 @@ struct PcCpu final : ComputeProgram
                                                         },
                                                         [&]
                                                         {
-                                                            auto sample_ = pit_step_sample(wgslBool(false));
-                                                            auto out_idx = (audio_base + s.get()) + k.get();
-                                                            ifThen(out_idx < 0x1000u,
+                                                            auto sample_ = var(pit_step_sample(wgslBool(false)));
+                                                            auto out_idx = var((audio_base + s.get()) + k.get());
+                                                            ifThen(out_idx.get() < 0x1000u,
                                                                 [&]
                                                                 {
-                                                                    write(audio_out, out_idx, sample_);
+                                                                    write(audio_out, out_idx.get(), sample_.get());
                                                                 });
                                                         });
                                                 }
@@ -10015,6 +10039,30 @@ struct PcCpu final : ComputeProgram
             }
             case Entry::ColdInit:
             {
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(Layout::HotState::words),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(h, z.get(), unsignedInteger(0u));
+                        });
+                }
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(3u),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(remap, z.get(), unsignedInteger(0u));
+                        });
+                }
                 ifThen(inp[Layout::InputFrame::reset_request] != 0u,
                     [&]
                     {
@@ -10031,13 +10079,13 @@ struct PcCpu final : ComputeProgram
                     {
                         pace_packet();
                     });
-                auto cps = max(select(inp[Layout::InputFrame::cycles_per_sample] == 0u, st[Layout::PcState::pace + Layout::Pacing::clock], inp[Layout::InputFrame::cycles_per_sample]), 20u);
+                auto cps = var(max(select(inp[Layout::InputFrame::cycles_per_sample] == 0u, st[Layout::PcState::pace + Layout::Pacing::clock], inp[Layout::InputFrame::cycles_per_sample]), 20u));
                 auto num_samples = min(inp[Layout::InputFrame::dispatch_samples], 0x800u);
-                write(h, unsignedInteger(Layout::HotState::g_cyc_per_sample), cps);
+                write(h, unsignedInteger(Layout::HotState::g_cyc_per_sample), cps.get());
                 write(st, Layout::PcState::fs_s, unsignedInteger(0u));
                 write(st, Layout::PcState::fs_num_samples, num_samples);
                 write(st, Layout::PcState::fs_audio_base, inp[Layout::InputFrame::audio_offset]);
-                write(st, Layout::PcState::fs_cps, cps);
+                write(st, Layout::PcState::fs_cps, cps.get());
                 write(st, Layout::PcState::fs_block_rem_cyc, unsignedInteger(0u));
                 write(st, Layout::PcState::fs_block_samples, unsignedInteger(0u));
                 write(st, Layout::PcState::fs_block_cyc_done, unsignedInteger(0u));
@@ -10057,21 +10105,46 @@ struct PcCpu final : ComputeProgram
             }
             case Entry::ColdStep:
             {
-                auto run = ((localIndex() == 0u) && (st[Layout::PcState::fs_s] < st[Layout::PcState::fs_num_samples])) && (st[Layout::PcState::fs_state] == 2u);
-                ifThen(run,
+                {
+                    auto z = var(localIndex());
+                    forLoop(z.get() < unsignedInteger(Layout::HotState::words),
+                        [&]
+                        {
+                            z = z.get() + 32u;
+                        },
+                        [&]
+                        {
+                            write(h, z.get(), unsignedInteger(0u));
+                        });
+                }
+                {
+                    auto z = var(localIndex());
+                    forLoop(z.get() < unsignedInteger(3u),
+                        [&]
+                        {
+                            z = z.get() + 32u;
+                        },
+                        [&]
+                        {
+                            write(remap, z.get(), unsignedInteger(0u));
+                        });
+                }
+                barrier();
+                auto run = var(((localIndex() == 0u) && (st[Layout::PcState::fs_s] < st[Layout::PcState::fs_num_samples])) && (st[Layout::PcState::fs_state] == 2u));
+                ifThen(run.get(),
                     [&]
                     {
                         run_cold_step();
                     });
-                auto bank = uint3(workgroupUniformLoad(remap, 0u), workgroupUniformLoad(remap, 1u), workgroupUniformLoad(remap, 2u));
-                ifThen(bank.x() != 0u,
+                auto bank = var(uint3(workgroupUniformLoad(remap, 0u), workgroupUniformLoad(remap, 1u), workgroupUniformLoad(remap, 2u)));
+                ifThen(bank.get().x() != 0u,
                     [&]
                     {
                         storageBarrier();
-                        copy_ems_frame(bank, localIndex(), unsignedInteger(32u));
+                        copy_ems_frame(bank.get(), localIndex(), unsignedInteger(32u));
                         storageBarrier();
                     });
-                ifThen(run,
+                ifThen(run.get(),
                     [&]
                     {
                         route_next_step(st[Layout::PcState::fs_s], st[Layout::PcState::fs_num_samples]);
@@ -10080,9 +10153,33 @@ struct PcCpu final : ComputeProgram
             }
             case Entry::ColdFinish:
             {
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(Layout::HotState::words),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(h, z.get(), unsignedInteger(0u));
+                        });
+                }
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(3u),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(remap, z.get(), unsignedInteger(0u));
+                        });
+                }
                 auto s = var(st[Layout::PcState::fs_s]);
-                auto num_samples = st[Layout::PcState::fs_num_samples];
-                ifThen(s.get() >= num_samples,
+                auto num_samples = var(st[Layout::PcState::fs_num_samples]);
+                ifThen(s.get() >= num_samples.get(),
                     [&]
                     {
                         write(st, Layout::PcState::fs_state, unsignedInteger(0u));
@@ -10090,39 +10187,39 @@ struct PcCpu final : ComputeProgram
                         returnEarly();
                     });
                 load_hot_state();
-                auto audio_base = st[Layout::PcState::fs_audio_base];
-                auto cps = st[Layout::PcState::fs_cps];
-                write(h, unsignedInteger(Layout::HotState::g_cyc_per_sample), cps);
+                auto audio_base = var(st[Layout::PcState::fs_audio_base]);
+                auto cps = var(st[Layout::PcState::fs_cps]);
+                write(h, unsignedInteger(Layout::HotState::g_cyc_per_sample), cps.get());
                 ifThen(st[Layout::PcState::fs_block_rem_cyc] > 0u,
                     [&]
                     {
-                        auto block = st[Layout::PcState::fs_block_samples];
+                        auto block = var(st[Layout::PcState::fs_block_samples]);
                         auto blk_cyc = var(st[Layout::PcState::fs_block_cyc_done]);
-                        auto tgt_cyc = blk_cyc.get() + st[Layout::PcState::fs_block_rem_cyc];
-                        auto s_done = var(block);
-                        auto safety = var(block * 128u);
-                        auto orig_p61 = h[Layout::HotState::p_port61];
+                        auto tgt_cyc = var(blk_cyc.get() + st[Layout::PcState::fs_block_rem_cyc]);
+                        auto s_done = var(block.get());
+                        auto safety = var(block.get() * 128u);
+                        auto orig_p61 = var(h[Layout::HotState::p_port61]);
                         write(h, unsignedInteger(Layout::HotState::p_io_sync), unsignedInteger(0u));
                         write(st, Layout::PcState::fs_block_rem_cyc, unsignedInteger(0u));
                         write(st, Layout::PcState::fs_block_samples, unsignedInteger(0u));
                         write(st, Layout::PcState::fs_block_cyc_done, unsignedInteger(0u));
-                        loop((blk_cyc.get() < tgt_cyc) && (safety.get() > 0u),
+                        loop((blk_cyc.get() < tgt_cyc.get()) && (safety.get() > 0u),
                             [&]
                             {
-                                auto can_fast = (((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && (((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) == 0u) || ((h[Layout::HotState::p_flags] & F_IF) == 0u));
-                                ifThen(can_fast,
+                                auto can_fast = var((((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && (((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) == 0u) || ((h[Layout::HotState::p_flags] & F_IF) == 0u)));
+                                ifThen(can_fast.get(),
                                     [&]
                                     {
-                                        auto fr = run_fast_burst(tgt_cyc - blk_cyc.get(), safety.get());
-                                        blk_cyc = blk_cyc.get() + fr.x();
-                                        safety = safety.get() - fr.y();
+                                        auto fr = var(run_fast_burst(tgt_cyc.get() - blk_cyc.get(), safety.get()));
+                                        blk_cyc = blk_cyc.get() + fr.get().x();
+                                        safety = safety.get() - fr.get().y();
                                         ifThen(h[Layout::HotState::p_io_sync] >= 2u,
                                             [&]
                                             {
-                                                s_done = max(unsignedInteger(1u), min(block, wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                                 breakLoop();
                                             });
-                                        ifThen((blk_cyc.get() >= tgt_cyc) || (safety.get() == 0u),
+                                        ifThen((blk_cyc.get() >= tgt_cyc.get()) || (safety.get() == 0u),
                                             [&]
                                             {
                                                 breakLoop();
@@ -10130,15 +10227,15 @@ struct PcCpu final : ComputeProgram
                                     });
                                 safety = safety.get() - 1u;
                                 write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
-                                auto step_c = cpu_step();
-                                blk_cyc = blk_cyc.get() + step_c;
+                                auto step_c = var(cpu_step());
+                                blk_cyc = blk_cyc.get() + step_c.get();
                                 write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
                                 ifThen(h[Layout::HotState::p_disk_cmd_req] != 0u,
                                     [&]
                                     {
-                                        auto cmd = h[Layout::HotState::p_disk_cmd_req] & 255u;
+                                        auto cmd = var(h[Layout::HotState::p_disk_cmd_req] & 255u);
                                         write(h, unsignedInteger(Layout::HotState::p_disk_cmd_req), unsignedInteger(0u));
-                                        disk_exec_cmd(cmd);
+                                        disk_exec_cmd(cmd.get());
                                     });
                                 ifThen(h[Layout::HotState::p_reset_req] != 0u,
                                     [&]
@@ -10146,7 +10243,7 @@ struct PcCpu final : ComputeProgram
                                         write(h, unsignedInteger(Layout::HotState::p_reset_req), unsignedInteger(0u));
                                         pc_reset();
                                         load_hot_state();
-                                        s_done = max(unsignedInteger(1u), min(block, wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                         breakLoop();
                                     });
                                 ifThen((h[Layout::HotState::p_halted] != 0u) && (pic_pending_irq() < 0),
@@ -10157,13 +10254,13 @@ struct PcCpu final : ComputeProgram
                                 ifThen(h[Layout::HotState::p_io_sync] >= 2u,
                                     [&]
                                     {
-                                        s_done = max(unsignedInteger(1u), min(block, wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                         breakLoop();
                                     });
-                                ifThen((block > 1u) && ((h[Layout::HotState::p_port61] != orig_p61) || (h[Layout::HotState::p_io_sync] != 0u)),
+                                ifThen((block.get() > 1u) && ((h[Layout::HotState::p_port61] != orig_p61.get()) || (h[Layout::HotState::p_io_sync] != 0u)),
                                     [&]
                                     {
-                                        s_done = max(unsignedInteger(1u), min(block, wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                         breakLoop();
                                     });
                             });
@@ -10176,35 +10273,35 @@ struct PcCpu final : ComputeProgram
                                 },
                                 [&]
                                 {
-                                    auto sample_ = pit_step_sample(wgslBool(false));
-                                    auto out_idx = (audio_base + s.get()) + k.get();
-                                    ifThen(out_idx < 0x1000u,
+                                    auto sample_ = var(pit_step_sample(wgslBool(false)));
+                                    auto out_idx = var((audio_base.get() + s.get()) + k.get());
+                                    ifThen(out_idx.get() < 0x1000u,
                                         [&]
                                         {
-                                            write(audio_out, out_idx, sample_);
+                                            write(audio_out, out_idx.get(), sample_.get());
                                         });
                                 });
                         }
                         s = s.get() + s_done.get();
-                        auto bm0 = h[Layout::HotState::p_vga_beam];
-                        write(h, unsignedInteger(Layout::HotState::p_vga_beam), (bm0 + s_done.get()) % 0x320u);
-                        auto crossed = (s_done.get() >= 50u) || ((bm0 >= 0x2EEu) != (h[Layout::HotState::p_vga_beam] >= 0x2EEu));
-                        s = do_io_sync_skip(s.get(), num_samples, audio_base, wgslBool(false), crossed);
+                        auto bm0 = var(h[Layout::HotState::p_vga_beam]);
+                        write(h, unsignedInteger(Layout::HotState::p_vga_beam), (bm0.get() + s_done.get()) % 0x320u);
+                        auto crossed = var((s_done.get() >= 50u) || ((bm0.get() >= 0x2EEu) != (h[Layout::HotState::p_vga_beam] >= 0x2EEu)));
+                        s = do_io_sync_skip(s.get(), num_samples.get(), audio_base.get(), wgslBool(false), crossed.get());
                     });
-                loop(s.get() < num_samples,
+                loop(s.get() < num_samples.get(),
                     [&]
                     {
-                        auto rem = num_samples - s.get();
-                        auto bitbang = (h[Layout::HotState::p_port61] & 3u) == 2u;
-                        auto spk_tone = (h[Layout::HotState::p_port61] & 3u) == 3u;
-                        auto has_io_q = ((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head]));
+                        auto rem = var(num_samples.get() - s.get());
+                        auto bitbang = var((h[Layout::HotState::p_port61] & 3u) == 2u);
+                        auto spk_tone = var((h[Layout::HotState::p_port61] & 3u) == 3u);
+                        auto has_io_q = var(((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head])));
                         auto block = var(1u);
-                        ifThen((!bitbang && !has_io_q) && (h[Layout::HotState::p_pit_c0] > 26u),
+                        ifThen((!bitbang.get() && !has_io_q.get()) && (h[Layout::HotState::p_pit_c0] > 26u),
                             [&]
                             {
-                                auto safe_pit = (h[Layout::HotState::p_pit_c0] - 1u) / 25u;
-                                auto max_blk = select(spk_tone, unsignedInteger(8u), unsignedInteger(32u));
-                                block = min(rem, max(unsignedInteger(1u), min(max_blk, safe_pit)));
+                                auto safe_pit = var((h[Layout::HotState::p_pit_c0] - 1u) / 25u);
+                                auto max_blk = select(spk_tone.get(), unsignedInteger(8u), unsignedInteger(32u));
+                                block = min(rem.get(), max(unsignedInteger(1u), min(max_blk, safe_pit.get())));
                             });
                         ifThen((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head]),
                             [&]
@@ -10228,12 +10325,12 @@ struct PcCpu final : ComputeProgram
                                         },
                                         [&]
                                         {
-                                            auto sample_ = pit_step_sample(wgslBool(false));
-                                            auto out_idx = (audio_base + s.get()) + k.get();
-                                            ifThen(out_idx < 0x1000u,
+                                            auto sample_ = var(pit_step_sample(wgslBool(false)));
+                                            auto out_idx = var((audio_base.get() + s.get()) + k.get());
+                                            ifThen(out_idx.get() < 0x1000u,
                                                 [&]
                                                 {
-                                                    write(audio_out, out_idx, sample_);
+                                                    write(audio_out, out_idx.get(), sample_.get());
                                                 });
                                         });
                                 }
@@ -10242,36 +10339,36 @@ struct PcCpu final : ComputeProgram
                                 continueLoop();
                             });
                         write(h, unsignedInteger(Layout::HotState::g_sample_cyc), unsignedInteger(0u));
-                        ifThen(bitbang,
+                        ifThen(bitbang.get(),
                             [&]
                             {
                                 write(h, unsignedInteger(Layout::HotState::g_spk_accum), asUInt(constant(0.0f)));
                                 write(h, unsignedInteger(Layout::HotState::g_spk_last_cyc), unsignedInteger(0u));
                                 write(h, unsignedInteger(Layout::HotState::p_spk_last_level), asUInt(spk_instant_level()));
                             });
-                        auto tgt_cyc = block.get() * cps;
+                        auto tgt_cyc = var(block.get() * cps.get());
                         auto blk_cyc = var(0u);
                         auto s_done = var(block.get());
                         auto safety = var(block.get() * 128u);
-                        auto orig_p61 = h[Layout::HotState::p_port61];
+                        auto orig_p61 = var(h[Layout::HotState::p_port61]);
                         write(h, unsignedInteger(Layout::HotState::p_io_sync), unsignedInteger(0u));
-                        loop((blk_cyc.get() < tgt_cyc) && (safety.get() > 0u),
+                        loop((blk_cyc.get() < tgt_cyc.get()) && (safety.get() > 0u),
                             [&]
                             {
-                                auto can_fast = (((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && (((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) == 0u) || ((h[Layout::HotState::p_flags] & F_IF) == 0u));
-                                ifThen(can_fast,
+                                auto can_fast = var((((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && (((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) == 0u) || ((h[Layout::HotState::p_flags] & F_IF) == 0u)));
+                                ifThen(can_fast.get(),
                                     [&]
                                     {
-                                        auto fr = run_fast_burst(tgt_cyc - blk_cyc.get(), safety.get());
-                                        blk_cyc = blk_cyc.get() + fr.x();
-                                        safety = safety.get() - fr.y();
+                                        auto fr = var(run_fast_burst(tgt_cyc.get() - blk_cyc.get(), safety.get()));
+                                        blk_cyc = blk_cyc.get() + fr.get().x();
+                                        safety = safety.get() - fr.get().y();
                                         ifThen(h[Layout::HotState::p_io_sync] >= 2u,
                                             [&]
                                             {
-                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                                 breakLoop();
                                             });
-                                        ifThen((blk_cyc.get() >= tgt_cyc) || (safety.get() == 0u),
+                                        ifThen((blk_cyc.get() >= tgt_cyc.get()) || (safety.get() == 0u),
                                             [&]
                                             {
                                                 breakLoop();
@@ -10279,15 +10376,15 @@ struct PcCpu final : ComputeProgram
                                     });
                                 safety = safety.get() - 1u;
                                 write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
-                                auto step_c = cpu_step();
-                                blk_cyc = blk_cyc.get() + step_c;
+                                auto step_c = var(cpu_step());
+                                blk_cyc = blk_cyc.get() + step_c.get();
                                 write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
                                 ifThen(h[Layout::HotState::p_disk_cmd_req] != 0u,
                                     [&]
                                     {
-                                        auto cmd = h[Layout::HotState::p_disk_cmd_req] & 255u;
+                                        auto cmd = var(h[Layout::HotState::p_disk_cmd_req] & 255u);
                                         write(h, unsignedInteger(Layout::HotState::p_disk_cmd_req), unsignedInteger(0u));
-                                        disk_exec_cmd(cmd);
+                                        disk_exec_cmd(cmd.get());
                                     });
                                 ifThen(h[Layout::HotState::p_reset_req] != 0u,
                                     [&]
@@ -10295,7 +10392,7 @@ struct PcCpu final : ComputeProgram
                                         write(h, unsignedInteger(Layout::HotState::p_reset_req), unsignedInteger(0u));
                                         pc_reset();
                                         load_hot_state();
-                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                         breakLoop();
                                     });
                                 ifThen((h[Layout::HotState::p_halted] != 0u) && (pic_pending_irq() < 0),
@@ -10306,30 +10403,30 @@ struct PcCpu final : ComputeProgram
                                 ifThen(h[Layout::HotState::p_io_sync] >= 2u,
                                     [&]
                                     {
-                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                         breakLoop();
                                     });
-                                ifThen((block.get() > 1u) && ((h[Layout::HotState::p_port61] != orig_p61) || (h[Layout::HotState::p_io_sync] != 0u)),
+                                ifThen((block.get() > 1u) && ((h[Layout::HotState::p_port61] != orig_p61.get()) || (h[Layout::HotState::p_io_sync] != 0u)),
                                     [&]
                                     {
-                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps.get()) - 1u, cps.get())));
                                         breakLoop();
                                     });
                             });
-                        auto bm0 = h[Layout::HotState::p_vga_beam];
+                        auto bm0 = var(h[Layout::HotState::p_vga_beam]);
                         auto adv_s = var(1u);
-                        ifThen(bitbang,
+                        ifThen(bitbang.get(),
                             [&]
                             {
-                                auto sample_ = pit_step_sample(wgslBool(true));
-                                auto out_idx = audio_base + s.get();
-                                ifThen(out_idx < 0x1000u,
+                                auto sample_ = var(pit_step_sample(wgslBool(true)));
+                                auto out_idx = var(audio_base.get() + s.get());
+                                ifThen(out_idx.get() < 0x1000u,
                                     [&]
                                     {
-                                        write(audio_out, out_idx, sample_);
+                                        write(audio_out, out_idx.get(), sample_.get());
                                     });
                                 s = s.get() + 1u;
-                                write(h, unsignedInteger(Layout::HotState::p_vga_beam), (bm0 + 1u) % 0x320u);
+                                write(h, unsignedInteger(Layout::HotState::p_vga_beam), (bm0.get() + 1u) % 0x320u);
                             },
                             [&]
                             {
@@ -10342,21 +10439,21 @@ struct PcCpu final : ComputeProgram
                                         },
                                         [&]
                                         {
-                                            auto sample_ = pit_step_sample(wgslBool(false));
-                                            auto out_idx = (audio_base + s.get()) + k.get();
-                                            ifThen(out_idx < 0x1000u,
+                                            auto sample_ = var(pit_step_sample(wgslBool(false)));
+                                            auto out_idx = var((audio_base.get() + s.get()) + k.get());
+                                            ifThen(out_idx.get() < 0x1000u,
                                                 [&]
                                                 {
-                                                    write(audio_out, out_idx, sample_);
+                                                    write(audio_out, out_idx.get(), sample_.get());
                                                 });
                                         });
                                 }
                                 s = s.get() + s_done.get();
                                 adv_s = s_done.get();
-                                write(h, unsignedInteger(Layout::HotState::p_vga_beam), (bm0 + s_done.get()) % 0x320u);
+                                write(h, unsignedInteger(Layout::HotState::p_vga_beam), (bm0.get() + s_done.get()) % 0x320u);
                             });
-                        auto crossed = (adv_s.get() >= 50u) || ((bm0 >= 0x2EEu) != (h[Layout::HotState::p_vga_beam] >= 0x2EEu));
-                        s = do_io_sync_skip(s.get(), num_samples, audio_base, bitbang, crossed);
+                        auto crossed = var((adv_s.get() >= 50u) || ((bm0.get() >= 0x2EEu) != (h[Layout::HotState::p_vga_beam] >= 0x2EEu)));
+                        s = do_io_sync_skip(s.get(), num_samples.get(), audio_base.get(), bitbang.get(), crossed.get());
                     });
                 write(st, Layout::PcState::fs_s, s.get());
                 write(st, Layout::PcState::fs_state, unsignedInteger(0u));

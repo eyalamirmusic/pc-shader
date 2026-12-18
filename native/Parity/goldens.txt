@@ -39,3 +39,7 @@ vga_mode12.golden.bin fa09e4f89d303e32
 vga_mode0d.state.bin a2128ca61b5a0d2a
 vga_mode0d.vram.bin ad66d501bbe31d21
 vga_mode0d.golden.bin 0f65729e1afb28ad
+pccpu_spin.trace.bin cc1e28af377c166f
+pccpu_spin.state.bin d3809701f2be3cd5
+pccpu_spin.ram.bin 29b21545e68aa58a
+pccpu_spin.vram.bin 4c51f868923ab5de

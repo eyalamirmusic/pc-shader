@@ -92,6 +92,11 @@ try {
     for (const part of ['state', 'vram']) lines.push(`vga_${s.name}.${part}.bin ${hash(path.join(PARITY, 'data', `vga_${s.name}.${part}.bin`))}`);
     lines.push(`vga_${s.name}.golden.bin ${hash(path.join(GOLDEN, `vga_${s.name}.golden.bin`))}`);
   }
+  for (const part of ['trace', 'state', 'ram', 'vram'])
+    lines.push(`pccpu_spin.${part}.bin ${hash(path.join(GOLDEN, `pccpu_spin.${part}.bin`))}`);
+  // The per-packet register trace is committed, so a failing run names the
+  // first packet that differs.
+  fs.copyFileSync(path.join(GOLDEN, 'pccpu_spin.trace.bin'), path.join(PARITY, 'data', 'pccpu_spin.trace.bin'));
   fs.writeFileSync(path.join(PARITY, 'goldens.txt'), lines.join('\n') + '\n');
   console.log(lines.join('\n'));
   ws.close();
