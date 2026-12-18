@@ -89,4 +89,10 @@ public:
 
 // Defined by pcshader-kernels (native/Kernels/InterpreterKernels.cpp).
 std::unique_ptr<InterpreterKernels> makeInterpreterKernels();
+
+// Adds every compute program prepare() builds to `warmUp`, as the same
+// sources prepare() will ask for, so their libraries compile on the warm-up's
+// worker into the device's ShaderLibraryCache and prepare() finds them there
+// (App/KernelLoader.h). Also defined by pcshader-kernels.
+void addInterpreterKernels(eacp::GPU::ShaderWarmUp& warmUp);
 } // namespace PcShader

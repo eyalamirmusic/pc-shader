@@ -170,9 +170,9 @@ struct VgaRender final : ShaderProgram
                     float2(constant(-1.0f), 3.0f)
                 );
                 auto out_ = var(structZero<VsOut>());
-                auto xy = p[vid];
-                out_.set(&VsOut::pos, float4(xy, 0.0f, 1.0f));
-                out_.set(&VsOut::uv, float2((xy.x() + 1.0f) * 0.5f, ((1.0f - xy.y()) * 0.5f)));
+                auto xy = var(p[vid]);
+                out_.set(&VsOut::pos, float4(xy.get(), 0.0f, 1.0f));
+                out_.set(&VsOut::uv, float2((xy.get().x() + 1.0f) * 0.5f, ((1.0f - xy.get().y()) * 0.5f)));
                 return out_.get();
             });
 
@@ -196,8 +196,8 @@ struct VgaRender final : ShaderProgram
                     {
                         pal = (pal.get() & 15u) | ((csel & 3u) << 4u);
                     });
-                auto dac_idx = pal.get() | ((csel & 12u) << 4u);
-                return dac_rgb(dac_idx);
+                auto dac_idx = var(pal.get() | ((csel & 12u) << 4u));
+                return dac_rgb(dac_idx.get());
             });
 
         auto cga_std_rgb = function<Float3(UInt)>(
@@ -309,13 +309,13 @@ struct VgaRender final : ShaderProgram
                         auto char_h = min(max((st[Layout::PcState::vga_cr + 9u] & 31u) + 1u, 8u), 32u);
                         auto screen_w = cols * 8u;
                         auto screen_h = min(max(v_end, 200u), 0x1E0u);
-                        auto px = min(toUInt(uv.get().x() * toFloat(screen_w)), (screen_w - 1u));
-                        auto py = min(toUInt(uv.get().y() * toFloat(screen_h)), (screen_h - 1u));
-                        scan_y_norm = toFloat(py);
-                        auto col = px / 8u;
-                        auto row = wgslDiv(py, char_h);
-                        auto gx = px % 8u;
-                        auto gy = wgslMod(py, char_h);
+                        auto px = var(min(toUInt(uv.get().x() * toFloat(screen_w)), (screen_w - 1u)));
+                        auto py = var(min(toUInt(uv.get().y() * toFloat(screen_h)), (screen_h - 1u)));
+                        scan_y_norm = toFloat(py.get());
+                        auto col = px.get() / 8u;
+                        auto row = wgslDiv(py.get(), char_h);
+                        auto gx = px.get() % 8u;
+                        auto gy = wgslMod(py.get(), char_h);
                         auto stride = max(st[Layout::PcState::vga_cr + 19u] * 2u, cols);
                         auto cell_idx = ((start_addr + (row * stride)) + col) & 0x7FFFu;
                         auto cell = vga_vram[cell_idx];
@@ -333,8 +333,8 @@ struct VgaRender final : ShaderProgram
                             unsignedInteger(0xA000u),
                             unsignedInteger(0xE000u)
                         );
-                        auto font_base = font_bases[(map_sel_idx & 7u)];
-                        auto glyph_row = (vga_vram[(((font_base + (ch * 32u)) + gy) & 0xFFFFu)] >> 16u) & 255u;
+                        auto font_base = var(font_bases[(map_sel_idx & 7u)]);
+                        auto glyph_row = (vga_vram[(((font_base.get() + (ch * 32u)) + gy) & 0xFFFFu)] >> 16u) & 255u;
                         auto lit = var((wgslShr(glyph_row, 7u - gx) & 1u) != 0u);
                         auto fg = var(attr & 15u);
                         auto bg = var((attr >> 4u) & 15u);
@@ -385,22 +385,22 @@ struct VgaRender final : ShaderProgram
                                 auto max_scan = st[Layout::PcState::vga_cr + 9u] & 31u;
                                 auto scan_div = select(((st[Layout::PcState::vga_cr + 9u] & 128u) != 0u) && (max_scan == 0u), 2u, (max_scan + 1u));
                                 auto eff_v_end = min(max(v_end, 200u), 0x1E0u);
-                                auto raw_y = min(toUInt(uv.get().y() * toFloat(eff_v_end)), (eff_v_end - 1u));
-                                scan_y_norm = toFloat(raw_y);
-                                auto px = min(toUInt(uv.get().x() * toFloat(screen_w)), (screen_w - 1u));
+                                auto raw_y = var(min(toUInt(uv.get().y() * toFloat(eff_v_end)), (eff_v_end - 1u)));
+                                scan_y_norm = toFloat(raw_y.get());
+                                auto px = var(min(toUInt(uv.get().x() * toFloat(screen_w)), (screen_w - 1u)));
                                 auto line_start = var(start_addr);
-                                auto py = var(wgslDiv(raw_y, max(scan_div, 1u)));
-                                ifThen(raw_y > line_cmp,
+                                auto py = var(wgslDiv(raw_y.get(), max(scan_div, 1u)));
+                                ifThen(raw_y.get() > line_cmp,
                                     [&]
                                     {
                                         line_start = 0u;
-                                        py = wgslDiv((raw_y - line_cmp) - 1u, max(scan_div, 1u));
+                                        py = wgslDiv((raw_y.get() - line_cmp) - 1u, max(scan_div, 1u));
                                     });
                                 auto stride = max(st[Layout::PcState::vga_cr + 19u] * 2u, 40u);
                                 auto pan = (st[Layout::PcState::vga_ac + 19u] >> 1u) & 3u;
-                                auto pxp = px + pan;
-                                auto crtc_addr = ((line_start.get() + (py.get() * stride)) + (pxp >> 2u)) & 0xFFFFu;
-                                auto voff = select((st[Layout::PcState::vga_cr + 20u] & 64u) != 0u, ((crtc_addr << 2u) & 0xFFFCu), crtc_addr);
+                                auto pxp = px.get() + pan;
+                                auto crtc_addr = var(((line_start.get() + (py.get() * stride)) + (pxp >> 2u)) & 0xFFFFu);
+                                auto voff = select((st[Layout::PcState::vga_cr + 20u] & 64u) != 0u, ((crtc_addr.get() << 2u) & 0xFFFCu), crtc_addr.get());
                                 auto c = wgslShr(vga_vram[voff], (pxp & 3u) * 8u) & 255u;
                                 rgb = dac_rgb(c);
                                 ifThen(toInt(st[Layout::PcState::mouse_shown]) >= 0,
@@ -408,15 +408,15 @@ struct VgaRender final : ShaderProgram
                                     {
                                         auto mx = wgslDiv(toInt(st[Layout::PcState::mouse_x]) * toInt(screen_w), max(toInt(st[Layout::PcState::mouse_max_x]) + 1, 1));
                                         auto my = wgslDiv(toInt(st[Layout::PcState::mouse_y]) * toInt(wgslDiv(eff_v_end, max(scan_div, 1u))), max(toInt(st[Layout::PcState::mouse_max_y]) + 1, 1));
-                                        auto cur = sample_arrow_cursor(toInt(px) - mx, toInt(wgslDiv(raw_y, max(scan_div, 1u))) - my);
-                                        ifThen(cur == 1u,
+                                        auto cur = var(sample_arrow_cursor(toInt(px.get()) - mx, toInt(wgslDiv(raw_y.get(), max(scan_div, 1u))) - my));
+                                        ifThen(cur.get() == 1u,
                                             [&]
                                             {
                                                 rgb = float3(constant(0.0f), 0.0f, 0.0f);
                                             },
                                             [&]
                                             {
-                                                ifThen(cur == 2u,
+                                                ifThen(cur.get() == 2u,
                                                     [&]
                                                     {
                                                         rgb = float3(constant(1.0f), 1.0f, 1.0f);
@@ -429,13 +429,13 @@ struct VgaRender final : ShaderProgram
                                 ifThen(is_cga4,
                                     [&]
                                     {
-                                        auto px = min(toUInt(uv.get().x() * 320.0f), 0x13Fu);
-                                        auto py = min(toUInt(uv.get().y() * 200.0f), 199u);
-                                        scan_y_norm = toFloat(py) * 2.0f;
-                                        auto bank = (py & 1u) * 0x2000u;
-                                        auto baddr = ((bank + ((py >> 1u) * 80u)) + (px >> 2u)) & 0x3FFFu;
+                                        auto px = var(min(toUInt(uv.get().x() * 320.0f), 0x13Fu));
+                                        auto py = var(min(toUInt(uv.get().y() * 200.0f), 199u));
+                                        scan_y_norm = toFloat(py.get()) * 2.0f;
+                                        auto bank = (py.get() & 1u) * 0x2000u;
+                                        auto baddr = ((bank + ((py.get() >> 1u) * 80u)) + (px.get() >> 2u)) & 0x3FFFu;
                                         auto bv = wgslShr(vga_vram[(baddr >> 1u)], (baddr & 1u) * 8u) & 255u;
-                                        auto pix = wgslShr(bv, 6u - ((px & 3u) * 2u)) & 3u;
+                                        auto pix = wgslShr(bv, 6u - ((px.get() & 3u) * 2u)) & 3u;
                                         ifThen(pix == 0u,
                                             [&]
                                             {
@@ -463,13 +463,13 @@ struct VgaRender final : ShaderProgram
                                         ifThen(map_sel == 3u,
                                             [&]
                                             {
-                                                auto px = min(toUInt(uv.get().x() * 640.0f), 0x27Fu);
-                                                auto py = min(toUInt(uv.get().y() * 200.0f), 199u);
-                                                scan_y_norm = toFloat(py) * 2.0f;
-                                                auto bank = (py & 1u) * 0x2000u;
-                                                auto baddr = ((bank + ((py >> 1u) * 80u)) + (px >> 3u)) & 0x3FFFu;
+                                                auto px = var(min(toUInt(uv.get().x() * 640.0f), 0x27Fu));
+                                                auto py = var(min(toUInt(uv.get().y() * 200.0f), 199u));
+                                                scan_y_norm = toFloat(py.get()) * 2.0f;
+                                                auto bank = (py.get() & 1u) * 0x2000u;
+                                                auto baddr = ((bank + ((py.get() >> 1u) * 80u)) + (px.get() >> 3u)) & 0x3FFFu;
                                                 auto bv = wgslShr(vga_vram[(baddr >> 1u)], (baddr & 1u) * 8u) & 255u;
-                                                auto bit = wgslShr(bv, 7u - (px & 7u)) & 1u;
+                                                auto bit = wgslShr(bv, 7u - (px.get() & 7u)) & 1u;
                                                 auto fg_idx = select((st[Layout::PcState::vga_cga_color] & 15u) == 0u, 15u, (st[Layout::PcState::vga_cga_color] & 15u));
                                                 rgb = select(bit != 0u, cga_std_rgb(fg_idx), float3(constant(0.0f), 0.0f, 0.0f));
                                             },
@@ -479,22 +479,22 @@ struct VgaRender final : ShaderProgram
                                                 auto max_scan = st[Layout::PcState::vga_cr + 9u] & 31u;
                                                 auto scan_div = select(((st[Layout::PcState::vga_cr + 9u] & 128u) != 0u) && (max_scan == 0u), 2u, (max_scan + 1u));
                                                 auto eff_v_end = min(max(v_end, 200u), 0x1E0u);
-                                                auto raw_y = min(toUInt(uv.get().y() * toFloat(eff_v_end)), (eff_v_end - 1u));
-                                                scan_y_norm = toFloat(raw_y);
-                                                auto px = min(toUInt(uv.get().x() * toFloat(screen_w)), (screen_w - 1u));
+                                                auto raw_y = var(min(toUInt(uv.get().y() * toFloat(eff_v_end)), (eff_v_end - 1u)));
+                                                scan_y_norm = toFloat(raw_y.get());
+                                                auto px = var(min(toUInt(uv.get().x() * toFloat(screen_w)), (screen_w - 1u)));
                                                 auto line_start = var(start_addr);
-                                                auto py = var(wgslDiv(raw_y, max(scan_div, 1u)));
-                                                ifThen(raw_y > line_cmp,
+                                                auto py = var(wgslDiv(raw_y.get(), max(scan_div, 1u)));
+                                                ifThen(raw_y.get() > line_cmp,
                                                     [&]
                                                     {
                                                         line_start = 0u;
-                                                        py = wgslDiv((raw_y - line_cmp) - 1u, max(scan_div, 1u));
+                                                        py = wgslDiv((raw_y.get() - line_cmp) - 1u, max(scan_div, 1u));
                                                     });
                                                 auto stride = max(st[Layout::PcState::vga_cr + 19u] * 2u, 40u);
                                                 auto pan = st[Layout::PcState::vga_ac + 19u] & 7u;
-                                                auto pxp = px + pan;
-                                                auto voff = ((line_start.get() + (py.get() * stride)) + (pxp >> 3u)) & 0xFFFFu;
-                                                auto p = vga_vram[voff];
+                                                auto pxp = px.get() + pan;
+                                                auto voff = var(((line_start.get() + (py.get() * stride)) + (pxp >> 3u)) & 0xFFFFu);
+                                                auto p = vga_vram[voff.get()];
                                                 auto bit = 7u - (pxp & 7u);
                                                 auto c = ((((wgslShr(p, bit) & 1u) | ((wgslShr(p, 8u + bit) & 1u) << 1u)) | ((wgslShr(p, 16u + bit) & 1u) << 2u)) | ((wgslShr(p, 24u + bit) & 1u) << 3u)) & (st[Layout::PcState::vga_ac + 18u] & 15u);
                                                 rgb = attr_rgb(c);
@@ -504,15 +504,15 @@ struct VgaRender final : ShaderProgram
                                                         auto screen_h = wgslDiv(eff_v_end, max(scan_div, 1u));
                                                         auto mx = wgslDiv(toInt(st[Layout::PcState::mouse_x]) * toInt(screen_w), max(toInt(st[Layout::PcState::mouse_max_x]) + 1, 1));
                                                         auto my = wgslDiv(toInt(st[Layout::PcState::mouse_y]) * toInt(screen_h), max(toInt(st[Layout::PcState::mouse_max_y]) + 1, 1));
-                                                        auto cur = sample_arrow_cursor(toInt(px) - mx, toInt(wgslDiv(raw_y, max(scan_div, 1u))) - my);
-                                                        ifThen(cur == 1u,
+                                                        auto cur = var(sample_arrow_cursor(toInt(px.get()) - mx, toInt(wgslDiv(raw_y.get(), max(scan_div, 1u))) - my));
+                                                        ifThen(cur.get() == 1u,
                                                             [&]
                                                             {
                                                                 rgb = float3(constant(0.0f), 0.0f, 0.0f);
                                                             },
                                                             [&]
                                                             {
-                                                                ifThen(cur == 2u,
+                                                                ifThen(cur.get() == 2u,
                                                                     [&]
                                                                     {
                                                                         rgb = float3(constant(1.0f), 1.0f, 1.0f);
@@ -531,10 +531,10 @@ struct VgaRender final : ShaderProgram
                 ifThen(view_crt_effect != 0u,
                     [&]
                     {
-                        auto scan = 0.94f + (0.06f * cos(scan_y_norm.get() * 6.2831855f));
-                        auto d = (uv.get() - float2(constant(0.5f), 0.5f)) * 2.0f;
-                        auto vig = clamp(1.0f - (dot(d, d) * 0.1f), constant(0.78f), constant(1.0f));
-                        rgb = (rgb.get() * scan) * vig;
+                        auto scan = var(0.94f + (0.06f * cos(scan_y_norm.get() * 6.2831855f)));
+                        auto d = var((uv.get() - float2(constant(0.5f), 0.5f)) * 2.0f);
+                        auto vig = clamp(1.0f - (dot(d.get(), d.get()) * 0.1f), constant(0.78f), constant(1.0f));
+                        rgb = (rgb.get() * scan.get()) * vig;
                     });
                 return float4(rgb.get(), 1.0f);
             });

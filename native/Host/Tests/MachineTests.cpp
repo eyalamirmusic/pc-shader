@@ -1,4 +1,5 @@
 #include <FakeCore.h>
+#include <LoadingCore.h>
 #include <Machine.h>
 
 #include <NanoTest/NanoTest.h>
@@ -88,6 +89,112 @@ auto machineSlowPackets = test("Machine/slowPacketsNeverLeaveAPlanBehind") = []
 
     check(machine.pacer().reserve() > 60.0);
     check(machine.packetsSubmitted() > 300);
+};
+
+auto machineAsyncAudio = test("Machine/asyncCompletionsKeepAudioFedAndCountsRight") = []
+{
+    // The GPU core's shape: every packet completes a refresh after it was
+    // submitted (the next frame's poll). The Pacer's in-flight count is what
+    // the core still holds, never above its cap, and the audio still keeps up.
+    auto rig = Rig {};
+    rig.core.setDeferred(true);
+    float out[480];
+
+    for (int i = 0; i < 100; ++i)
+    {
+        rig.time = i * 10.0;
+        rig.machine.frame(true);
+
+        auto& pacer = rig.machine.pacer();
+        check(pacer.inFlight() == static_cast<int>(rig.core.held()));
+        check(pacer.inFlight() <= Pacer::maxInFlightPlaying);
+        check(pacer.submittedSamples() == rig.ring.written() + pacer.inFlight() * 800);
+
+        rig.ring.render(out, 480, 48000);
+    }
+
+    auto samples = rig.machine.packetsSubmitted() * 800;
+    check(samples >= 48000);
+    check(samples <= 48000 + 2400 + 1600);
+    check(rig.ring.status().underruns == 0);
+
+    rig.core.waitIdle();
+    check(rig.machine.pacer().inFlight() == 0);
+    check(rig.machine.pacer().submittedSamples() == rig.ring.written());
+};
+
+auto machineStalled = test("Machine/aStalledCoreHoldsAtTheInFlightCap") = []
+{
+    // A GPU that never finishes: the Pacer stops at its cap instead of
+    // queueing more, and picks up again once the completions arrive.
+    auto rig = Rig {};
+    rig.core.setDeferred(true);
+    rig.core.setPollLimit(0);
+
+    for (int i = 0; i < 30; ++i)
+    {
+        rig.time = i * 1000.0 / 60.0;
+        rig.machine.frame(false);
+    }
+
+    check(rig.machine.packetsSubmitted() == static_cast<std::uint64_t>(Pacer::maxInFlight));
+    check(rig.machine.pacer().inFlight() == Pacer::maxInFlight);
+    check(rig.ring.written() == 0);
+
+    rig.core.setPollLimit(static_cast<std::size_t>(-1));
+    rig.time = 30 * 1000.0 / 60.0;
+    rig.machine.frame(false);
+    check(rig.ring.written() == 800 * Pacer::maxInFlight);
+    check(rig.machine.packetsSubmitted() > static_cast<std::uint64_t>(Pacer::maxInFlight));
+};
+
+auto machineSwap = test("Machine/setCoreFinishesTheOldCoreAndResets") = []
+{
+    // The app's start: a LoadingCore until the GPU core is built.
+    auto time = 0.0;
+    auto loading = LoadingCore {};
+    auto ring = PcmRing {};
+    auto machine = Machine {loading, ring, [&] { return time; }};
+
+    machine.frame(false);
+    check(ring.written() == 800);
+
+    auto next = FakeCore {};
+    next.setDeferred(true);
+    machine.setCore(next);
+    check(&machine.core() == &next);
+
+    time = 1000.0 / 60.0;
+    machine.frame(false);
+    check(next.packets() == 1);
+    check(machine.pacer().inFlight() == 1);
+
+    // And away from a core with packets still in flight.
+    auto last = FakeCore {};
+    machine.setCore(last);
+    check(next.held() == 0);
+    check(machine.pacer().inFlight() == 0);
+    check(ring.written() == 1600);
+};
+
+auto loadingScreen = test("LoadingCore/silenceAndAProgressBar") = []
+{
+    auto core = LoadingCore {};
+    auto packet = InputPacket {};
+    auto result = PacketResult {};
+    core.submit({std::span(&packet, 1), jitSlots, 800, true, true},
+                [&](PacketResult&& r) { result = std::move(r); });
+    check(result.pcm.size() == 800);
+    check(result.pcm[400] == 0.f);
+
+    auto* fb = core.framebuffer();
+    auto version = fb->version;
+    core.setProgress(0.5f);
+    check(fb->version > version);
+
+    auto lit = [&](int x) { return fb->rgba[static_cast<std::size_t>((200 * fb->width + x) * 4)] != 0; };
+    check(lit(150));
+    check(!lit(500));
 };
 
 auto machineKeys = test("Machine/keysReachTheCoreAndTheSpeaker") = []

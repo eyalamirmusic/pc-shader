@@ -10,6 +10,7 @@
 #include "CrtScene.h"
 
 #include <Gpu/GpuCore.h>
+#include <eacp/GPU/Dxc/DxcResource.h>
 #endif
 
 #include <eacp/Core/App/App.h>
@@ -103,13 +104,61 @@ void type(InputState& input, const std::string& text)
     }
 }
 
+#if PCSHADER_HAS_KERNELS
+// --dxc: compile through DXC on D3D12 (fetched into eacp's per-user cache,
+// blocking), with --dxc-args "<args>" in place of eacp's default -O1.
+void enableDxcIfAsked()
+{
+    if (!hasArg("--dxc"))
+        return;
+
+    auto args = stringArg("--dxc-args");
+    GPU::Dxc::enableFromOnlineResource();
+
+    if (!args.empty())
+    {
+        auto options = GPU::Dxc::getOptions();
+        options.arguments = {};
+        options.arguments.add(args);
+        GPU::Dxc::setOptions(options);
+    }
+
+    auto status = GPU::Dxc::load();
+    std::printf("pc-shader headless: DXC %s %s %s\n",
+                std::string(GPU::Dxc::stateName(status.state)).c_str(),
+                status.version.c_str(),
+                status.error.c_str());
+}
+#endif
+
 std::unique_ptr<EmulatorCore> makeCore()
 {
 #if PCSHADER_HAS_KERNELS
+    enableDxcIfAsked();
+
+    // As the app does (KernelLoader.h): the libraries compile on a warm-up
+    // worker, then prepare() builds the pipelines from them here.
+    auto compileStart = wallMs();
+    {
+        auto warmUp = GPU::ShaderWarmUp {};
+        addInterpreterKernels(warmUp);
+        warmUp.start();
+
+        while (!warmUp.progress().isFinished())
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+
+    auto prepareStart = wallMs();
     auto gpu = std::make_unique<GpuCore>(makeInterpreterKernels(), GPU::Device::shared());
     auto error = std::string {};
+    auto prepared = gpu->prepare(error);
 
-    if (gpu->prepare(error))
+    std::printf("pc-shader headless: kernel libraries %.0f ms (worker), pipelines %.0f ms (prepare)\n",
+                prepareStart - compileStart,
+                wallMs() - prepareStart);
+    std::fflush(stdout);
+
+    if (prepared)
         return gpu;
 
     std::fprintf(stderr, "pc-shader: GPU core unavailable (%s), running FakeCore\n", error.c_str());
@@ -236,6 +285,10 @@ int runHeadless()
         }
 
         machine.frame(false);
+        // Synchronous, as before the GPU core went asynchronous: the frame's
+        // packets complete within it, so the skipped idle time below never
+        // hides GPU work from the Pacer's clock.
+        core->waitIdle();
         ++steps;
 
         if (auto idle = stepMs - (wallMs() - frameStart); idle > 0)
@@ -247,7 +300,7 @@ int runHeadless()
         }
     }
 
-    core->poll();
+    core->waitIdle();
     auto elapsed = (wallMs() - start) / 1000.0;
     auto& pacer = machine.pacer();
     auto samples = static_cast<double>(pacer.submittedSamples());

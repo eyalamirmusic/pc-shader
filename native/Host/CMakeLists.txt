@@ -11,7 +11,8 @@ add_library(pcshader-host STATIC
         SoundEffects.h SoundEffects.cpp
         EmulatorCore.h
         Machine.h Machine.cpp
-        FakeCore.h FakeCore.cpp)
+        FakeCore.h FakeCore.cpp
+        LoadingCore.h LoadingCore.cpp)
 
 target_include_directories(pcshader-host PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(pcshader-host PUBLIC cxx_std_20)

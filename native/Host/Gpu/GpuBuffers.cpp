@@ -35,9 +35,14 @@ void GpuBuffers::upload(BufferId id, std::uint32_t byteOffset, std::span<const s
     (*this)[id].update(bytes.data(), static_cast<std::int64_t>(bytes.size()), byteOffset);
 }
 
-void GpuBuffers::writeInput(const InputPacket& packet)
+void GpuBuffers::stage(BufferId id, std::uint32_t byteOffset, std::span<const std::uint8_t> bytes)
 {
-    (*this)[BufferId::Input].update(&packet, sizeof(packet), 0);
+    staged.push_back({id, byteOffset, {bytes.begin(), bytes.end()}});
+}
+
+void GpuBuffers::stageInput(const InputPacket& packet)
+{
+    stage(BufferId::Input, 0, {reinterpret_cast<const std::uint8_t*>(&packet), sizeof(packet)});
 }
 
 void GpuBuffers::writeViewUniform(const RenderUniform& uniform)

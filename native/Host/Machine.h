@@ -30,6 +30,12 @@ public:
     void mount(std::span<const std::uint8_t> raw, DriveTarget target, std::string name);
     void unmount(Drive drive);
 
+    // Runs on `core` from now on (the GPU core replacing the LoadingCore once
+    // its kernels are built). The old core's packets in flight are completed
+    // first, so the Pacer's count stays right; the new core starts from
+    // power-on, so the caller loads the BIOS and mounts the disks again.
+    void setCore(EmulatorCore& core);
+
     // One display refresh. `audioRunning` is the output device playing.
     void frame(bool audioRunning);
 
@@ -49,7 +55,7 @@ public:
 
     InputState& input() { return input_; }
     Pacer& pacer() { return pacer_; }
-    EmulatorCore& core() { return core_; }
+    EmulatorCore& core() { return *core_; }
 
     std::uint64_t packetsSubmitted() const { return submitted; }
     PcmRing::Status audioStatus() const { return ring.status(); }
@@ -63,7 +69,7 @@ private:
     void readAudioStatus(bool playing);
     void submit(std::uint32_t samples, bool capture);
 
-    EmulatorCore& core_;
+    EmulatorCore* core_;
     PcmRing& ring;
     Clock now;
 

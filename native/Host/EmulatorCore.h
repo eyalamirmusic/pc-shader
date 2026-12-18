@@ -88,6 +88,11 @@ public:
     // completed readbacks. Optional.
     virtual void poll() {}
 
+    // Waits for every packet submitted so far and delivers its completion,
+    // so a caller that wants the synchronous behaviour (--headless, tests)
+    // gets it. Nothing to do for a synchronous core.
+    virtual void waitIdle() {}
+
     // The guest CPU's counters, for diagnostics (--smoke, --headless). A
     // readback: it waits for the work already submitted. nullopt for a core
     // that runs no x86 code.

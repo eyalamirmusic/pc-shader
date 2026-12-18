@@ -115,19 +115,76 @@ change in EACP; the kernel keeps segOverride in workgroup memory.
 `pc-spike --generated` runs the wgsl2edsl translation of the whole pc_cpu.wgsl `main`
 (interpreter + run_fast_burst + speaker) with the buffers and input words of interp.html:
 
-| Platform | Pipeline | MIPS | State |
-|---|---|---|---|
-| Studio, Metal | 1.07 s | 1.19-1.23 | never reaches the boot sector: CS:IP stays in 0241:xxxx, blank text screen, every packet hits the 102400-instruction safety cap |
-| win, DXC | 134 s | 2.46 | same (CS:IP 0241:57DE) |
-| mbp-linux, Vulkan | 0.04 s | ~0 | same (CS:IP 0241:5E1B), 4537 instructions in 50 packets |
+At first it never reached the boot sector (CS:IP stuck in 0241:xxxx on every backend). Two
+translator bugs, found by diffing per-packet registers against the WGSL at a few instructions a
+packet (`pc-spike --generated --spin --trace` vs `node native/Spike/web/trace.mjs`):
 
-The same input words boot the WGSL kernel in Chrome to 0000:7C05 (the spin loop), so the
-generated kernel has a translation bug on the boot path; its MIPS figure measures whatever loop
-it is stuck in and is not comparable yet.
+- **`let` was lazy.** An EDSL expression is evaluated where it is used, so a WGSL `let` over
+  mutable state re-read that state at each use. In `main`, `disk_exec_cmd(cmd)` read the command
+  after `p_disk_cmd_req = 0` (so no disk read ever happened), and `orig_p61` compared port 61 with
+  itself. wgsl2edsl now makes such a `let` a `var()` snapshot where it is declared (lets over
+  constants, parameters and read-only buffers stay expressions).
+- **Workgroup memory was not zeroed.** WGSL zero-initialises `var<workgroup>`; Vulkan, D3D12 and
+  Metal do not, and HotState has fields `load_hot_state` never sets. Metal happened to start at
+  zero; on Mesa (Asahi) the kernel ran on garbage and hung until the driver killed it, so most
+  packets left the reset state behind. Every generated compute entry now clears its workgroup
+  memory first.
+
+`native/Parity/PcCpuParity` (`-DPARITY_COMPILE_PC_CPU=ON`) now checks it: 1000 packets of a few
+instructions, then 30 of 800 samples into the boot sector; registers after every packet, and
+memory, VRAM and PcState at the end, are bit-exact against the WGSL on Metal, Vulkan and D3D12.
+
+`--spin`, busy packets (MIPS; 80 cps is time-budgeted, 800 cps hits the 102400-instruction cap):
+
+| Platform | Generated, 80 / 800 cps | Hand-written (default), 80 / 800 cps | Web shipped kernel | Generated pipeline, cold / cached |
+|---|---|---|---|---|
+| Studio, M4 Max, Metal | 1.82-1.91 / 1.90-1.97 | 1.65 / 1.70 | 1.87 / 1.96 | 1.1 s / <10 ms (hand-written ~22 s cold) |
+| mbp-linux, M1 Max, Vulkan | 0.37 / 0.38 | 0.18 / 0.09 | - | 13.2 s / 35 ms |
+| win, RTX 5070 Ti, D3D12 (DXC) | 2.00 / 3.90 | 3.04 / 3.22 | - | 139-257 s / 7.4 s |
+
+FreeDOS (`--floppy disks/freedos.img`, 300 packets at 800 cps) reaches the same FreeDOS screen
+with 4.3M instructions instead of the hand-written kernel's 30M: the WGSL `main` skips HLT idle,
+VSync polls and keyboard waits in O(1), which the hand-written port does not.
 
 ## The app (`PcShader --smoke`)
 
-Runs over ssh on the Studio (it opens its window on the logged-in desktop): the GPU core comes
-up with the EDSL kernels ("core GpuCore (EDSL kernels)"). 600 refreshes in 10.2 s, but only 25
-packets (21600 samples) were submitted in that time, with 2 audio underruns; the host's pacing
-issues far fewer packets than the frame rate, which needs looking at on the host side.
+Runs over ssh on the Studio (it opens its window on the logged-in desktop). orch/async-dxc,
+2026-12-17:
+
+| | before (61937a2, synchronous packets) | after (asynchronous packets) |
+|---|---|---|
+| `--smoke 600` | 600 refreshes in 39.1 s (15 Hz), 2352 packets, 2 underruns | 600 refreshes in 10.0 s (60 Hz), ~600 packets, 2 underruns |
+
+Each packet is now one command buffer from a ring of four slots (Host/Gpu/GpuCore.h): host
+writes are staged and copied in by the packet's own command buffer, the report and PCM are
+copied into the slot's readback buffer, and completions are delivered in order from the next
+refresh's poll. The guest's speed is the GPU's either way (~0.6 MIPS before orch/perf); the
+window no longer waits for it. The underruns are both in the first second (audio starts before
+the first packet lands).
+
+### Startup (App/KernelLoader.h)
+
+The Split interpreter's pipeline is slow to build on a cold cache, so the window opens on a
+loading screen (LoadingCore: a progress bar on the tube, the stage in the title) while the
+libraries compile on a ShaderWarmUp worker and a worker with its own `GPU::Device` builds the
+pipelines, which leaves the system cache to serve the main thread's `prepare()`.
+
+| | cold | warm (second launch) | window while loading |
+|---|---|---|---|
+| Studio, Metal | 28.4 s, `prepare` 7 ms | 0.0 s | 59.9 Hz |
+| win (D3D12, DXC -O1) | 94.5 s, `prepare` 69 ms | 7.8 s (the DXC compile, which eacp caches in memory only), `prepare` 60 ms | 32 Hz (the session's rate; 32 Hz after too) |
+| linux (Asahi, Vulkan), headless | pipelines 5.4 s | 15 ms | - |
+
+Windows compilers, `--headless --dxc --dxc-args <level>` (libraries on the worker, then
+`prepare` on the main thread, which is where D3D12 builds the pipeline state):
+
+| DXC level | DXC (HLSL to DXIL) | pipeline state (driver) | guest MIPS (1 s run) |
+|---|---|---|---|
+| -O0 | 12.4 s | 122.4 s | 0.09 |
+| -O1 (eacp default) | 16.0 s (20.0 s warm) | 83.2 s cold, 0.37 s cached | 1.4-2.1 |
+| -O3 | 13.4 s | 64.4 s | 0.9 |
+
+FXC: the app before this branch (Workgroup interpreter, no DXC) was still in FXC after 30 min at
+1.3 GB and was stopped; orch/perf saw the same for Split. FXC is not a usable fallback for the
+full interpreter; precompiling DXIL at build time (`eacp_add_precompiled_shaders`, BACKENDS
+dxil) would remove both the download and the per-launch DXC compile.

@@ -3,6 +3,11 @@
 // The app: the window, the emulator core, the Machine around it, the audio
 // output and the menus. Built by Apps::run once the event loop is up.
 //
+// With the EDSL kernels linked, the window opens on a LoadingCore (a progress
+// bar on the tube) while KernelLoader builds the GPU core off the main
+// thread; the GPU core is swapped in and boots when it is ready, or FakeCore
+// if it cannot come up. --smoke and --crt-snapshot count from the swap.
+//
 // Command line:
 //   --smoke [N]   run N display refreshes (default 120), print a line, quit
 //   --no-audio    no audio device; the emulator runs on the wall clock
@@ -15,6 +20,7 @@
 
 #include <EmulatorCore.h>
 #include <FakeCore.h>
+#include <LoadingCore.h>
 #include <Machine.h>
 #include <PcmRing.h>
 
@@ -26,6 +32,9 @@
 
 namespace PcShader
 {
+class GpuCore;
+class KernelLoader;
+
 struct Options
 {
     int smokeFrames = -1;
@@ -50,10 +59,14 @@ private:
     void pressButton(int material, bool released = false);
     void bezelButton(CrtButton button);
     void degauss();
+    void startKernels();
+    void useCore(std::unique_ptr<EmulatorCore> next, GpuCore* gpu);
+    void armTestModes();
 
     Options options = Options::fromCommandLine();
 
     std::unique_ptr<EmulatorCore> core;
+    std::unique_ptr<KernelLoader> loader;
     PcmRing ring;
     Machine machine;
     std::unique_ptr<AudioOutput> audio;

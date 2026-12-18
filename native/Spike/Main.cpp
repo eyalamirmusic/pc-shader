@@ -9,7 +9,10 @@
 //   pc-spike [--root DIR] [--packets N] [--samples N] [--cps N]
 //            [--floppy IMG | --spin] [--png OUT.png] [--dump-shaders DIR]
 //            [--overhead N] [--workgroup-hot | --private-hot | --split-hot]
-//            [--dump-only] [--generated] [--dxc (Windows)]
+//            [--dump-only] [--generated [--trace]] [--dxc (Windows)]
+//
+// --trace (with --generated) prints PcState words 0..19 after every packet
+// with a fixed clock, to diff against the WGSL (see web/trace.mjs).
 //
 // --dump-only exits after writing the --dump-shaders sources, before the
 // native pipeline is built.
@@ -65,6 +68,7 @@ struct Options
     HotStorage hotStorage = defaultHotStorage;
     bool dumpOnly = false;
     bool generated = false;
+    bool trace = false;
     bool dxc = false;
 };
 
@@ -103,6 +107,8 @@ Options parse(int argc, char* argv[])
             options.dumpOnly = true;
         else if (arg == "--generated")
             options.generated = true;
+        else if (arg == "--trace")
+            options.trace = true;
         else if (arg == "--dxc")
             options.dxc = true;
         else if (arg == "--overhead")
@@ -343,6 +349,17 @@ int runGenerated(const Options& options)
 
     auto now = std::time(nullptr);
     auto* local = std::localtime(&now);
+    if (options.trace)
+    {
+        // A fixed clock, 2025-01-01 12:00:00 (a Wednesday), as the goldens use.
+        static auto fixed = std::tm {};
+        fixed.tm_year = 125;
+        fixed.tm_mon = 0;
+        fixed.tm_mday = 1;
+        fixed.tm_wday = 3;
+        fixed.tm_hour = 12;
+        local = &fixed;
+    }
     auto counters = std::array<std::uint32_t, 20> {};
     auto busyInstructions = std::uint64_t(0);
     auto busyMs = 0.0;
@@ -378,6 +395,16 @@ int runGenerated(const Options& options)
         commands.commit();
         st.read(counters.data(), sizeof(counters), 0);
         auto ms = millisecondsSince(start);
+
+        if (options.trace)
+        {
+            // PcState words 0..19 after the packet, as hex.
+            std::printf("%d", p);
+            for (auto word: counters)
+                std::printf(" %x", word);
+            std::printf("\n");
+            std::fprintf(stderr, "packet %d: %.2f ms\n", p, ms);
+        }
 
         auto inst = ((std::uint64_t) counters[19] << 32u) | counters[18];
         if (p >= 10)

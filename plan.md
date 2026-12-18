@@ -75,6 +75,11 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
     app points EACP at that copy and loads it. If the download fails, FXC is used.
   - EACP's waiting-screen example (with a progress bar) covers anything that has to block,
     such as a first launch with no precompiled kernels or the FXC fallback.
+  - Done (orch/async-dxc): packets are submitted asynchronously, and the app opens on a
+    loading screen while the kernels compile off the main thread (`App/KernelLoader.h`;
+    numbers in `native/Spike/RESULTS.md`). FXC cannot build the full interpreter in 30
+    minutes, so it is no real fallback. Next: precompile DXIL at build time, since eacp keeps
+    compiled libraries in memory only and every Windows launch pays ~20 s of DXC.
 
 ## Phase 3: audio and input
 
