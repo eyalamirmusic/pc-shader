@@ -1491,7 +1491,7 @@ class Translator:
             if (ty.elem == native and len(view.dyn_parts) == 1 and view.const_value() == 0
                     and view.binding.space == "storage" and isinstance(view.binding.ty, Array)
                     and view.binding.ty.elem == ty and ty.n != 3):
-                idx = view.dyn_parts[0].rsplit(" * ", 1)[0].strip("()")
+                idx = element_index(view.dyn_parts[0])
                 return R(f"{view.binding.cpp}.read{ty.n}({idx})", ty)
             comps = [self.from_native(self.word_at(view, i)[0], native, ty.elem) for i in range(ty.n)]
             return R(f"{edsl_ctor(ty)}({', '.join(comps)})", ty)
@@ -1542,7 +1542,7 @@ class Translator:
         if isinstance(ty, Vec):
             if (ty.elem == b.native and len(view.dyn_parts) == 1 and view.const_value() == 0
                     and b.space == "storage" and isinstance(b.ty, Array) and b.ty.elem == ty and ty.n != 3):
-                idx = view.dyn_parts[0].rsplit(" * ", 1)[0].strip("()")
+                idx = element_index(view.dyn_parts[0])
                 return [f"write({b.cpp}, {idx}, {self.handle(r, ty)});"]
             name = self.fresh("stored")
             out = [f"auto {name} = {self.handle(r, ty)};"]
@@ -2222,6 +2222,19 @@ class Translator:
         lines.append("vertexStage(vertex);")
         lines.append(f"setFragment({f['cpp']}({', '.join(f['args'])}));")
         return lines
+
+
+def element_index(dyn):
+    """The element index in a word offset spelled `idx * Nu` or `(idx) * Nu`.
+    Only that one pair of parentheses goes: strip("()") also ate the call
+    parentheses of an index ending in `.get()`."""
+    m = re.fullmatch(r"\((.*)\) \* \d+u", dyn)
+    if m:
+        return m.group(1)
+    m = re.fullmatch(r"(\S+) \* \d+u", dyn)
+    if m:
+        return m.group(1)
+    return dyn
 
 
 def dynamic_component(vec, index, n):

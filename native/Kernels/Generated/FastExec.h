@@ -1147,7 +1147,7 @@ struct FastExec final : ComputeProgram
                                                                                                 breakLoop();
                                                                                             });
                                                                                         auto page = cursor.get() >> 12u;
-                                                                                        auto v = uops.read4(0x100000u + cursor.get);
+                                                                                        auto v = uops.read4((0x100000u + cursor.get()));
                                                                                         auto groupLen = v.x() & 255u;
                                                                                         ifThen((((((((v.x() >> 16u) == load_op) && ((patch_addr.get() - cursor.get()) >= groupLen)) && (uops[cursor.get() * 4u + 3u] == store_op)) && (vm == 2u)) && ((st[(page >> 5u) + Layout::PcState::page_valid] & wgslShl(unsignedInteger(1u), page & 31u)) != 0u)) && ((ip.get() + 112u) < 0xFFF8u)) && (((blk_cyc.get() + cyc.get()) + 98u) <= tgt_cyc.get()),
                                                                                             [&]

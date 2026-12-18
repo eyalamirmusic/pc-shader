@@ -2996,7 +2996,7 @@ struct UopCompile final : ComputeProgram
                     {
                         returnEarly();
                     });
-                write(uops, 0x100000u + phys, uint4(unsignedInteger(0u), 0u, 0u, 0u));
+                write(uops, (0x100000u + phys), uint4(unsignedInteger(0u), 0u, 0u, 0u));
                 auto cold_word = uint4(unsignedInteger(0x80000000u), 0u, 0u, 0u);
                 auto len0 = (u1.get().x() >> 26u) & 15u;
                 ifThen(uncached,
@@ -3035,7 +3035,7 @@ struct UopCompile final : ComputeProgram
                             [&]
                             {
                                 auto store = 0x8826u | (rd8((phys + len0) + 2u) << 16u);
-                                write(uops, 0x100000u + phys, strided(phys, rd16(phys), store));
+                                write(uops, (0x100000u + phys), strided(phys, rd16(phys), store));
                                 write(uops, phys, uint4(unsignedInteger(0x80000010u), rd16(phys), (src | (dst << 4u)), store));
                                 returnEarly();
                             });

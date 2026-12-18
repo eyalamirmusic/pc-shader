@@ -542,7 +542,7 @@ struct Translate final : ComputeProgram
                 loop(p.get() < end,
                     [&]
                     {
-                        auto u = code.read4(p.get);
+                        auto u = code.read4(p.get());
                         auto len = (u.z() >> 12u) & 15u;
                         ifThen((len == 0u) || ((p.get() + len) > end),
                             [&]
@@ -572,7 +572,7 @@ struct Translate final : ComputeProgram
                 loop(off.get() < skip,
                     [&]
                     {
-                        auto u = code.read4(p + off.get);
+                        auto u = code.read4((p + off.get()));
                         auto len = (u.z() >> 12u) & 15u;
                         ifThen(((((len == 0u) || ((u.x() & 0x800E0000u) != 0u)) || ((u.z() >> 31u) != 0u)) || (((u.x() >> 4u) & 15u) == 4u)) || (((u.w() >> 3u) & 15u) == 4u),
                             [&]
