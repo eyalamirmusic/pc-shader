@@ -14,7 +14,7 @@ node test/capture_golden.mjs --only dos --mode interp
 
 It needs Node 22+ and Chrome with WebGPU (macOS paths as in `verify_gpu.mjs`; set `CHROME`
 elsewhere). It loads `index.html?capture`. That flag starts the page paused: no packet runs
-until the script sends one, and the live site never sets it.
+until the script sends one, and a normal page load never sets it.
 
 ## Why the stream is deterministic
 

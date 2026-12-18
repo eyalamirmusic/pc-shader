@@ -1,5 +1,6 @@
 # Deploy
 
-GitHub Pages publishes every push to `main`. Commit the intended changes, then run
-`./scripts/deploy.sh` on `main` with `gh` signed in. It pushes the commit, waits for
-Pages and checks the live emulator, magazine and social card. Uncommitted edits stay local.
+There is no deploy step. This repo is a fork and is not connected to the live site: pushing
+here never publishes the emulator, the magazine or the social card. `scripts/deploy.sh`
+belongs to the upstream site; do not run it from here. Verify web changes locally and in
+tests.
