@@ -90,6 +90,9 @@ void PcView::update(Threads::FrameTime)
     syncModifiers();
     machine.frame(audio && audio->isRunning());
 
+    if (allRefreshes++ == 0)
+        firstRefresh = nowMs();
+
     reportStatus();
 
     if (snapshotFrames >= 0 && ++snapshotCount >= snapshotFrames)
@@ -116,6 +119,13 @@ void PcView::update(Threads::FrameTime)
                     machine.core().name().c_str(),
                     audio && audio->isRunning() ? "running" : "off",
                     pacer.guestMHz());
+
+        auto before = allRefreshes - refreshes;
+        auto loadingMs = smokeStart - firstRefresh;
+        std::printf("pc-shader smoke: before the core: %d refreshes in %.0f ms (%.1f Hz)\n",
+                    before,
+                    loadingMs,
+                    loadingMs > 0 ? before * 1000.0 / loadingMs : 0.0);
 
         if (auto status = machine.core().guestStatus())
             std::printf("pc-shader smoke: guest %llu instructions, %u cycles, %s at %04X:%04X\n",

@@ -115,6 +115,10 @@ private:
     eacp::Graphics::ModifierKeys modifiers;
 
     int refreshes = 0;
+    // Every refresh since the window opened, and the time of the first: the
+    // loading screen's rate shows the window never froze for the compile.
+    int allRefreshes = 0;
+    double firstRefresh = 0;
     int smokeFrames = -1;
     double statusTime = 0;
     double smokeStart = 0;
