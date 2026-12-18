@@ -10,8 +10,8 @@
 # than the web version's JIT); slow on tests that run minutes even on a fast
 # box; mouse and speaker on those that need the guest mouse or PC speaker PCM.
 #
-# Each test is its own process and prepares the kernels again: about 150 s
-# with DXC on Windows (no pipeline cache yet), milliseconds elsewhere.
+# Each test is its own process and prepares the kernels again: about 10 s
+# with DXC on Windows (150 s on the first, cold run), milliseconds elsewhere.
 #
 # bin/*.bin are test/*.asm assembled with `nasm -f bin` (NASM 3.02), committed
 # because nasm is only on some boxes. Where nasm is found, e2e.asm-up-to-date
