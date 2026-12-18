@@ -42,9 +42,8 @@ option(PARITY_COMPILE_PC_CPU "Build the generated pc_cpu kernel and emit its sou
 if (PARITY_COMPILE_PC_CPU)
     nano_add_executable(PcCpuCompile
             SOURCES PcCpuCompile.cpp
-            TARGETS eacp-gpu)
+            TARGETS eacp-gpu eacp-gpu-dxc)
     target_include_directories(PcCpuCompile PRIVATE
-            "${CMAKE_CURRENT_SOURCE_DIR}/../Kernels/Generated"
-            "${CMAKE_CURRENT_SOURCE_DIR}/dryrun")
+            "${CMAKE_CURRENT_SOURCE_DIR}/../Kernels/Generated")
     set_default_target_setting(PcCpuCompile)
 endif ()

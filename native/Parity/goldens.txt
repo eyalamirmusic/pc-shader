@@ -1,0 +1,41 @@
+# FNV-1a 64 of the parity inputs and of the WGSL outputs captured by reference/capture.mjs.
+# Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36
+# adapter: apple metal-3
+speaker_in.bin 06edc93439b3a0d3
+speaker_golden.bin 457e91cd9d5e1438
+vga_text80.state.bin ec705657bb91c85a
+vga_text80.vram.bin 53cd39b9891f8633
+vga_text80.golden.bin 71e980f797ce4346
+vga_text80_blink_mouse.state.bin 5765d97827173794
+vga_text80_blink_mouse.vram.bin 020a769377ac61fc
+vga_text80_blink_mouse.golden.bin 76014c0e8698c896
+vga_text80_fonts.state.bin 06a287d510170628
+vga_text80_fonts.vram.bin b62c61699117993b
+vga_text80_fonts.golden.bin f9c57f6a80e486fd
+vga_text80_crt.state.bin 8fea0aa249a7085d
+vga_text80_crt.vram.bin 757d45363c29c6e9
+vga_text80_crt.golden.bin ed1dfdd6f81a6795
+vga_text80_tube.state.bin 02dc7da4d0035f67
+vga_text80_tube.vram.bin abff97c63dc13f01
+vga_text80_tube.golden.bin 0321eedef80da37d
+vga_mode13.state.bin 284900a12d1bc99d
+vga_mode13.vram.bin f23579f2fcf110ce
+vga_mode13.golden.bin 6f65209beaa009fd
+vga_modex_split.state.bin f978db774e5258c0
+vga_modex_split.vram.bin 24c7b33d2c61f186
+vga_modex_split.golden.bin 0bd336aca2a20a4d
+vga_cga4.state.bin e582b82218e5ef35
+vga_cga4.vram.bin 86670b1c35682add
+vga_cga4.golden.bin 731db87078032f85
+vga_cga4_pal0.state.bin 6f6365a9c43b65e5
+vga_cga4_pal0.vram.bin 419a1fe05970fc7b
+vga_cga4_pal0.golden.bin af2ca50f256cd325
+vga_cga2.state.bin 4528d6bde1310ee1
+vga_cga2.vram.bin c723c9f266bd35a3
+vga_cga2.golden.bin 8ac89b91b3906765
+vga_mode12.state.bin 6be972c11cbb6bc5
+vga_mode12.vram.bin a500a39e6aeabaf7
+vga_mode12.golden.bin fa09e4f89d303e32
+vga_mode0d.state.bin a2128ca61b5a0d2a
+vga_mode0d.vram.bin ad66d501bbe31d21
+vga_mode0d.golden.bin 0f65729e1afb28ad

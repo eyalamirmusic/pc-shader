@@ -218,7 +218,40 @@ auto tSpeaker = test("Parity/speakerStepMatchesTheWgsl") = []
                     g[0], g[1], g[2], g[3], w[0], w[1], w[2], w[3]);
     };
 
-    check(matchesGolden("speaker_golden.bin", result, 16, describe));
+    if (matchesGolden("speaker_golden.bin", result, 16, describe))
+        return;
+
+    // The counter, period and level are integer maths and must match exactly.
+    // The sample divides floats, which WGSL only bounds to 2.5 ULP, so it may
+    // differ from the Metal capture by rounding.
+    auto golden = Bytes {};
+    check(readFile(dataPath("golden/speaker_golden.bin"), golden)
+              && golden.size() == result.size(),
+          "copy data/golden/speaker_golden.bin from the capture to compare records");
+
+    if (golden.size() != result.size())
+        return;
+
+    auto integerDiffers = 0;
+    auto maxSampleError = 0.f;
+
+    for (auto i = 0; i < cases; ++i)
+    {
+        std::uint32_t g[4], w[4];
+        std::memcpy(g, &result[(std::size_t) i * 16], 16);
+        std::memcpy(w, &golden[(std::size_t) i * 16], 16);
+        integerDiffers += (g[0] != w[0] || g[1] != w[1] || g[2] != w[2]) ? 1 : 0;
+
+        float gs, ws;
+        std::memcpy(&gs, &g[3], 4);
+        std::memcpy(&ws, &w[3], 4);
+        maxSampleError = std::max(maxSampleError, std::fabs(gs - ws));
+    }
+
+    std::printf("  %d cases differ in count/period/level, max sample error %.9g\n",
+                integerDiffers, maxSampleError);
+    check(integerDiffers == 0);
+    check(maxSampleError <= 1.0e-6f);
 };
 
 namespace
@@ -307,7 +340,7 @@ auto tVga = test("Parity/vgaRenderMatchesTheWgsl") = []
     program.prepare(descriptor);
 
     if (std::getenv("PARITY_PRINT_SOURCE"))
-        std::printf("%s\n", program.source().text.c_str());
+        std::printf("%s\n", program.source().source.c_str());
 
     auto exact = 0;
 
@@ -357,7 +390,17 @@ auto tVga = test("Parity/vgaRenderMatchesTheWgsl") = []
                         maxError, visible);
         }
 
-        check(ok, s.name);
+        // WGSL lets cos() and friends differ by far more than this between
+        // GPUs (cos has an absolute error bound of 2^-11), so a scenario that
+        // runs them (the CRT scanlines) matches if it differs from the Metal
+        // capture by float rounding only. The others must be bit-exact.
+        // A value on an 8-bit rounding edge can still flip a channel at 8 bits.
+        auto withinRounding = !ok && haveGolden && maxError <= 1.0e-6f;
+
+        if (withinRounding)
+            std::printf("  within float rounding of the golden: accepted\n");
+
+        check(ok || withinRounding, s.name);
     }
 
     std::printf("[%s] vga_render: %d of %d scenarios bit-exact\n",

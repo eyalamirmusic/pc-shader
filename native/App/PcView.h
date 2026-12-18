@@ -3,16 +3,18 @@
 // The window's contents: the emulator's screen, and its host.
 //
 // update() runs the Machine once per display refresh (pacing, packets, PCM to
-// the audio output); render() draws the guest's screen - through the GPU
-// core's vga_render kernel when the EDSL kernels are linked, else FakeCore's
-// CPU framebuffer as a texture. Keys and the mouse go to the Machine's input:
-// a click captures the mouse (pointer lock, raw device deltas), Ctrl+Alt or
+// the audio output); render() draws the monitor scene (CrtScene.h) around the
+// guest's screen - drawn by the GPU core's vga_render kernel into the scene's
+// texture when the EDSL kernels are linked, else FakeCore's CPU framebuffer
+// uploaded as a texture. A click on a bezel key presses it (onButton); keys and
+// the mouse go to the Machine's input: a click on the screen captures the
+// mouse (pointer lock, raw device deltas), Ctrl+Alt or
 // focus loss releases it, and focus loss also releases every held key. A disk
 // image dropped on the view is mounted (C: when larger than a floppy) and the
 // PC restarts.
 
 #include "AudioOutput.h"
-#include "ScreenShader.h"
+#include "CrtScene.h"
 
 #include <Machine.h>
 
@@ -24,6 +26,7 @@
 
 #include <functional>
 #include <optional>
+#include <string>
 
 namespace PcShader
 {
@@ -33,12 +36,13 @@ public:
     PcView(Machine& machine, AudioOutput* audio);
 
 #if PCSHADER_HAS_KERNELS
-    // Draw through the GPU core rather than a CPU framebuffer.
+    // Draw through the GPU core rather than a CPU framebuffer: its screen goes
+    // into the CRT scene's single-sampled RGBA8 vga target, which the tube samples.
     void setGpuCore(GpuCore* core)
     {
         gpuCore = core;
         if (gpuCore)
-            gpuCore->setDisplaySampleCount(sampleCount());
+            gpuCore->setDisplayTarget(CrtScene::vgaFormat, 1);
     }
 #endif
 
@@ -65,6 +69,20 @@ public:
     // --smoke: quit after this many refreshes, printing what ran.
     void quitAfter(int frames) { smokeFrames = frames; }
 
+    // --crt-snapshot: after this many refreshes (or 10 seconds, where nothing
+    // drives refreshes, e.g. a headless or locked session), render the view to
+    // a PNG and quit.
+    void snapshotAfter(int refreshes, std::string path);
+
+    // A bezel key was clicked (pressed and released over it).
+    std::function<void(CrtButton)> onButton = [](CrtButton) {};
+
+    // A bezel key went down or came back up: its click sound (SoundEffects.h).
+    std::function<void(int material, bool released)> onKeySound = [](int, bool) {};
+
+    // The tube's degauss wobble (its sound is the app's).
+    void degauss();
+
     // The disk-image drop and the menus both end up here.
     bool mountFile(const std::string& path, DriveTarget target, bool restart);
 
@@ -72,7 +90,9 @@ private:
     void syncModifiers();
     void mouseMotion(const eacp::Graphics::MouseEvent& event);
     void reportStatus();
-    void drawFramebuffer(eacp::GPU::Frame& frame);
+    CrtSource uploadFramebuffer();
+    void takeSnapshot();
+    eacp::Graphics::Point viewSize() const;
 
     Machine& machine;
     AudioOutput* audio;
@@ -81,8 +101,9 @@ private:
     GpuCore* gpuCore = nullptr;
 #endif
 
-    ScreenShader shader;
+    CrtScene crt;
     std::optional<eacp::GPU::Texture> screen;
+    std::optional<CrtButton> heldButton;
     std::uint64_t screenVersion = 0;
 
     bool captured = false;
@@ -92,5 +113,8 @@ private:
     int smokeFrames = -1;
     double statusTime = 0;
     double smokeStart = 0;
+    int snapshotFrames = -1;
+    int snapshotCount = 0;
+    std::string snapshotPath;
 };
 } // namespace PcShader

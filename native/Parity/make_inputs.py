@@ -213,8 +213,11 @@ def scenarios(fields, words):
 
     text("text80", 640, 400, 0, 0, False, True)
     text("text80_blink_mouse", 640, 400, 0, 32 | 0, True, True)
-    text("text80_fonts", 720, 400, 0, 16, False, False)
-    text("text80_crt", 800, 600, 1, 0, False, True)
+    # Canvas sizes are whole multiples of the source mode: at 720 or 800x600 some
+    # pixel centres land exactly on a source texel edge, and which side
+    # u32(uv * size) picks then depends on the GPU's varying interpolation.
+    text("text80_fonts", 1280, 800, 0, 16, False, False)
+    text("text80_crt", 1280, 800, 1, 0, False, True)
     text("text80_tube", 640, 400, 2, 0, True, True)
     gfx("mode13", 640, 400, 0, mode13, (150, 90, 639, 199))
     gfx("modex_split", 640, 400, 0, modex_split)

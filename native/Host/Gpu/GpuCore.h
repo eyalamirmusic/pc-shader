@@ -34,8 +34,11 @@ public:
     // The render uniform; written before the frame's pass opens.
     void setView(const RenderUniform& view) { gpuBuffers.writeViewUniform(view); }
 
-    // The sample count of the view drawScreen draws into.
-    void setDisplaySampleCount(int count) { kernels->setDisplaySampleCount(count); }
+    // The format and sample count of the target drawScreen draws into.
+    void setDisplayTarget(eacp::GPU::TextureFormat format, int sampleCount)
+    {
+        kernels->setDisplayTarget(format, sampleCount);
+    }
 
     // Draws the guest's screen (vga_render) into an open render pass.
     void drawScreen(eacp::GPU::RenderPass& pass) { kernels->encodeDisplay(pass); }

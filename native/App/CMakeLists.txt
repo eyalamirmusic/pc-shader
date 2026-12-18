@@ -7,6 +7,9 @@ eacp_add_app(PcShader
         AudioOutput.h AudioOutput.cpp
         Assets.h Assets.cpp
         ScreenShader.h
+        CrtModel.h CrtModel.cpp
+        CrtShaders.h
+        CrtScene.h CrtScene.cpp
         BUNDLE_ID com.eyalamir.pcshader
         DISPLAY_NAME "pc-shader"
         DESCRIPTION "An IBM PC/XT with VGA, emulated on the GPU.")
@@ -32,6 +35,12 @@ res_embed_add(PcShader
             "${PCSHADER_REPO_ROOT}/disks/hdd.img"
             "${PCSHADER_REPO_ROOT}/degauss.bin"
             "${PCSHADER_REPO_ROOT}/buttons.bin"
+            # The monitor scene's baked textures (tools/bake-crt).
+            "${CMAKE_CURRENT_SOURCE_DIR}/CrtAssets/crt-panel.png"
+            "${CMAKE_CURRENT_SOURCE_DIR}/CrtAssets/crt-hint-capture.png"
+            "${CMAKE_CURRENT_SOURCE_DIR}/CrtAssets/crt-hint-captured.png"
+            "${CMAKE_CURRENT_SOURCE_DIR}/CrtAssets/crt-room.jpg"
+            "${CMAKE_CURRENT_SOURCE_DIR}/CrtAssets/crt-reflection.png"
         NAMESPACE PcAssets
         CATEGORY PcShader)
 

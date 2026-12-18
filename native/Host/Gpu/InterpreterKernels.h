@@ -47,9 +47,10 @@ public:
     // PCM at Audio[audioOffset .. audioOffset + dispatchSamples).
     virtual void encodePacket(eacp::GPU::ComputePass& pass, std::uint32_t slots) = 0;
 
-    // The sample count of the target encodeDisplay draws into (the view's),
-    // which the display pipeline is built for. Called before the first frame.
-    virtual void setDisplaySampleCount(int) {}
+    // The format and sample count of the target encodeDisplay draws into
+    // (the CRT scene's offscreen vga target: RGBA8, one sample), which the
+    // display pipeline is built for. Called before the first frame.
+    virtual void setDisplayTarget(eacp::GPU::TextureFormat, int) {}
 
     // vga_render: the guest's screen into the pass's target, from PcState and
     // VRAM, with the RenderUniform in the ViewUniform buffer.

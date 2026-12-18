@@ -79,6 +79,13 @@ Options Options::fromCommandLine()
         {
             options.audio = false;
         }
+        else if (args[i] == "--crt-snapshot" && i + 1 < args.size())
+        {
+            options.snapshotPath = args[++i];
+
+            if (i + 1 < args.size() && std::atoi(args[i + 1].c_str()) > 0)
+                options.snapshotFrames = std::atoi(args[++i].c_str());
+        }
     }
 
     return options;
@@ -113,8 +120,14 @@ PcApp::PcApp()
 
     view.onStatus = [this](const std::string& text) { window.setTitle(text); };
 
+    view.onButton = [this](CrtButton button) { bezelButton(button); };
+    view.onKeySound = [this](int material, bool released) { pressButton(material, released); };
+
     if (options.smokeFrames > 0)
         view.quitAfter(options.smokeFrames);
+
+    if (!options.snapshotPath.empty())
+        view.snapshotAfter(options.snapshotFrames, options.snapshotPath);
 
     buildMenus();
     view.focus();
@@ -226,21 +239,52 @@ void PcApp::saveDisk(Drive drive)
                               });
 }
 
-void PcApp::pressButton(int material)
+void PcApp::pressButton(int material, bool released)
 {
     if (!audio)
         return;
 
     static std::minstd_rand random {std::random_device {}()};
     auto rate = std::uniform_real_distribution<float>(0.97f, 1.03f)(random);
-    audio->play(firstButtonClip + buttonVoice(material, false), rate);
+    audio->play(firstButtonClip + buttonVoice(material, released), rate);
+}
+
+// What the monitor's keys do (monitor.html's controls). Their click sounds
+// were played as they went down and came up (PcView::onKeySound).
+void PcApp::bezelButton(CrtButton button)
+{
+    switch (button)
+    {
+        case CrtButton::github:
+            Apps::openExternalURL("https://github.com/schani/pc-shader");
+            break;
+        case CrtButton::magazine:
+            Apps::openExternalURL("https://schani.github.io/pc-shader/magazine/index.html");
+            break;
+        case CrtButton::speaker:
+            if (audio)
+                audio->setMuted(!audio->isMuted());
+            break;
+        case CrtButton::drives:
+            chooseDisk(Drive::A);
+            break;
+        case CrtButton::full:
+            window.setFullScreen(!window.isFullScreen());
+            break;
+        case CrtButton::degauss:
+            if (audio)
+                audio->play(degaussClip);
+            view.degauss();
+            break;
+        case CrtButton::reset:
+            machine.reset();
+            break;
+    }
 }
 
 void PcApp::degauss()
 {
     pressButton(1);
-
-    if (audio)
-        audio->play(degaussClip);
+    bezelButton(CrtButton::degauss);
 }
 } // namespace PcShader
