@@ -10,12 +10,17 @@
 //            [--floppy IMG | --spin] [--png OUT.png] [--dump-shaders DIR]
 //            [--overhead N] [--workgroup-hot | --private-hot | --split-hot]
 //            [--dump-only] [--generated [--trace]] [--dxc (Windows)]
+//            [--spin-op HH] [--micro]
 //
 // --trace (with --generated) prints PcState words 0..19 after every packet
 // with a fixed clock, to diff against the WGSL (see web/trace.mjs).
 //
 // --dump-only exits after writing the --dump-shaders sources, before the
 // native pipeline is built.
+//
+// --spin-op HH (with --spin) replaces the busy loop with 64 copies of the
+// one-byte opcode HH (hex, e.g. 90 for NOP) and a JMP back: the cost of one
+// opcode, to see whether it depends on where the opcode sits in the switch.
 
 #include <PcCpuKernel.h>
 #include <PcReset.h>
@@ -62,6 +67,8 @@ struct Options
     unsigned cyclesPerSample = 800;
     std::string floppy;
     bool spin = false;
+    int spinOp = -1;
+    bool micro = false;
     std::string png;
     std::string dumpShaders;
     int overheadPackets = 200;
@@ -93,6 +100,10 @@ Options parse(int argc, char* argv[])
             options.floppy = next();
         else if (arg == "--spin")
             options.spin = true;
+        else if (arg == "--micro")
+            options.micro = true;
+        else if (arg == "--spin-op")
+            options.spinOp = std::stoi(next(), nullptr, 16);
         else if (arg == "--png")
             options.png = next();
         else if (arg == "--dump-shaders")
@@ -126,9 +137,23 @@ std::vector<std::uint8_t> readFile(const std::filesystem::path& path)
 
 // A boot sector that never stops: ADD/XOR/INC/MOV [mem]/DEC/JNZ/JMP, for a
 // steady-state instruction rate on a mix of register, memory and branch work.
-std::vector<std::uint8_t> spinFloppy()
+std::vector<std::uint8_t> spinFloppy(int op = -1)
 {
     auto image = std::vector<std::uint8_t>(1474560, 0);
+
+    if (op >= 0)
+    {
+        // 64 x op, then jmp back to the first (EB rel8: -66).
+        auto at = 0;
+        for (; at < 64; ++at)
+            image[(std::size_t) at] = (std::uint8_t) op;
+        image[(std::size_t) at++] = 0xEB;
+        image[(std::size_t) at] = (std::uint8_t) (-66);
+        image[510] = 0x55;
+        image[511] = 0xAA;
+        return image;
+    }
+
     const std::uint8_t code[] = {
         0xB9, 0x34, 0x12, // start: mov cx, 0x1234
         0x01, 0xC8, //       loop: add ax, cx
@@ -281,6 +306,223 @@ void dumpShaders(const std::string& directory, const eacp::GPU::ShaderGraph& gra
     }
 }
 
+// --micro: one-thread microbenchmarks, to tell the GPU's single-lane costs
+// apart between backends. params[0] picks the loop, params[1] the iterations:
+//   0: dependent loads, idx = buf[idx] (buf holds a chain the host built)
+//   1: dependent ALU, x = x * 1664525 + 1013904223
+//   2: switch over `cases` cases picked pseudo-randomly, each `work` dependent
+//      ALU steps with their own constants: same work per iteration whatever
+//      `cases` is, but `cases` times the code.
+//   3: the cases of 2 behind a balanced tree of ifs instead of a switch.
+struct MicroKernel final : ComputeProgram
+{
+    MicroKernel(int casesToUse, int workToUse)
+        : cases(casesToUse)
+        , work(workToUse)
+    {
+        compile();
+    }
+
+    void define() override
+    {
+        auto mode = var(params[0u]).get();
+        auto n = var(params[1u]).get();
+        auto x = var(unsignedInteger(1u));
+        auto i = var(unsignedInteger(0u));
+
+        ifThen(mode == 0u,
+               [&]
+               {
+                   loop(i.get() < n,
+                        [&]
+                        {
+                            x = buf[x.get()];
+                            i += 1u;
+                        });
+               });
+        ifThen(mode == 1u,
+               [&]
+               {
+                   loop(i.get() < n,
+                        [&]
+                        {
+                            x = x.get() * 1664525u + 1013904223u;
+                            i += 1u;
+                        });
+               });
+        ifThen(mode == 2u,
+               [&]
+               {
+                   loop(i.get() < n,
+                        [&]
+                        {
+                            auto clauses = SwitchCases {};
+                            for (auto c = 0; c < cases; ++c)
+                                clauses.add(caseOf(c,
+                                                   std::function<void()>(
+                                                       [&, c]
+                                                       {
+                                                           for (auto w = 0; w < work; ++w)
+                                                           {
+                                                               auto k = (unsigned) (c * 7919 + w * 104729 + 1);
+                                                               x = (x.get() ^ k) * (k | 1u) + (k >> 3u);
+                                                           }
+                                                       })));
+                            switchOn((i.get() * 2654435761u) >> (32u - (unsigned) caseBits()), clauses);
+                            i += 1u;
+                        });
+               });
+        // 3: the same cases as 2, reached by a balanced tree of ifs on the
+        // selector's bits instead of a switch.
+        ifThen(mode == 3u,
+               [&]
+               {
+                   loop(i.get() < n,
+                        [&]
+                        {
+                            auto sel = var((i.get() * 2654435761u) >> (32u - (unsigned) caseBits())).get();
+                            std::function<void(int, int)> tree = [&](int low, int count)
+                            {
+                                if (count == 1)
+                                {
+                                    for (auto w = 0; w < work; ++w)
+                                    {
+                                        auto k = (unsigned) (low * 7919 + w * 104729 + 1);
+                                        x = (x.get() ^ k) * (k | 1u) + (k >> 3u);
+                                    }
+                                    return;
+                                }
+                                auto half = count / 2;
+                                ifThen(sel < (unsigned) (low + half),
+                                       [&] { tree(low, half); },
+                                       [&] { tree(low + half, count - half); });
+                            };
+                            tree(0, cases);
+                            i += 1u;
+                        });
+               });
+
+        write(out, unsignedInteger(0u), x.get());
+    }
+
+    int caseBits() const
+    {
+        auto bits = 0;
+        while ((1 << bits) < cases)
+            ++bits;
+        return std::max(bits, 1);
+    }
+
+    int cases;
+    int work;
+    Uniform<UIntInputBuffer> params;
+    Uniform<UIntOutputBuffer> buf;
+    Uniform<UIntOutputBuffer> out;
+    EACP_SHADER(params, buf, out)
+};
+
+int runMicro()
+{
+    auto& device = eacp::GPU::Device::shared();
+    using eacp::GPU::BufferUsage;
+
+    // A random cycle over 4M words (16 MB, past the caches) and one over 64
+    // words (one cache's worth).
+    auto chain = [](std::size_t words)
+    {
+        auto order = std::vector<std::uint32_t>(words);
+        for (auto k = std::size_t(0); k < words; ++k)
+            order[k] = (std::uint32_t) k;
+        auto seed = std::uint32_t(12345);
+        for (auto k = words - 1; k > 0; --k)
+        {
+            seed = seed * 1664525u + 1013904223u;
+            std::swap(order[k], order[seed % (k + 1)]);
+        }
+        auto next = std::vector<std::uint32_t>(words);
+        for (auto k = std::size_t(0); k < words; ++k)
+            next[order[k]] = order[(k + 1) % words];
+        return next;
+    };
+
+    struct Case
+    {
+        const char* name;
+        int cases;
+        int work;
+        unsigned mode;
+        std::size_t chainWords;
+    };
+    const Case table[] = {
+        {"load chain, 64 words (cached)", 1, 1, 0, 64},
+        {"load chain, 16 MB (memory)", 1, 1, 0, 4u << 20},
+        {"ALU chain (mad)", 1, 1, 1, 64},
+        {"switch 4 cases x 64 ops", 4, 64, 2, 64},
+        {"switch 256 cases x 64 ops", 256, 64, 2, 64},
+        {"switch 256 cases x 1 op", 256, 1, 2, 64},
+        {"switch 4 cases x 1 op", 4, 1, 2, 64},
+        {"if-tree 256 cases x 64 ops", 256, 64, 3, 64},
+        {"if-tree 256 cases x 1 op", 256, 1, 3, 64},
+        {"if-tree 4 cases x 64 ops", 4, 64, 3, 64},
+    };
+
+    auto outInit = std::vector<std::uint32_t>(4, 0);
+    auto out = device.makeBuffer(outInit.data(), 16, BufferUsage::Storage);
+
+    for (const auto& row: table)
+    {
+        auto kernel = MicroKernel {row.cases, row.work};
+        auto words = chain(row.chainWords);
+        auto buf = device.makeBuffer(words.data(), (std::int64_t) (words.size() * 4), BufferUsage::Storage);
+        std::uint32_t params[4] = {row.mode, 0, 0, 0};
+        auto input = device.makeBuffer(params, sizeof(params), BufferUsage::Storage);
+        kernel.params = input;
+        kernel.buf = buf;
+        kernel.out = out;
+        kernel.prepare();
+        if (!kernel.isValid())
+        {
+            std::printf("%-32s did not build\n", row.name);
+            continue;
+        }
+
+        auto timeRun = [&](unsigned iterations)
+        {
+            params[1] = iterations;
+            input.update(params, sizeof(params));
+            auto best = 1e30;
+            for (auto r = 0; r < 3; ++r)
+            {
+                auto start = Clock::now();
+                auto commands = device.makeCommandBuffer();
+                {
+                    auto pass = commands.beginCompute();
+                    pass.dispatch(kernel, 1);
+                }
+                commands.commit();
+                std::uint32_t result = 0;
+                out.read(&result, 4, 0);
+                best = std::min(best, millisecondsSince(start));
+            }
+            return best;
+        };
+
+        auto small = 20000u;
+        auto large = 220000u;
+        auto a = timeRun(small);
+        auto b = timeRun(large);
+        std::printf("%-32s %8.1f ns/iteration  (%u: %.2f ms, %u: %.2f ms)\n",
+                    row.name,
+                    (b - a) * 1e6 / (double) (large - small),
+                    small,
+                    a,
+                    large,
+                    b);
+    }
+
+    return 0;
+}
+
 // --generated: the wgsl2edsl translation of the whole pc_cpu.wgsl `main`
 // (interpreter + run_fast_burst), driven exactly as native/Spike/web/interp.html
 // drives the WGSL: the kernel resets itself on the first packet, then runs
@@ -309,7 +551,7 @@ int runGenerated(const Options& options)
     auto bios = readFile(options.root / "bios" / "bios.bin");
     std::memcpy(memInit.data() + biosAddress, bios.data(), std::min<std::size_t>(bios.size(), 65536));
     auto diskInit = zeros(19 * 1024 * 1024);
-    auto floppy = options.spin ? spinFloppy() : readFile(options.floppy);
+    auto floppy = options.spin ? spinFloppy(options.spinOp) : readFile(options.floppy);
     std::memcpy(diskInit.data(), floppy.data(), std::min(floppy.size(), diskInit.size()));
     auto vramInit = zeros(256 * 1024);
     auto audioInit = zeros(4096 * 4);
@@ -456,6 +698,9 @@ int run()
 
     auto& device = eacp::GPU::Device::shared();
 
+    if (options.micro)
+        return runMicro();
+
     if (options.generated)
         return runGenerated(options);
 
@@ -488,7 +733,7 @@ int run()
     // --- Buffers ---
     auto floppy = std::vector<std::uint8_t>();
     if (options.spin)
-        floppy = spinFloppy();
+        floppy = spinFloppy(options.spinOp);
     else if (!options.floppy.empty())
         floppy = readFile(options.floppy);
     floppy.resize((floppy.size() + 3) & ~std::size_t(3));
