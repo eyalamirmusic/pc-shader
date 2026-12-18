@@ -58,7 +58,7 @@ public:
     std::function<void(const std::string&)> onStatus = [](const std::string&) {};
 
     // --smoke: quit after this many refreshes, printing what ran.
-    void quitAfter(int refreshes) { smokeFrames = refreshes; }
+    void quitAfter(int frames) { smokeFrames = frames; }
 
     // The disk-image drop and the menus both end up here.
     bool mountFile(const std::string& path, DriveTarget target, bool restart);
