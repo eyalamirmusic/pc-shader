@@ -323,3 +323,13 @@ FXC: the app before this branch (Workgroup interpreter, no DXC) was still in FXC
 1.3 GB and was stopped; orch/perf saw the same for Split. FXC is not a usable fallback for the
 full interpreter; precompiling DXIL at build time (`eacp_add_precompiled_shaders`, BACKENDS
 dxil) would remove both the download and the per-launch DXC compile.
+
+## Open: speaker/VGA parity regression (unresolved, investigation stopped early)
+
+Reported: Parity/speakerStepMatchesTheWgsl and the text80_crt VGA scenario fail on Vulkan and
+Windows FXC at 0f7bcd1, though they passed at the 4b65283 merge. Not yet reproduced. What is known:
+goldens.txt and data/*.bin for speaker/VGA are unchanged since 4b65283 (bad4f1d only added the
+pc_cpu trace), but Generated/SpeakerProbe.h and VgaRender.h did change, in 9316fc3 (`let` over
+mutable state snapshotted into `var`, e.g. `auto s = var(speaker_step(...))`, `duty = var(...)`).
+First suspect: 9316fc3. Next step: run PcShaderParity at 9316fc3^ and 9316fc3 on linux (Vulkan)
+and win (FXC/DXC) and diff the outputs.
