@@ -1,4 +1,5 @@
 #include <FakeCore.h>
+#include <LoadingCore.h>
 #include <Machine.h>
 
 #include <NanoTest/NanoTest.h>
@@ -145,6 +146,55 @@ auto machineStalled = test("Machine/aStalledCoreHoldsAtTheInFlightCap") = []
     rig.machine.frame(false);
     check(rig.ring.written() == 800 * Pacer::maxInFlight);
     check(rig.machine.packetsSubmitted() > static_cast<std::uint64_t>(Pacer::maxInFlight));
+};
+
+auto machineSwap = test("Machine/setCoreFinishesTheOldCoreAndResets") = []
+{
+    // The app's start: a LoadingCore until the GPU core is built.
+    auto time = 0.0;
+    auto loading = LoadingCore {};
+    auto ring = PcmRing {};
+    auto machine = Machine {loading, ring, [&] { return time; }};
+
+    machine.frame(false);
+    check(ring.written() == 800);
+
+    auto next = FakeCore {};
+    next.setDeferred(true);
+    machine.setCore(next);
+    check(&machine.core() == &next);
+
+    time = 1000.0 / 60.0;
+    machine.frame(false);
+    check(next.packets() == 1);
+    check(machine.pacer().inFlight() == 1);
+
+    // And away from a core with packets still in flight.
+    auto last = FakeCore {};
+    machine.setCore(last);
+    check(next.held() == 0);
+    check(machine.pacer().inFlight() == 0);
+    check(ring.written() == 1600);
+};
+
+auto loadingScreen = test("LoadingCore/silenceAndAProgressBar") = []
+{
+    auto core = LoadingCore {};
+    auto packet = InputPacket {};
+    auto result = PacketResult {};
+    core.submit({std::span(&packet, 1), jitSlots, 800, true, true},
+                [&](PacketResult&& r) { result = std::move(r); });
+    check(result.pcm.size() == 800);
+    check(result.pcm[400] == 0.f);
+
+    auto* fb = core.framebuffer();
+    auto version = fb->version;
+    core.setProgress(0.5f);
+    check(fb->version > version);
+
+    auto lit = [&](int x) { return fb->rgba[static_cast<std::size_t>((200 * fb->width + x) * 4)] != 0; };
+    check(lit(150));
+    check(!lit(500));
 };
 
 auto machineKeys = test("Machine/keysReachTheCoreAndTheSpeaker") = []

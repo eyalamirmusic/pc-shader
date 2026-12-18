@@ -46,6 +46,10 @@ public:
     }
 #endif
 
+    // Shown in the title in place of the speed while not empty (the kernel
+    // compile's stage).
+    void setLoadingStatus(std::string text) { loadingStatus = std::move(text); }
+
     void update(eacp::Threads::FrameTime) override;
     void render(eacp::GPU::Frame& frame) override;
 
@@ -96,6 +100,7 @@ private:
 
     Machine& machine;
     AudioOutput* audio;
+    std::string loadingStatus;
 
 #if PCSHADER_HAS_KERNELS
     GpuCore* gpuCore = nullptr;

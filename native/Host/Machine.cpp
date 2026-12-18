@@ -14,7 +14,7 @@ double steadyMs()
 } // namespace
 
 Machine::Machine(EmulatorCore& core, PcmRing& ringToUse, Clock clock)
-    : core_(core)
+    : core_(&core)
     , ring(ringToUse)
     , now(clock ? std::move(clock) : Clock(steadyMs))
 {
@@ -25,14 +25,14 @@ bool Machine::loadBios(std::span<const std::uint8_t> rom)
     if (rom.size() != biosBytes)
         return false;
 
-    core_.loadBios(rom);
+    core_->loadBios(rom);
     return true;
 }
 
 void Machine::mount(std::span<const std::uint8_t> raw, DriveTarget target, std::string name)
 {
     auto image = prepareImage(raw, target);
-    core_.writeDisk(image.byteOffset, image.bytes);
+    core_->writeDisk(image.byteOffset, image.bytes);
 
     if (image.drive == Drive::A)
     {
@@ -52,6 +52,13 @@ void Machine::unmount(Drive drive)
     (drive == Drive::A ? floppyName : hddName).clear();
 }
 
+void Machine::setCore(EmulatorCore& core)
+{
+    core_->waitIdle();
+    core_ = &core;
+    reset();
+}
+
 void Machine::reset()
 {
     resetPending = true;
@@ -65,7 +72,7 @@ std::vector<std::uint8_t> Machine::diskContents(Drive drive)
     if (bytes == 0)
         return {};
 
-    return core_.readDisk(driveOffset(drive), bytes);
+    return core_->readDisk(driveOffset(drive), bytes);
 }
 
 void Machine::readAudioStatus(bool playing)
@@ -94,7 +101,7 @@ void Machine::readAudioStatus(bool playing)
 
 void Machine::frame(bool audioRunning)
 {
-    core_.poll();
+    core_->poll();
 
     auto playing = audioEnabled && audioRunning;
     auto capture = audioEnabled;
@@ -160,7 +167,7 @@ void Machine::submit(std::uint32_t samples, bool capture)
     auto submitTime = now();
     ++submitted;
 
-    core_.submit(request,
+    core_->submit(request,
                  [this, submitTime, samples, capture](PacketResult&& result)
                  {
                      if (result.ok && result.hasReport)

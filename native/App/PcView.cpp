@@ -145,6 +145,12 @@ void PcView::reportStatus()
     auto hz = static_cast<int>(packets * 1000.0 / (t - statusTime) + 0.5);
     statusTime = t;
 
+    if (!loadingStatus.empty())
+    {
+        onStatus("pc-shader - " + loadingStatus);
+        return;
+    }
+
     char text[160];
     std::snprintf(text, sizeof(text), "pc-shader - %d Hz, %.1f MHz%s%s", hz,
                   machine.pacer().guestMHz(),
