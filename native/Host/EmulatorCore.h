@@ -84,6 +84,10 @@ public:
     // GPU readback); packets complete in submission order.
     virtual void submit(const PacketRequest& request, PacketDone done) = 0;
 
+    // The translator phase the next packet carries (main.js: translator.phase
+    // while the loop runs itself). Idle unless the core runs the translator.
+    virtual TranslatorPhase translatorPhase() const { return TranslatorPhase::Idle; }
+
     // Called once per display refresh, so an asynchronous core can deliver
     // completed readbacks. Optional.
     virtual void poll() {}

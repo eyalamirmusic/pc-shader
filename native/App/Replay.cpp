@@ -157,6 +157,10 @@ int runReplay()
     auto gpu = GpuCore {makeInterpreterKernels(), GPU::Device::shared()};
     auto error = std::string {};
 
+    // As the web's golden capture, which holds the next packet until a
+    // requested compile has installed or failed.
+    gpu.setJitSynchronous(true);
+
     if (!gpu.prepare(error))
     {
         std::fprintf(stderr, "pc-shader replay: GPU core unavailable (%s)\n", error.c_str());
@@ -177,6 +181,7 @@ int runReplay()
 
     auto out = std::ofstream(outDir + "/packets.bin", std::ios::binary);
     auto ok = static_cast<bool>(out);
+    auto phaseMismatches = 0;
 
     for (std::size_t p = 0; p < packets && ok; ++p)
     {
@@ -185,6 +190,19 @@ int runReplay()
 
         auto packet = InputPacket {};
         std::memcpy(&packet, inputs.data() + p * sizeof(InputPacket), sizeof(InputPacket));
+
+        // PCSHADER_JIT_RECORDS on a JIT run's inputs (phase not 5): the native
+        // translator's phase replaces the recorded one, which it matches until
+        // the web installed a translation (the web's FULL/COMPACT phases).
+        if (gpu.runsTranslator() && packet.phase != static_cast<std::uint32_t>(TranslatorPhase::Manual))
+        {
+            auto phase = static_cast<std::uint32_t>(gpu.translatorPhase());
+
+            if (phase != packet.phase && phaseMismatches++ == 0)
+                std::fprintf(stderr, "jit records: packet %zu phase %u, recorded %u\n", p, phase, packet.phase);
+
+            packet.phase = phase;
+        }
 
         auto request = PacketRequest {};
         request.chunks = {&packet, 1};
@@ -210,6 +228,9 @@ int runReplay()
 
     if (ok && checkpoints.contains(packets))
         ok = saveCheckpoint(gpu, outDir + "/cp" + std::to_string(packets));
+
+    if (gpu.runsTranslator())
+        std::fprintf(stderr, "jit records: %d packets with another phase than recorded\n", phaseMismatches);
 
     std::printf("pc-shader replay: %zu packets -> %s (%s)\n", packets, outDir.c_str(), ok ? "ok" : "FAILED");
     return ok ? 0 : 1;

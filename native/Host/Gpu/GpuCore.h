@@ -22,8 +22,33 @@
 // On the web nothing can wait (WebReadback.h): a packet is complete once its
 // readback copy is mapped, and one delivered before that (a full ring,
 // waitIdle) is delivered without its report and PCM.
+//
+// PCSHADER_JIT_RECORDS (opt in; native only) runs the JIT translator's
+// phases and its first passes, installing nothing (JIT step 2): packets carry
+// Translator::phase(), and each delivered report's request becomes a job on
+// a ring slot of its own, submitted right away as translator.js queues it
+// (the profile clear, the META mode word, scan + generate, a copy of the op
+// table and the records). Its slot is delivered in order with the packets,
+// so the readback never stalls. Each generate pass logs a line to stderr;
+// a value other than "1" is a directory that also gets the dumps, as
+// jit.<packet>.bin (Translator.h translateDumpWords: the layout of
+// test/capture_golden.mjs --records), <packet> counting delivered packets.
+//
+// PCSHADER_JIT (opt in; native only) is the JIT itself (step 3): the same
+// translator, and each pass's answer is installed as translator.js finish()
+// installs it, the translated kernel built from the records
+// (Kernels/JitFastExec.h). As on the web, the compile is asynchronous: a
+// worker thread builds it while packets keep running on the current kernel
+// (the translator's phase stays BUSY), and the next submit() or poll() after
+// it finished swaps it in at a packet boundary, unless a newer request made
+// it stale. setJitSynchronous(true) builds it instead when its generate pass
+// is delivered, so it runs from the next packet on (replays). A pass whose
+// WGSL text would exceed the web's 512 KiB buffer installs nothing, as on the
+// web. Combines with PCSHADER_JIT_RECORDS (a directory for the dumps).
 
 #include "../EmulatorCore.h"
+#include "../JitProgram.h"
+#include "../Translator.h"
 #include "GpuBuffers.h"
 #include "InterpreterKernels.h"
 
@@ -34,6 +59,7 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <span>
 
 namespace PcShader
 {
@@ -58,6 +84,22 @@ public:
     void poll() override;
     void waitIdle() override;
     std::optional<GuestStatus> guestStatus() override;
+
+    TranslatorPhase translatorPhase() const override
+    {
+        return translator ? translator->phase() : TranslatorPhase::Idle;
+    }
+
+    // Whether PCSHADER_JIT_RECORDS or PCSHADER_JIT is on and the translator
+    // kernels built.
+    bool runsTranslator() const { return translator.has_value(); }
+
+    // PCSHADER_JIT: build each translated kernel on this thread when its
+    // generate pass is delivered, installing it before the next packet, as
+    // the web's golden capture holds the next packet until the compile
+    // installed (test/replay_native.mjs --mode jit needs it). Off: built on
+    // a worker while packets keep running, swapped in at a packet boundary.
+    void setJitSynchronous(bool synchronous) { jitSynchronous = synchronous; }
 
     // Packets submitted whose completion has not been delivered yet.
     int pending() const { return pendingCount; }
@@ -101,6 +143,15 @@ private:
         PacketDone done;
         bool hasReport = false;
         std::uint32_t pcmFloats = 0;
+        // The packet's report goes to the translator (main.js: autoLoop and
+        // no request handled since the packet was sent).
+        bool translatorFeeds = false;
+        std::uint64_t translatorEpoch = 0;
+        // A translator job's slot (no packet): its generate pass, if any,
+        // dumps into jitDump.
+        std::optional<Translator::Job> jitJob;
+        std::uint64_t jitPacket = 0;
+        std::unique_ptr<eacp::GPU::Buffer> jitDump;
     };
 
     // Where in a slot's readback buffer the report and the PCM land.
@@ -111,6 +162,14 @@ private:
     void recordStaged(Slot& slot);
     void deliverOldest();
     bool oldestComplete() const;
+    void submitTranslatorJob(const Translator::Job& job, std::uint64_t packet);
+    void deliverTranslatorJob(Slot& slot);
+    bool startJit(const Translator::Job& job,
+                  std::span<const std::uint32_t> words,
+                  std::span<const std::uint32_t> outWords,
+                  std::uint64_t packet);
+    void serviceJit();
+    bool activateJit(const Translator::Job& job, std::uint32_t selected, bool built);
 
     eacp::GPU::Device& device;
     GpuBuffers gpuBuffers;
@@ -119,6 +178,25 @@ private:
     std::array<Slot, ringSize> slots;
     int oldest = 0;
     int pendingCount = 0;
+
+    std::optional<Translator> translator;
+    std::string recordsDir;
+    bool jitInstalls = false; // PCSHADER_JIT
+    bool jitSynchronous = false;
+    std::uint64_t packetsDelivered = 0;
+    // Ring slots (packets and translator jobs) submitted and delivered.
+    std::uint64_t slotsSubmitted = 0, slotsDelivered = 0;
+
+    // The build a generate pass started (translator.js finish() awaiting its
+    // pipeline): its job, table slot, packet and slotsDelivered then.
+    struct PendingJit
+    {
+        Translator::Job job;
+        std::uint32_t selected = 0;
+        std::uint64_t packet = 0;
+        std::uint64_t delivered = 0;
+    };
+    std::optional<PendingJit> pendingJit;
 
     std::optional<RenderUniform> viewWritten;
 };

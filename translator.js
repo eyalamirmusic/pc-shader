@@ -1,5 +1,7 @@
 // Intern WGSL fragments once. The GPU returns shader text for createShaderModule.
-export async function createTranslator(device, ram, cache, source, generator, bindGroup, install) {
+// `onRecords` (capture only, main.js ?capture&jit-records) receives each generate
+// pass's op table and micro-op records (shaders/translate_records.md).
+export async function createTranslator(device, ram, cache, source, generator, bindGroup, install, onRecords = null) {
   const literals = [];
   const code = generator.replace(/emit\("([^"]*)"\);/g, (_, s) => {
     let id = literals.indexOf(s);
@@ -43,11 +45,15 @@ export async function createTranslator(device, ram, cache, source, generator, bi
   const tables = device.createBuffer({size: nextSlot + 4,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC});
   const masks = device.createBuffer({size: 128 * 1024, usage: GPUBufferUsage.STORAGE});
+  // R_WORDS in translate.wgsl.
+  const recordBytes = 4 * (8 + 5 * 704 + 8 * 704 + 704 + 704);
+  const records = device.createBuffer({size: recordBytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC});
+  const buffers = [ram, cache, output, masks, tables, dictionary, text, records];
   function kernel(entryPoint, bindings) {
     const pipeline = device.createComputePipeline({layout: 'auto', compute: {module, entryPoint}});
     const group = device.createBindGroup({
       layout: pipeline.getBindGroupLayout(0),
-      entries: bindings.map(binding => ({binding, resource: {buffer: [ram, cache, output, masks, tables, dictionary, text][binding]}})),
+      entries: bindings.map(binding => ({binding, resource: {buffer: buffers[binding]}})),
     });
     return (pass, count) => {
       pass.setPipeline(pipeline);
@@ -56,7 +62,7 @@ export async function createTranslator(device, ram, cache, source, generator, bi
     };
   }
   const scan = kernel('scan', [0,3]);
-  const generate = kernel('generate', [0,1,2,3,4]);
+  const generate = kernel('generate', [0,1,2,3,4,7]);
   const expand = kernel('expand', [2,5,6]);
 
   // Phases and requests are shared with profile_request in pc_cpu.wgsl.
@@ -126,7 +132,26 @@ export async function createTranslator(device, ram, cache, source, generator, bi
     pass.end();
     enc.copyBufferToBuffer(output, 0, staging, 0, 16);
     enc.copyBufferToBuffer(text, 0, staging, 16, size);
+    let dump = null;
+    if (onRecords) {
+      // [request, out[0 .. header), records]: the layout native PCSHADER_JIT_RECORDS dumps.
+      dump = device.createBuffer({size: 4 + header * 4 + recordBytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
+      enc.copyBufferToBuffer(output, 0, dump, 4, header * 4);
+      enc.copyBufferToBuffer(records, 0, dump, 4 + header * 4, recordBytes);
+    }
     device.queue.submit([enc.finish()]);
+    if (dump) {
+      await dump.mapAsync(GPUMapMode.READ);
+      const words = new Uint32Array(dump.getMappedRange()).slice();
+      dump.destroy();
+      words[0] = request;
+      // True: compile and install nothing, as the native translator (JIT step 2).
+      if (onRecords(words)) {
+        await staging.mapAsync(GPUMapMode.READ);
+        staging.unmap();
+        return;
+      }
+    }
     await staging.mapAsync(GPUMapMode.READ);
     const data = staging.getMappedRange();
     const [ops, , selected, compact, bytes] = new Uint32Array(data, 0, 5);

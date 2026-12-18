@@ -4,6 +4,7 @@
 //   node test/capture_golden.mjs --check         # replay test/golden inputs and compare
 //   node test/capture_golden.mjs --repeat        # capture twice and report divergence
 //   node test/capture_golden.mjs --only dos,tight --mode interp
+//   node test/capture_golden.mjs --translated-empty --only bios,dos   # test/golden-translated-empty
 //
 // Each packet's 64 input words come from this script, never from the wall clock or
 // host pacing. The page runs with ?capture, which starts paused and only steps on request.
@@ -16,11 +17,16 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
-const GOLDEN = path.join(ROOT, 'test', 'golden');
+const arg = name => process.argv.includes('--' + name);
+// --translated-empty: interpreter runs with the translated fast_exec and no blocks in place of
+// the base fast_main (index.html?capture&translated-empty), the configuration of the native
+// PCSHADER_TRANSLATED_EMPTY=1. They go to test/golden-translated-empty, never test/golden.
+const TRANSLATED_EMPTY = arg('translated-empty');
+const GOLDEN = path.join(ROOT, 'test', TRANSLATED_EMPTY ? 'golden-translated-empty' : 'golden');
+const BOOT_SECTORS = path.join(ROOT, 'test', 'golden');
 const HTTP_PORT = 18087;
 const CDP_PORT = 19224;
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const arg = name => process.argv.includes('--' + name);
 const option = name => {
   const i = process.argv.indexOf('--' + name);
   return i < 0 ? null : process.argv[i + 1];
@@ -186,13 +192,22 @@ function assemble(source, dir) {
 
 // Boot sectors are committed under test/golden so replay needs no assembler.
 function bootSector(scenario, dir) {
-  const stored = path.join(GOLDEN, scenario.name, 'boot.bin');
+  const stored = path.join(BOOT_SECTORS, scenario.name, 'boot.bin');
   if (!arg('assemble') && fs.existsSync(stored)) return fs.readFileSync(stored);
   return assemble(scenario.asm, dir);
 }
 
+// --records DIR (JIT runs): writes every translator generate pass's op table and micro-op
+// records to DIR/<scenario>.<packet>.bin, the packet whose report requested it, in the layout
+// the native PCSHADER_JIT_RECORDS=DIR replay writes (shaders/translate_records.md).
+// --records-only also installs no translation, as the native translator, so with --check
+// --mode jit every request matches the native replay of the same jit.inputs.bin.
+const RECORDS = option('records');
+
 async function openPage(cdp) {
-  await cdp.send('Page.navigate', { url: `http://127.0.0.1:${HTTP_PORT}/index.html?capture` });
+  const records = RECORDS ? arg('records-only') ? '&jit-records-only' : '&jit-records' : '';
+  const query = (TRANSLATED_EMPTY ? 'capture&translated-empty' : 'capture') + records;
+  await cdp.send('Page.navigate', { url: `http://127.0.0.1:${HTTP_PORT}/index.html?${query}` });
   const t0 = Date.now();
   while (Date.now() - t0 < 30000) {
     const status = await cdp.eval(`({ready: !!window.__pcDebug?.capture, err: document.getElementById('error-box')?.textContent || ''})`)
@@ -226,6 +241,12 @@ async function runScenario(cdp, scenario, mode, dir, replay = null) {
     const r = await cdp.eval(`window.__pcDebug.capture.packet(${JSON.stringify([...words])}, ${jit})`);
     const recorded = Uint32Array.from(words);
     recorded[55] = r.phase;
+    if (RECORDS && jit) {
+      const passes = await cdp.eval('window.__pcDebug.capture.takeRecords()');
+      fs.mkdirSync(RECORDS, { recursive: true });
+      passes.forEach((b64, n) => fs.writeFileSync(
+        path.join(RECORDS, `${scenario.name}.${trace.length}${n ? '-' + n : ''}.bin`), Buffer.from(b64, 'base64')));
+    }
     inputs.push(Buffer.from(recorded.buffer));
     pcm.push(Buffer.from(r.pcm, 'base64'));
     trace.push({ i: trace.length, phase: r.phase, report: r.report, regs: r.regs,
@@ -386,7 +407,9 @@ async function main() {
     await cdp.send('Runtime.enable');
     await cdp.send('Page.enable');
     const only = option('only')?.split(',');
-    const modes = option('mode') ? [option('mode')] : ['interp', 'jit'];
+    const modes = option('mode') ? [option('mode')] : TRANSLATED_EMPTY ? ['interp'] : ['interp', 'jit'];
+    if (TRANSLATED_EMPTY && modes.includes('jit')) throw new Error('--translated-empty has interpreter runs only');
+    fs.mkdirSync(GOLDEN, { recursive: true });
     const manifestPath = path.join(GOLDEN, 'manifest.json');
     const old = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath)) : null;
     const manifest = {

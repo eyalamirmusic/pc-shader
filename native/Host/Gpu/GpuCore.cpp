@@ -1,13 +1,50 @@
 #include "GpuCore.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
 
 namespace PcShader
 {
 namespace
 {
 constexpr std::int64_t minUploadBytes = 4096;
+
+// PCSHADER_JIT_RECORDS: unset, "" or "0" off; "1" on; anything else on, and
+// the directory the dumps go to.
+std::optional<std::string> jitRecordsSetting()
+{
+#ifdef __EMSCRIPTEN__
+    return std::nullopt;
+#else
+#if defined(_MSC_VER)
+#pragma warning(suppress : 4996) // getenv
+#endif
+    const char* value = std::getenv("PCSHADER_JIT_RECORDS");
+
+    if (value == nullptr || *value == '\0' || std::strcmp(value, "0") == 0)
+        return std::nullopt;
+
+    return std::strcmp(value, "1") == 0 ? std::string {} : std::string {value};
+#endif
+}
+
+// PCSHADER_JIT set to anything but "" or "0".
+bool jitSetting()
+{
+#ifdef __EMSCRIPTEN__
+    return false;
+#else
+#if defined(_MSC_VER)
+#pragma warning(suppress : 4996) // getenv
+#endif
+    const char* value = std::getenv("PCSHADER_JIT");
+    return value != nullptr && *value != '\0' && std::strcmp(value, "0") != 0;
+#endif
+}
 } // namespace
 
 GpuCore::GpuCore(std::unique_ptr<InterpreterKernels> kernelsToUse, eacp::GPU::Device& deviceToUse)
@@ -57,7 +94,32 @@ bool GpuCore::prepare(std::string& error)
 #endif
     }
 
-    return kernels->prepare(gpuBuffers, error);
+    if (!kernels->prepare(gpuBuffers, error))
+        return false;
+
+    auto records = jitRecordsSetting();
+    auto installs = jitSetting();
+
+    if (records || installs)
+    {
+        auto started = std::chrono::steady_clock::now();
+        auto why = std::string {};
+
+        if (kernels->prepareTranslator(why))
+        {
+            auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started);
+            std::fprintf(stderr, "jit records: translator kernels ready in %.0f ms\n", ms.count());
+            translator.emplace();
+            recordsDir = records.value_or(std::string {});
+            jitInstalls = installs;
+        }
+        else
+        {
+            std::fprintf(stderr, "jit records: off (%s)\n", why.c_str());
+        }
+    }
+
+    return true;
 }
 
 void GpuCore::loadBios(std::span<const std::uint8_t> rom)
@@ -95,7 +157,200 @@ GpuCore::Slot& GpuCore::freeSlot()
     slot.commands.reset();
     slot.uploadIndex = 0;
     slot.uploadOffset = 0;
+    slot.jitJob.reset();
     return slot;
+}
+
+// translator.js update()/finish(), in queue order: the clear before the mode
+// word (written after it on the web), both before scan and generate.
+void GpuCore::submitTranslatorJob(const Translator::Job& job, std::uint64_t packet)
+{
+    auto& slot = freeSlot();
+    slot.commands.emplace(device);
+    auto& commands = *slot.commands;
+
+    if (job.clearProfile)
+        commands.fill({&gpuBuffers[BufferId::Mem],
+                       std::int64_t {heatWord} * 4,
+                       std::int64_t {metaWord - heatWord} * 4 + 16});
+
+    if (job.mode)
+    {
+        auto mode = *job.mode;
+        gpuBuffers.stage(BufferId::Mem,
+                         (metaWord + 1) * 4,
+                         {reinterpret_cast<const std::uint8_t*>(&mode), sizeof(mode)});
+    }
+
+    recordStaged(slot);
+
+    if (job.generate)
+    {
+        if (!slot.jitDump)
+            slot.jitDump = std::make_unique<eacp::GPU::Buffer>(device.makeBuffer(
+                std::int64_t {translateDumpWords} * 4 + translateOutBytes, eacp::GPU::BufferUsage::Storage));
+
+        kernels->encodeTranslate(commands, *slot.jitDump);
+    }
+
+    slot.jitJob = job;
+    slot.jitPacket = packet;
+    slot.hasReport = false;
+    slot.pcmFloats = 0;
+    slot.done = {};
+    commands.submit();
+    ++pendingCount;
+    ++slotsSubmitted;
+}
+
+void GpuCore::deliverTranslatorJob(Slot& slot)
+{
+    auto job = *slot.jitJob;
+    slot.jitJob.reset();
+
+    if (!job.generate)
+        return;
+
+#ifndef __EMSCRIPTEN__
+    // The dump, then the whole out buffer (encodeTranslate).
+    auto all = std::vector<std::uint32_t>(translateDumpWords + translateOutBytes / 4);
+    slot.commands->read(*slot.jitDump, all.data(), static_cast<std::int64_t>(all.size() * 4));
+    auto words = std::span<std::uint32_t>(all).first(translateDumpWords);
+    auto outWords = std::span<const std::uint32_t>(all).subspan(translateDumpWords);
+    words[0] = job.request;
+
+    // out[0..3]: ops, token end, selected slot, compact; then the records.
+    auto* records = words.data() + 1 + translateOutHeaderWords;
+    std::fprintf(stderr,
+                 "jit records: packet %llu request %u: ops %u blocks %u cases %u selected %u "
+                 "compact %u tokens %u\n",
+                 static_cast<unsigned long long>(slot.jitPacket),
+                 job.request,
+                 records[1],
+                 records[2],
+                 records[5],
+                 records[3],
+                 records[4],
+                 words[2]);
+
+    if (!recordsDir.empty())
+    {
+        auto path = recordsDir + "/jit." + std::to_string(slot.jitPacket) + ".bin";
+        auto file = std::ofstream(path, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(words.data()),
+                   static_cast<std::streamsize>(words.size() * 4));
+    }
+
+    // A build started: the job finishes when it is activated or dropped.
+    if (jitInstalls && startJit(job, words, outWords, slot.jitPacket))
+        return;
+#endif
+
+    translator->finished(job);
+}
+
+// translator.js finish() after the read-back. A pass that selected a table
+// slot either reuses the slot's kernel, activated now, or (when the pass
+// built a new table whose WGSL would fit the web's text buffer) starts its
+// build, which serviceJit() activates once compiled if no newer request
+// came meanwhile. True when a build was started.
+bool GpuCore::startJit(const Translator::Job& job,
+                       std::span<const std::uint32_t> words,
+                       std::span<const std::uint32_t> outWords,
+                       std::uint64_t packet)
+{
+    auto program = JitProgram {};
+    auto error = std::string {};
+    auto at = static_cast<unsigned long long>(packet);
+
+    if (!translator->current(job))
+        return false;
+
+    if (!parseJitDump(words, program, error))
+    {
+        std::fprintf(stderr, "jit: packet %llu: records rejected (%s)\n", at, error.c_str());
+        return false;
+    }
+
+    if (program.selected == 0)
+        return false;
+
+    if (program.ops == 0)
+    {
+        std::fprintf(stderr, "jit: packet %llu: slot %u reused\n", at, program.selected);
+        activateJit(job, program.selected, false);
+        return false;
+    }
+
+    // translator.js: no body (empty, or over 512 KiB of text), no install.
+    auto textBytes = translatedTextBytes(outWords);
+
+    if (!translatedTextFits(textBytes))
+    {
+        std::fprintf(stderr, "jit: packet %llu: %u bytes of WGSL text, not installed\n", at, textBytes);
+        return false;
+    }
+
+    if (!kernels->buildJit(program, job.epoch, jitSynchronous, error))
+    {
+        std::fprintf(stderr, "jit: packet %llu: nothing built (%s)\n", at, error.c_str());
+        return false;
+    }
+
+    pendingJit = PendingJit {job, program.selected, packet, slotsDelivered};
+
+    if (jitSynchronous)
+        serviceJit();
+
+    return true;
+}
+
+// The builds finished since the last call: the pending one is activated if
+// its request is still current, and its job finishes either way (the web's
+// finish() resolving); older ones are dropped.
+void GpuCore::serviceJit()
+{
+    while (auto built = kernels->takeJitBuild())
+    {
+        if (!pendingJit || pendingJit->job.epoch != built->ticket)
+            continue;
+
+        auto pending = *pendingJit;
+        pendingJit.reset();
+
+        if (!built->ok)
+            std::fprintf(stderr, "jit: request %llu: nothing built (%s)\n",
+                         static_cast<unsigned long long>(built->ticket), built->error.c_str());
+        else if (!translator->current(pending.job))
+            std::fprintf(stderr, "jit: request %llu: superseded, not installed\n",
+                         static_cast<unsigned long long>(built->ticket));
+        else if (activateJit(pending.job, pending.selected, true) && !jitSynchronous)
+            std::fprintf(stderr, "jit: packet %llu: installed %llu packets later\n",
+                         static_cast<unsigned long long>(pending.packet),
+                         static_cast<unsigned long long>(slotsDelivered - pending.delivered));
+
+        translator->finished(pending.job);
+    }
+}
+
+// translator.js activate(): the kernel and its op table, then META+1..3 (the
+// compact mode 2, the instruction counters cleared) before the next packet.
+bool GpuCore::activateJit(const Translator::Job& job, std::uint32_t selected, bool built)
+{
+    // A reused slot keeps the kind it was built as (out[3] is not set then).
+    auto compact = false;
+    auto error = std::string {};
+
+    if (!kernels->activateJit(selected, built, slotsSubmitted, compact, error))
+    {
+        std::fprintf(stderr, "jit: slot %u: nothing installed (%s)\n", selected, error.c_str());
+        return false;
+    }
+
+    std::uint32_t meta[3] = {compact ? 2u : 0u, 0u, 0u};
+    gpuBuffers.stage(BufferId::Mem, (metaWord + 1) * 4, {reinterpret_cast<const std::uint8_t*>(meta), sizeof(meta)});
+    translator->installed(job, compact);
+    return true;
 }
 
 // The staged writes go into the slot's upload space (no packet still in
@@ -132,6 +387,10 @@ void GpuCore::recordStaged(Slot& slot)
 
 void GpuCore::submit(const PacketRequest& request, PacketDone done)
 {
+    // A compiled kernel is swapped in at a packet boundary: this one on.
+    if (translator)
+        serviceJit();
+
     auto& slot = freeSlot();
     slot.commands.emplace(device);
     auto& commands = *slot.commands;
@@ -145,6 +404,9 @@ void GpuCore::submit(const PacketRequest& request, PacketDone done)
 
     // What the kernels staged while encoding lands before the next packet.
     slot.hasReport = request.measure && request.chunks.size() == 1;
+    slot.translatorFeeds = !request.chunks.empty()
+                           && request.chunks.front().phase != static_cast<std::uint32_t>(TranslatorPhase::Manual);
+    slot.translatorEpoch = translator ? translator->epoch() : 0;
     slot.pcmFloats = request.captureAudio ? std::min(request.totalSamples, audioBufFloats) : 0;
 
     if (slot.hasReport)
@@ -164,6 +426,7 @@ void GpuCore::submit(const PacketRequest& request, PacketDone done)
     slot.done = std::move(done);
     commands.submit();
     ++pendingCount;
+    ++slotsSubmitted;
 
 #ifdef __EMSCRIPTEN__
     if (slot.hasReport || slot.pcmFloats > 0)
@@ -176,6 +439,21 @@ void GpuCore::deliverOldest()
     auto& slot = slots[static_cast<std::size_t>(oldest)];
     auto& commands = *slot.commands;
     commands.wait();
+
+    // Slots complete in submission order: every kernel replaced before this
+    // one was submitted has run its last packet.
+    ++slotsDelivered;
+
+    if (translator)
+        kernels->releaseJit(slotsDelivered);
+
+    if (slot.jitJob)
+    {
+        deliverTranslatorJob(slot);
+        oldest = (oldest + 1) % ringSize;
+        --pendingCount;
+        return;
+    }
 
     auto result = PacketResult {};
 
@@ -215,6 +493,24 @@ void GpuCore::deliverOldest()
     slot.done = {};
     oldest = (oldest + 1) % ringSize;
     --pendingCount;
+    auto packet = packetsDelivered++;
+
+    // translator.js update() runs on the delivered report, and queues its
+    // work before the packets submitted after it. A slot is free here.
+    // As main.js, only reports of packets that ran the translator's phase
+    // (not 5, a loop driven by hand) and were sent since its last request.
+    if (translator && result.hasReport && slot.translatorFeeds
+        && slot.translatorEpoch == translator->epoch())
+    {
+        auto job = translator->update(result.report.request, result.report.confirmed);
+
+        // translator.js update(START): install() with no pipeline.
+        if (jitInstalls && job.clearProfile)
+            kernels->uninstallJit();
+
+        if (!job.empty())
+            submitTranslatorJob(job, packet);
+    }
 
     // Last: the callback may submit the next packet into this slot.
     if (done)
@@ -237,6 +533,9 @@ void GpuCore::poll()
 {
     while (pendingCount > 0 && oldestComplete())
         deliverOldest();
+
+    if (translator)
+        serviceJit();
 }
 
 void GpuCore::waitIdle()

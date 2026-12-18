@@ -23,7 +23,8 @@ if (MSVC)
 endif ()
 
 if (TARGET pcshader-host-gpu)
-    target_sources(pcshader-kernels PRIVATE InterpreterKernels.cpp)
+    target_sources(pcshader-kernels PRIVATE InterpreterKernels.cpp JitFastExec.h JitFastExec.cpp
+            JitCompiler.h JitCompiler.cpp)
     target_link_libraries(pcshader-kernels PUBLIC pcshader-host-gpu)
 
     # On Windows the generated kernels are compiled to DXIL at build time

@@ -92,6 +92,20 @@ auto tColdFinish = test("PcCpuCompile/coldFinish") = []
 auto tFastMain = test("KernelCompile/fastExecMain") = []
 { compileEntry<Gen::FastExec::FastExec>("fast_exec_main", Gen::FastExec::FastExec::Entry::FastMain); };
 
+// The web JIT's translated kernel with no blocks, COMPACT off and on.
+template <bool Compact>
+void compileTranslated(const std::string& name)
+{
+    using Kernel = Gen::FastExec::FastExecVariant<true, Compact>;
+    compileEntry<Kernel>(name, Kernel::Entry::FastMain);
+}
+
+auto tFastTranslated = test("KernelCompile/fastExecTranslated") = []
+{ compileTranslated<false>("fast_exec_translated"); };
+
+auto tFastCompact = test("KernelCompile/fastExecTranslatedCompact") = []
+{ compileTranslated<true>("fast_exec_translated_compact"); };
+
 auto tCompilePage = test("KernelCompile/uopCompilePage") = []
 {
     compileEntry<Gen::UopCompile::UopCompile>("uop_compile_page",

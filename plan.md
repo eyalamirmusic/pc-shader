@@ -7,7 +7,7 @@ Every shader is written once in EACP's C++ shader EDSL and runs on all platforms
 Metal (macOS), D3D12 (Windows), Vulkan (Linux), and WebGPU in the browser. The web version
 moves to the EDSL as well, as a build target. This fork is not connected to the live site.
 
-## Status (2026-12-17)
+## Status (2026-12-18)
 
 - The native app runs on macOS (Metal), Linux (Vulkan) and Windows (D3D12), and boots
   FreeDOS. The EDSL web build boots FreeDOS in Chrome. Nothing deploys.
@@ -17,8 +17,15 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
   cold_init, compile_page, fast_main, cold_step, cold_finish. The hand-written `PcCpuKernel`
   remains only in the spike.
 - Results: replays are bit-exact on Metal, Vulkan and D3D12. E2E passes on Studio, Linux
-  and Windows. Windows launches on precompiled DXIL. Speed (MIPS, generated kernels): Studio ~1.9-3.1, Linux 0.65-1.16 (after the
-  if-tree switch lowering), Windows 3.9-6, web on Studio ~1.9.
+  and Windows. Windows launches on precompiled DXIL. Older speed figures (not re-measured, the boxes were down): Windows 3.9-6
+  MIPS, web on Studio ~1.9 MIPS.
+- The JIT works natively behind `PCSHADER_JIT=1` (not on by default). JIT replays of bios
+  and dos are bit-exact against the web JIT goldens on Metal and Vulkan. Windows is
+  untested (the boxes were down).
+- Release speed, JIT off → on:
+  - MIPS tight/pairs/loops: Studio 2.4/1.8/2.1 → 7.5/7.9/4.2; Linux 1.3/0.9/0.7 →
+    6.0/6.4/1.6.
+  - Wolf3D: Studio 21-24 → 31-39 fps; Linux 6.4 → 2.8 fps (worse).
 - Details and numbers: `native/Spike/RESULTS.md`.
 
 ## Shape
@@ -56,7 +63,8 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
   main switch.
 - Workgroup memory typed as a struct, or a clean pattern for flattening it into u32 arrays.
 - `storageBarrier` and `workgroupUniformLoad`.
-- `switchOn` taking a list of cases built at runtime, for JIT kernels.
+- `switchOn` taking a list of cases built at runtime, for JIT kernels. Done upstream (EACP
+  #526, `SwitchCases`); pc-shader's pin 17d1b8b9 has it.
 - Check whether `select` on u32 really works. An old ShaderToyEACP note says it doesn't, and
   the emulator uses about 650 of them.
 - Optional: an on-disk pipeline cache so JIT kernels survive a relaunch.
@@ -73,6 +81,11 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
     `native/Spike/RESULTS.md`)
   - no async or callback GPU readback (the web build works around it)
   - the shader warm-up thread cannot use the device on the web
+  - on D3D12 a switch with only a default clause never runs it
+  - EACP's CPU executor gives wrong results when several switch clauses assign
+    `threadId() + constant`
+  - no non-blocking pipeline creation on the web (the pin calls `CreateComputePipeline`,
+    not its async form); the web JIT needs it
 
 ## Phase 1: spike
 
@@ -110,8 +123,22 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
   - Done: all six WGSL files, through `wgsl2edsl` rather than by hand. Parity tests. Native
     host with pacing, async packets on a 4-slot ring, GPU-side ingest, pacing and speaker,
     and a headless mode. Loading screen with background kernel compile. Async DXC download.
-  - Left: the JIT (`translate.wgsl` to micro-ops to runtime EDSL kernels) is not started.
-    It is needed for Wolf3D at 30 fps (now ~22-24 on Studio).
+  - Done: the JIT, behind `PCSHADER_JIT=1`. Built in order:
+    - The translated FastExec variant and hook (`wgsl2edsl --variant/--hook`).
+      `PCSHADER_TRANSLATED_EMPTY=1` is verified against web goldens in
+      `test/golden-translated-empty` (web capture mode `?capture&translated-empty`).
+    - `translate.wgsl` writes a micro-op record stream next to its WGSL tokens (spec
+      `shaders/translate_records.md`). The web text output is unchanged.
+      `PCSHADER_JIT_RECORDS=1|DIR` dumps the records.
+    - `JitFastExec<COMPACT>` builds the block switch in EDSL from the records, a
+      statement-for-statement port of translate.wgsl's emit code. Install works like the
+      web's activate(), with compact mode, a 3-slot cache and an epoch.
+    - `JitCompiler` compiles asynchronously on a worker with its own device and swaps at a
+      packet boundary. Replays run it synchronously. Replaced kernels are freed after
+      in-flight packets finish. The web's 512 KiB size guard is computed from tokens.
+  - Left (JIT): Windows untested. The JIT is opt-in. Wolf3D e2e still fails its max-gap check by 1-10 ms
+    with the JIT on or off, plus one underrun that also happens with it off (probably at
+    startup). Studio reaches Wolf3D at 31-39 fps with the JIT on.
   - Done: precompiled DXIL at build time. The Windows build embeds the kernels' DXIL, so a
     launch has its kernels in ~1.1 s instead of 60-85 s, with no DXC download. Runtime
     DXC remains the fallback when the blobs are missing or stale.
@@ -122,7 +149,9 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
     (`native/Parity/data/golden`, 73 MB, made by `native/Parity/reference/capture.mjs` on
     the Studio). With them, parity passes on Vulkan and D3D12.
   - Fixed: disks mounted during the loading screen survive startup.
-  - Left: Linux is still 2.4-2.9x slower than Studio.
+  - Left: Linux speed. With the JIT off it is about 1.9-3x slower than Studio in MIPS. With
+    the JIT on it gains raw speed (6.0/6.4/1.6 MIPS) but Wolf3D gets slower (6.4 → 2.8 fps);
+    translated kernels appear slow on Mesa.
 
 ## Phase 3: audio and input
 
@@ -151,7 +180,10 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
   underruns.
 - macOS first, then Windows (`win` builds, `win-desktop` tests), then Linux.
 - Status: mostly done. The E2E suite (`native/Tests/E2E`) and the golden replay test pass on
-  Studio, Linux and Windows. Left: Wolf3D at 30 fps (needs the JIT).
+  Studio, Linux and Windows. Left: the Wolf3D e2e check. It fails even with the JIT
+  off: max frame gap 1-10 ms over the 66.67 ms limit, and one underrun, probably at startup
+  (counted from audio start, including the 4 s warm-up). The fps target itself is met on
+  Studio with `PCSHADER_JIT=1` (31-39 fps); Linux drops to 2.8 and Windows is untested.
 
 ## Phase 6: web version on the EDSL
 
@@ -166,7 +198,8 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
   `scripts/check-web.mjs` boots FreeDOS headless in Chrome, and `test/verify_gpu.mjs
   --edsl` passes 8/8 through the `window.__pcDebug` hook. Speed against the WGSL version:
   tight loop 2.2 vs 34 MIPS; Wolf3D under load 8.7 vs 18 MHz (0.48x). Closing the gap needs
-  the JIT. Open: an idle (HLT) guest costs as much GPU time as a running one. The old WGSL
+  the JIT, which is not ported to the web build yet: it needs non-blocking pipeline
+  creation on the web, which EACP's pin does not offer (Phase 0 gap). Open: an idle (HLT) guest costs as much GPU time as a running one. The old WGSL
   and JS stay.
 
 ## Risks

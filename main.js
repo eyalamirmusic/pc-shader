@@ -22,6 +22,16 @@ const AUDIO_LEAD = 2400; // 50 ms including packets still on the GPU
 const INPUT_U32_COUNT  = 64;
 // ?capture starts paused and exposes deterministic packet stepping for test/capture_golden.mjs.
 const CAPTURE = new URLSearchParams(location.search).has('capture');
+// ?capture&translated-empty runs the translated fast_exec (TRANSLATED, not COMPACT) with no
+// blocks and an empty op table in place of the base fast_main, as the native
+// PCSHADER_TRANSLATED_EMPTY=1 does. Capture mode only.
+const TRANSLATED_EMPTY = CAPTURE && new URLSearchParams(location.search).has('translated-empty');
+// ?capture&jit-records keeps each translator generate pass's op table and micro-op records
+// for capture.takeRecords() (test/capture_golden.mjs --records). ?capture&jit-records-only
+// also installs nothing, as the native PCSHADER_JIT_RECORDS. Capture mode only.
+const JIT_RECORDS_ONLY = CAPTURE && new URLSearchParams(location.search).has('jit-records-only');
+const JIT_RECORDS = JIT_RECORDS_ONLY || CAPTURE && new URLSearchParams(location.search).has('jit-records');
+const jitRecords = [];
 
 // Physical key IDs index XT_KEYS in pc_cpu.wgsl. 0..255 are raw test bytes.
 const keyIds = new Map(`
@@ -328,7 +338,18 @@ async function main() {
     (pipeline = basePipeline, group = baseGroup) => {
       fastPipeline = pipeline;
       fastBindGroup = group;
-    });
+    }, JIT_RECORDS ? words => { jitRecords.push(words); return JIT_RECORDS_ONLY; } : null);
+  if (TRANSLATED_EMPTY) {
+    // The op table at TRACE_TABLE stays zero: nothing activates a translation in capture
+    // interpreter runs, and the memory buffer starts zeroed.
+    const code = fastWgsl
+      .replace('const TRANSLATED = false;', 'const TRANSLATED = true;')
+      .replace('// TRANSLATED_BLOCKS', '');
+    const module = device.createShaderModule({ label: 'fast_exec.wgsl (translated, empty)', code });
+    fastPipeline = device.createComputePipeline({ label: 'translated-empty', layout: 'auto',
+      compute: { module, entryPoint: 'fast_main' } });
+    fastBindGroup = buildFastGroup(fastPipeline);
+  }
 
   const coldInitBindGroup = device.createBindGroup({
     layout: coldInitPipeline.getBindGroupLayout(0),
@@ -1181,6 +1202,10 @@ async function main() {
         };
       },
       get phase() { return translator.phase; },
+      // The generate passes since the last call, each as base64 little-endian u32 words.
+      takeRecords() {
+        return jitRecords.splice(0).map(words => base64(new Uint8Array(words.buffer)));
+      },
     };
   }
 

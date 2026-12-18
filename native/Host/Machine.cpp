@@ -119,7 +119,10 @@ void Machine::frame(bool audioRunning)
     readAudioStatus(playing);
 
     completedSincePump = 0;
-    auto plan = pacer_.tick(now(), playing, capture, false, resetPending);
+    // main.js translator.busy: profiling or compiling, when the reserve grows.
+    auto phase = core_->translatorPhase();
+    auto translatorBusy = phase == TranslatorPhase::Profile || phase == TranslatorPhase::Busy;
+    auto plan = pacer_.tick(now(), playing, capture, translatorBusy, resetPending);
 
     // Refill on completions, as main.js does from each delivered readback.
     // Every plan the Pacer hands out is submitted: it has already counted its
@@ -160,7 +163,7 @@ void Machine::submit(std::uint32_t samples, bool capture, bool paced)
         context.clock = clock;
 
         auto packet = buildPacket(input_, context);
-        pacer_.fill(packet, TranslatorPhase::Idle, audioEnabled);
+        pacer_.fill(packet, core_->translatorPhase(), audioEnabled);
         packets.push_back(packet);
         offset += chunks[i];
     }

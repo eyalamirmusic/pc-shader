@@ -3,8 +3,12 @@
 //
 //   node test/replay_native.mjs --app <PcShader executable> [--scenario bios|dos] [--keep DIR]
 //                               [--dxc-args "<DXC arguments>"]   (Windows)
+//                               [--golden test/golden-translated-empty]
+//                               [--mode interp|jit]
 //
-// Interpreter runs only. Checked: every packet's PcState words 0..18 and 20-byte report,
+// --mode jit replays the JIT run (runs.jit) instead of the interpreter run; the app needs
+// PCSHADER_JIT=1 in its environment to run the native JIT, whose translator phase replaces
+// the recorded one. Checked: every packet's PcState words 0..18 and 20-byte report,
 // every PCM sample (bit-exact, or max |delta| <= 1e-6 with a warning), and at each
 // checkpoint the full SHA-256 of state, ram, ems, vram, floppy and hdd, the frame
 // (identical, or <= 1 per channel with a warning) and the 80x25 text.
@@ -17,11 +21,13 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const GOLDEN = path.join(ROOT, 'test', 'golden');
 const option = (name, fallback = null) => {
   const i = process.argv.indexOf('--' + name);
   return i < 0 ? fallback : process.argv[i + 1];
 };
+// --golden DIR picks another golden set, e.g. test/golden-translated-empty (captured with
+// capture_golden.mjs --translated-empty, replayed with PCSHADER_TRANSLATED_EMPTY=1).
+const GOLDEN = path.resolve(ROOT, option('golden', path.join('test', 'golden')));
 
 const app = option('app');
 const scenario = option('scenario', 'bios');
@@ -31,9 +37,10 @@ if (!app) {
 }
 
 const manifest = JSON.parse(fs.readFileSync(path.join(GOLDEN, 'manifest.json'), 'utf8'));
-const run = manifest.scenarios[scenario]?.runs?.interp;
+const mode = option('mode', 'interp');
+const run = manifest.scenarios[scenario]?.runs?.[mode];
 if (!run) {
-  console.error(`no interpreter run for scenario ${scenario}`);
+  console.error(`no ${mode} run for scenario ${scenario}`);
   process.exit(2);
 }
 

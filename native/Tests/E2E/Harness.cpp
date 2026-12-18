@@ -138,6 +138,7 @@ public:
     void poll() override { inner.poll(); }
     void waitIdle() override { inner.waitIdle(); }
     std::optional<GuestStatus> guestStatus() override { return inner.guestStatus(); }
+    TranslatorPhase translatorPhase() const override { return inner.translatorPhase(); }
 
 private:
     Harness& owner;

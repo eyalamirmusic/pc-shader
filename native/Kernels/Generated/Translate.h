@@ -13,6 +13,12 @@ using namespace PcShader::Wgsl;
 constexpr unsigned HEAT = 0xC0000u;
 constexpr unsigned META = 0x1C0000u;
 constexpr unsigned MAX_OPS = 0x2C0u;
+constexpr unsigned R_VERSION = 1u;
+constexpr unsigned R_OPS = 8u;
+constexpr unsigned R_BLOCKS = 0xDC8u;
+constexpr unsigned R_CASES = 0x23C8u;
+constexpr unsigned R_LOADS = 0x2688u;
+constexpr unsigned R_WORDS = 0x2948u;
 
 // WGSL entry point scan.
 struct TranslateScan final : ComputeProgram
@@ -84,6 +90,12 @@ struct TranslateGenerate final : ComputeProgram
         auto hits = moduleVar(unsignedInteger(0u));
         auto checked_ds = moduleVar(wgslBool(false));
         auto compact = moduleVar(wgslBool(false));
+        auto rw1 = moduleVar(unsignedInteger(0u));
+        auto rw2 = moduleVar(unsignedInteger(0u));
+        auto rw3 = moduleVar(unsignedInteger(0u));
+        auto flagRec = moduleVar(unsignedInteger(0u));
+        auto cases_ = moduleVar(unsignedInteger(0u));
+        auto pool = moduleVar(unsignedInteger(0u));
         auto flagStart = moduleVar(unsignedInteger(0u));
         auto flagEnd = moduleVar(unsignedInteger(0u));
         auto flagOp = moduleVar(unsignedInteger(0u));
@@ -251,6 +263,7 @@ struct TranslateGenerate final : ComputeProgram
                     {
                         auto saved = var(cursor.get());
                         cursor = flagStart.get();
+                        auto fate = var(2u);
                         ifThen(needsCarry.get(),
                             [&]
                             {
@@ -258,6 +271,7 @@ struct TranslateGenerate final : ComputeProgram
                                     [&]
                                     {
                                         put(unsignedInteger(16u));
+                                        fate = 3u;
                                     },
                                     [&]
                                     {
@@ -265,13 +279,17 @@ struct TranslateGenerate final : ComputeProgram
                                             [&]
                                             {
                                                 put(unsignedInteger(17u));
+                                                fate = 4u;
                                             },
                                             [&]
                                             {
                                                 put(unsignedInteger(18u));
+                                                fate = 5u;
                                             });
                                     });
                             });
+                        auto r = var((R_OPS + (5u * flagRec.get())) + 1u);
+                        write(records, r.get(), (records[r.get()] & 0xFFFFFFF8u) | fate.get());
                         loop(cursor.get() < flagEnd.get(),
                             [&]
                             {
@@ -304,6 +322,12 @@ struct TranslateGenerate final : ComputeProgram
                         bpDepth = 0u;
                     });
                 auto id = var(slotId.get());
+                ifThen((rw2.get() & 0x300u) == 0u,
+                    [&]
+                    {
+                        rw2 = rw2.get() | id.get();
+                    });
+                rw2 = rw2.get() + 0x100u;
                 slots.set(depth.get(), id.get());
                 slotId = slotId.get() + 1u;
                 depth = depth.get() + 1u;
@@ -319,6 +343,7 @@ struct TranslateGenerate final : ComputeProgram
                     {
                         returnEarly();
                     });
+                rw1 = rw1.get() | 0x200u;
                 put(unsignedInteger(22u));
                 num(n);
                 put(unsignedInteger(23u));
@@ -361,8 +386,10 @@ struct TranslateGenerate final : ComputeProgram
                     {
                         returnEarly(wgslBool(false));
                     });
+                auto slot = var(slots[((bpDepth.get() - 1u) - (off / 2u))]);
+                rw3 = rw3.get() | wgslShl(0x100u | slot.get(), 9u * (add / 2u));
                 put(unsignedInteger(30u));
-                num(slots[((bpDepth.get() - 1u) - (off / 2u))]);
+                num(slot.get());
                 return wgslBool(true);
             });
 
@@ -379,10 +406,12 @@ struct TranslateGenerate final : ComputeProgram
                     {
                         reg(i);
                     });
+                auto e = var(0u);
                 ifThen(depth.get() > 0u,
                     [&]
                     {
                         depth = depth.get() - 1u;
+                        e = 0x100u | slots[depth.get()];
                         put(unsignedInteger(32u));
                         num(slots[depth.get()]);
                         put(unsignedInteger(33u));
@@ -391,6 +420,17 @@ struct TranslateGenerate final : ComputeProgram
                     {
                         put(unsignedInteger(34u));
                     });
+                auto n = var((rw2.get() >> 10u) & 3u);
+                ifThen(n.get() < 2u,
+                    [&]
+                    {
+                        rw2 = rw2.get() | wgslShl(e.get(), 12u + (9u * n.get()));
+                    },
+                    [&]
+                    {
+                        rw1 = rw1.get() | (e.get() << 14u);
+                    });
+                rw2 = rw2.get() + 0x400u;
             });
 
         auto address = function<void(UInt4, UInt, Bool)>(
@@ -402,6 +442,7 @@ struct TranslateGenerate final : ComputeProgram
                 ifThen(useDS.get(),
                     [&]
                     {
+                        rw1 = rw1.get() | 64u;
                         put(unsignedInteger(35u));
                         ifThen(load,
                             [&]
@@ -415,6 +456,7 @@ struct TranslateGenerate final : ComputeProgram
                         ifThen(((size != 0u) && (segment == 3u)) && !checked_ds.get(),
                             [&]
                             {
+                                rw1 = rw1.get() | 128u;
                                 put(unsignedInteger(37u));
                                 side_exit();
                                 checked_ds = true;
@@ -459,6 +501,7 @@ struct TranslateGenerate final : ComputeProgram
                 ifThen(((size > 1u) && ((b | i) != 0u)) && !(((((size == 2u) && evenBP.get()) && (b == 2u)) && (i == 0u)) && ((u.y() & 1u) == 0u)),
                     [&]
                     {
+                        rw1 = rw1.get() | 0x100u;
                         put(unsignedInteger(44u));
                         ifThen(size == 4u,
                             [&]
@@ -730,6 +773,7 @@ struct TranslateGenerate final : ComputeProgram
                         preload.set(id.get(), word);
                         loads = loads.get() + 1u;
                     });
+                rw3 = rw3.get() | ((64u | id.get()) << 18u);
                 put(unsignedInteger(64u));
                 num(id.get());
                 ifThen((u.x() >> 31u) == 0u,
@@ -889,6 +933,8 @@ struct TranslateGenerate final : ComputeProgram
                                         discard_flags();
                                     });
                                 flagStart = cursor.get();
+                                flagRec = nops.get();
+                                rw1 = rw1.get() | 1u;
                                 flagOp = select(((fm != 1u) || (op == 2u)) || (op == 3u), 16u, op);
                                 needsCarry = false;
                                 ifThen(op >= 10u,
@@ -977,6 +1023,7 @@ struct TranslateGenerate final : ComputeProgram
                             [&]
                             {
                                 include_arm(fall.get(), targetPC.get());
+                                rw1 = rw1.get() | 0x2000u;
                             });
                         auto join = var(forward && can_join(fall.get(), destPC.get() - next));
                         auto take = var((hotTarget.get() && !join.get()) && !hot(fall.get()));
@@ -984,6 +1031,7 @@ struct TranslateGenerate final : ComputeProgram
                             [&]
                             {
                                 put(unsignedInteger(91u));
+                                rw1 = rw1.get() | 24u;
                             },
                             [&]
                             {
@@ -992,10 +1040,12 @@ struct TranslateGenerate final : ComputeProgram
                                     {
                                         put(unsignedInteger(92u));
                                         follow = destPC.get();
+                                        rw1 = rw1.get() | 16u;
                                     },
                                     [&]
                                     {
                                         put(unsignedInteger(93u));
+                                        rw1 = rw1.get() | 8u;
                                     });
                             });
                         ifThen(((z & 0x20000000u) != 0u) || ((x & 0x7000Fu) == 7u),
@@ -1004,6 +1054,7 @@ struct TranslateGenerate final : ComputeProgram
                                 put(unsignedInteger(94u));
                                 num(pc);
                                 put(unsignedInteger(95u));
+                                rw1 = rw1.get() | 32u;
                             },
                             [&]
                             {
@@ -1511,6 +1562,8 @@ struct TranslateGenerate final : ComputeProgram
                                 flagOp = 16u;
                                 needsCarry = false;
                                 flagStart = cursor.get();
+                                flagRec = nops.get();
+                                rw1 = rw1.get() | 1u;
                                 put(unsignedInteger(152u));
                                 flagEnd = cursor.get();
                             },
@@ -1775,9 +1828,12 @@ struct TranslateGenerate final : ComputeProgram
                             auto j = var(masks[(dst.get() & 0x3FFFu)]);
                             put(unsignedInteger(162u));
                             num(i.get());
+                            write(records, (R_CASES + cases_.get()), i.get());
+                            cases_ = cases_.get() + 1u;
                             ifThen(((((!compact.get() && (i.get() != j.get())) && (j.get() < blocks.get())) && (dst.get() != 0u)) && (spans[j.get() * 4u + 2u] == dst.get())) && (min(ram[(HEAT + dst.get())] & 0xFFFFFFu, (ram[(HEAT + pc.get())] & 0xFFFFFFu)) >= (ram[1835008u] / 0x1770u)),
                                 [&]
                                 {
+                                    write(records, ((R_CASES + cases_.get()) - 1u), (i.get() | (j.get() << 10u)) | 0x40000000u);
                                     put(unsignedInteger(83u));
                                     num(j.get());
                                     put(unsignedInteger(163u));
@@ -1821,6 +1877,9 @@ struct TranslateGenerate final : ComputeProgram
                 ended = false;
                 auto entry_ = var(blocks.get());
                 auto start = var(cursor.get());
+                auto firstOp = var(nops.get());
+                auto callInfo = var(0u);
+                auto callTarget = var(0u);
                 canRead = !compact.get();
                 loads = 0u;
                 put(unsignedInteger(0u));
@@ -1872,6 +1931,9 @@ struct TranslateGenerate final : ComputeProgram
                                     breakLoop();
                                 });
                             auto saved = var(cursor.get());
+                            rw1 = 0u;
+                            rw2 = 0u;
+                            rw3 = 0u;
                             put(unsignedInteger(97u));
                             width8 = (u.x() & 0x40000000u) != 0u;
                             auto ok = var(false);
@@ -1948,6 +2010,12 @@ struct TranslateGenerate final : ComputeProgram
                             write(out_, (i.get() + 2u), u.y());
                             write(out_, (i.get() + 3u), u.z());
                             write(out_, (i.get() + 4u), u.w());
+                            auto r = var(R_OPS + (5u * nops.get()));
+                            write(records, r.get(), ((length.get() | (cycles.get() << 10u)) | (count.get() << 20u)) | (select(inCall.get(), 1u, 0u) << 31u));
+                            write(records, (r.get() + 1u), rw1.get() | (select(ended.get(), 1u, 0u) << 10u));
+                            write(records, (r.get() + 2u), rw2.get());
+                            write(records, (r.get() + 3u), rw3.get());
+                            write(records, (r.get() + 4u), unsignedInteger(0u));
                             nops = nops.get() + 1u;
                             length = length.get() + len;
                             cycles = cycles.get() + cost;
@@ -1980,6 +2048,9 @@ struct TranslateGenerate final : ComputeProgram
                                             put(unsignedInteger(172u));
                                             account();
                                             put(unsignedInteger(173u));
+                                            write(records, ((R_OPS + (5u * (nops.get() - 1u))) + 1u), records[((R_OPS + (5u * (nops.get() - 1u))) + 1u)] | 0x800u);
+                                            callInfo = ((0x80000000u | (nops.get() - 1u)) | (count.get() << 10u)) | (cycleLimit.get() << 20u);
+                                            callTarget = targetPc;
                                             flagStart = 0u;
                                             returnPc = p.get() + len;
                                             inCall = true;
@@ -2004,6 +2075,9 @@ struct TranslateGenerate final : ComputeProgram
                                     put(unsignedInteger(175u));
                                     num(count.get() - joinCount.get());
                                     put(unsignedInteger(176u));
+                                    auto jr = var(R_OPS + (5u * (nops.get() - 1u)));
+                                    write(records, (jr.get() + 1u), records[(jr.get() + 1u)] | 0x1000u);
+                                    write(records, (jr.get() + 4u), (cycles.get() - joinCost.get()) | ((count.get() - joinCount.get()) << 16u));
                                     joinAt = 0u;
                                     flagStart = 0u;
                                 });
@@ -2020,6 +2094,12 @@ struct TranslateGenerate final : ComputeProgram
                         cursor = start.get();
                         returnEarly(wgslBool(false));
                     });
+                auto b = R_BLOCKS + (8u * entry_.get());
+                write(records, b, firstOp.get() | ((nops.get() - firstOp.get()) << 16u));
+                write(records, (b + 1u), pc);
+                write(records, (b + 4u), callInfo.get());
+                write(records, (b + 5u), callTarget.get());
+                write(records, (b + 6u), select(joinAt.get() != 0u, (((0x80000000u | joinAt.get()) | (joinCost.get() << 10u)) | (joinCount.get() << 20u)), 0u));
                 ifThen(joinAt.get() != 0u,
                     [&]
                     {
@@ -2071,6 +2151,22 @@ struct TranslateGenerate final : ComputeProgram
                 write(spans, entry_.get() * 4u + 1u, stored1.y());
                 write(spans, entry_.get() * 4u + 2u, stored1.z());
                 write(spans, entry_.get() * 4u + 3u, stored1.w());
+                write(records, (b + 2u), exitPc.get());
+                write(records, (b + 3u), (((length.get() | (cycles.get() << 10u)) | (count.get() << 20u)) | (select(ended.get(), 1u, 0u) << 30u)) | (select(inCall.get(), 1u, 0u) << 31u));
+                write(records, (b + 7u), pool.get() | (loads.get() << 16u));
+                {
+                    auto i = var(0u);
+                    forLoop((i.get() < loads.get()) && ((R_LOADS + pool.get()) < R_WORDS),
+                        [&]
+                        {
+                            i = i.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(records, (R_LOADS + pool.get()), preload[i.get()]);
+                            pool = pool.get() + 1u;
+                        });
+                }
                 blocks = blocks.get() + 1u;
                 return wgslBool(true);
             });
@@ -2171,7 +2267,21 @@ struct TranslateGenerate final : ComputeProgram
             write(out_, 1u, unsignedInteger(0u));
             write(out_, 2u, unsignedInteger(0u));
             write(out_, 3u, unsignedInteger(0u));
+            write(records, 0u, unsignedInteger(R_VERSION));
+            {
+                auto i = var(1u);
+                forLoop(i.get() < R_OPS,
+                    [&]
+                    {
+                        i = i.get() + 1u;
+                    },
+                    [&]
+                    {
+                        write(records, i.get(), unsignedInteger(0u));
+                    });
+            }
             compact = ram[1835009u] == 1u;
+            write(records, 4u, select(compact.get(), 1u, 0u));
             ifThen(ram[1835008u] < 0x4000u,
                 [&]
                 {
@@ -2182,6 +2292,7 @@ struct TranslateGenerate final : ComputeProgram
                 {
                     write(out_, 2u, find_pipeline());
                 });
+            write(records, 3u, out_[2u]);
             ifThen((out_[2u] != 0u) || (ram[1835008u] < select(compact.get(), unsignedInteger(0x7D00u), unsignedInteger(0x186A0u))),
                 [&]
                 {
@@ -2235,6 +2346,12 @@ struct TranslateGenerate final : ComputeProgram
             write(out_, 2u, 1u + wgslMod(tables[last], capacity));
             write(out_, 0u, nops.get());
             write(out_, 1u, cursor.get());
+            write(records, 1u, nops.get());
+            write(records, 2u, blocks.get());
+            write(records, 3u, out_[2u]);
+            write(records, 5u, cases_.get());
+            write(records, 6u, pool.get());
+            write(records, 7u, cursor.get());
         }
     }
 
@@ -2248,10 +2365,11 @@ struct TranslateGenerate final : ComputeProgram
     Uniform<UIntOutputBuffer> out_; // @binding(2) out: array<u32>, read_write
     Uniform<UIntOutputBuffer> masks; // @binding(3) masks: array<u32>, read_write
     Uniform<UIntInputBuffer> tables; // @binding(4) tables: array<u32>, read
+    Uniform<UIntOutputBuffer> records; // @binding(7) records: array<u32>, read_write
     Uniform<UInt> tablesLength; // arrayLength(&tables): the EDSL has no arrayLength, so the host sets it
     Uniform<UInt> out_Length; // arrayLength(&out): the EDSL has no arrayLength, so the host sets it
 
-    EACP_SHADER(ram, code, out_, masks, tables, tablesLength, out_Length)
+    EACP_SHADER(ram, code, out_, masks, tables, records, tablesLength, out_Length)
 };
 
 // WGSL entry point expand.

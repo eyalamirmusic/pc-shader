@@ -22,10 +22,13 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace PcShader
 {
+struct JitProgram;
+
 // Where, in the State buffer, the words the host reads sit, as word offsets.
 // The kernels own the state's layout (the web's PcState: Generated/PcCpu.h
 // Layout::PcState) and fill this in from it, so the host never hard-codes an
@@ -81,6 +84,69 @@ public:
     // vga_render: the guest's screen into the pass's target, from PcState and
     // VRAM, with the RenderUniform in the ViewUniform buffer.
     virtual void encodeDisplay(eacp::GPU::RenderPass& pass) = 0;
+
+    // The JIT translator's first passes (translate.wgsl scan and generate,
+    // translator.js finish()), for PCSHADER_JIT_RECORDS (GpuCore.h). Builds
+    // them and their own buffers (out, masks, tables, records); false with
+    // `error` when unavailable. Called after prepare().
+    virtual bool prepareTranslator(std::string& error)
+    {
+        error = "these kernels have no translator";
+        return false;
+    }
+
+    // Records scan (320 groups) and generate (1) onto `commands`, then copies
+    // out[0 .. translateOutHeaderWords) and the records into `dump` from word
+    // 1 on (Translator.h translateDumpWords), and the whole out buffer (its
+    // token stream, translateOutBytes) after them, from word
+    // translateDumpWords on. No pass may be open.
+    virtual void encodeTranslate(eacp::GPU::CommandBuffer&, eacp::GPU::Buffer&) {}
+
+    // PCSHADER_JIT (GpuCore.h), translator.js finish(): starts building the
+    // translated kernel for a generate pass that built a new table
+    // (program.ops != 0), named by `ticket`. Asynchronously, on a worker
+    // thread, unless `synchronous`, which builds it now on this thread. The
+    // result comes out of takeJitBuild(). False, with `error`, when nothing
+    // was started.
+    virtual bool buildJit(const JitProgram&, std::uint64_t /*ticket*/, bool /*synchronous*/, std::string& error)
+    {
+        error = "these kernels have no JIT";
+        return false;
+    }
+
+    struct JitBuild
+    {
+        std::uint64_t ticket = 0;
+        bool ok = false; // ready to activate: activateJit(.., true, ..)
+        std::string error;
+    };
+
+    // A finished build, prepared on the main device (fast once a worker
+    // compiled it), and held for activateJit; the one held before is dropped.
+    virtual std::optional<JitBuild> takeJitBuild() { return std::nullopt; }
+
+    // translator.js activate(): installs the held build (`built`) into table
+    // slot `selected` (1-based) or takes the kernel cached there, copies the
+    // op table into its slot of the cached tables (when built) and into
+    // ram[TRACE_TABLE], and dispatches it in place of the base fast_main from
+    // the next packet on (a compact one followed by the base one). The
+    // kernel it replaces in the slot is freed once releaseJit(n) has seen
+    // `submitted` packets complete. The caller writes META+1..3. `compact`:
+    // the installed kernel's kind. False, with `error`, when nothing was
+    // installed.
+    virtual bool activateJit(std::uint32_t /*selected*/, bool /*built*/, std::uint64_t /*submitted*/,
+                             bool& /*compact*/, std::string& error)
+    {
+        error = "these kernels have no JIT";
+        return false;
+    }
+
+    // `completed` packets (counted as activateJit's `submitted`) have
+    // finished: the kernels replaced before them can go.
+    virtual void releaseJit(std::uint64_t /*completed*/) {}
+
+    // translator.js install() with no pipeline: the base fast_main again.
+    virtual void uninstallJit() {}
 };
 
 // Defined by pcshader-kernels (native/Kernels/InterpreterKernels.cpp).

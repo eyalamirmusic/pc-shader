@@ -11,6 +11,7 @@ field read becomes ``st[Layout::PcState::vga_ac + 16u]`` with ``asFloat`` /
 ``toInt`` where the field is not a u32.
 """
 
+import itertools
 import math
 import re
 from decimal import Decimal
@@ -25,6 +26,9 @@ from .types import (AFLOAT, AINT, BOOL, F32, I32, U32, Array, Atomic, Scalar,
 # kernel may bind. D3D12's root signature has no register past it (a bind
 # there is dropped and reads zeroes) and it is WebGPU's default limit.
 PORTABLE_BUFFER_SLOTS = 8
+
+# A `// NAME` hook line becomes a call of this function in the WGSL parsed.
+HOOK_PREFIX = "wgsl2edsl_hook_"
 
 
 class SlotLimitError(WgslError):
@@ -220,26 +224,44 @@ class Translation:
 # -- the translator --------------------------------------------------------------
 class Translator:
     def __init__(self, sources, module_name, namespace="PcShader::Generated",
-                 robust=False, keep_going=False, switch_tree_floor=1):
+                 robust=False, keep_going=False, switch_tree_floor=1,
+                 const_overrides=None, hooks=()):
         """sources: list of (file name, text). They are concatenated, as
-        main.js concatenates speaker.wgsl after pc_cpu.wgsl."""
+        main.js concatenates speaker.wgsl after pc_cpu.wgsl.
+
+        const_overrides: {name: bool} replacing module bool consts' values
+        (one variant of a --variant translation). hooks: names of `// NAME`
+        comment lines that become calls of a C++ virtual (hook_lines)."""
         self.module_name = module_name
         self.namespace = namespace
         self.robust = robust
         self.keep_going = keep_going
+        self.const_overrides = dict(const_overrides or {})
+        self.hooks = list(hooks)
+        self.hook_scopes = {}   # hook name -> [(member decl, initializer)]
         # Switches with more case values than this also get an if-tree form,
         # picked at run time by PcShader::Wgsl::switchTree (0: never).
         self.switch_tree_floor = switch_tree_floor
         text = ""
         self.line_spans = []
         line = 1
+        found = set()
         for name, src in sources:
+            for hook in self.hooks:
+                # Same line, so line numbers stay as they are.
+                src, n = re.subn(rf"^([ \t]*)//[ \t]*{re.escape(hook)}[ \t]*$",
+                                 rf"\g<1>{HOOK_PREFIX}{hook}();", src, flags=re.M)
+                if n:
+                    found.add(hook)
             if not src.endswith("\n"):
                 src += "\n"
             n = src.count("\n")
             self.line_spans.append((line, line + n, name))
             text += src
             line += n
+        for hook in self.hooks:
+            if hook not in found:
+                raise WgslError(f"no `// {hook}` line for --hook {hook}", sources[0][0], 1)
         self.module = parse(text, sources[0][0], self.where)
         self.errors = []
         self.coverage = []
@@ -263,6 +285,7 @@ class Translator:
         self.structs = {}
         self.aliases = {}
         self.consts = {}       # name -> (value, ty, symbolic text or None)
+        self.original_consts = {}  # name -> value before const_overrides
         self.const_arrays = {}  # name -> (values, elem ty)
         self.overrides = {}
         self.globals = {}
@@ -303,6 +326,11 @@ class Translator:
             raise self.error(f"const {d.name} is not a constant expression", d.where)
         ty = self.resolve_type(d.type, d.where) if d.type else r.ty
         value = self.convert_const(r.value, r.ty, ty)
+        self.original_consts[d.name] = value
+        if d.name in self.const_overrides:
+            if ty != BOOL:
+                raise self.error(f"--variant {d.name}: only a bool const can be a variant", d.where)
+            value = self.const_overrides[d.name]
         symbol = None if ty.abstract else d.name
         self.consts[d.name] = (value, ty, symbol)
 
@@ -577,6 +605,10 @@ class Translator:
 
     # -- the module -------------------------------------------------------------------
     def translate(self):
+        bodies, entries = self.translate_bodies()
+        return self.assemble(bodies, entries)
+
+    def translate_bodies(self):
         # Consts can refer to earlier consts while they are collected.
         self.module_bindings = {}
         self.collect()
@@ -635,7 +667,7 @@ class Translator:
                 self.errors.append(err)
                 self.coverage.append((name, self.fn_lines(f), False, str(err)))
                 bodies.append((name, kind, [f"// UNTRANSLATED {name}: {err}"]))
-        return self.assemble(bodies, entries)
+        return bodies, entries
 
     def fn_lines(self, f):
         # Lines from the fn keyword to the closing brace of its body.
@@ -936,7 +968,7 @@ class Translator:
         plist = ", ".join(f"{t} {n}" for t, n in params)
         body = self.function_body(f.body, ctx)
         cpp = cpp_ident(f.name)
-        self.module_bindings[f.name] = Binding("function", cpp, ret)
+        self.module_bindings[f.name] = Binding("function", cpp, ret, sig=sig)
         arrow = f" -> {rt}" if ret else ""
         return ([f"auto {cpp} = function<{sig}>(", f"    \"{f.name}\",", f"    [&]({plist}){arrow}", "    {"]
                 + indent(body, 2) + ["    });"])
@@ -1126,6 +1158,8 @@ class Translator:
                 return [self.call_statement(s.value, ctx)]
             return []
         if isinstance(s, A.ExprStmt):
+            if isinstance(s.call, A.Call) and s.call.name.startswith(HOOK_PREFIX):
+                return self.hook_lines(s.call.name[len(HOOK_PREFIX):], ctx, s.line)
             return [self.call_statement(s.call, ctx)]
         if isinstance(s, A.If):
             return self.if_statement(s, ctx)
@@ -1170,6 +1204,44 @@ class Translator:
                 raise self.error("return with a value from a void function", s.line)
             return [f"returnEarly({self.handle(self.value(s.value, ctx, ctx.ret), ctx.ret)});"]
         raise self.error(f"unsupported statement {type(s).__name__}", s.line)
+
+    def hook_lines(self, hook, ctx, line):
+        """A --hook line: hands the C++ virtual named after the hook a scope
+        struct with what the entry point can name there - its vars (by
+        reference), plain lets, the shader functions and shared atomics it
+        declares - so a subclass can record statements in place. The default
+        virtual records nothing, so the shader is as without the hook."""
+        if ctx.kind != "compute":
+            raise self.error(f"hook {hook} outside a compute entry point", line)
+        if hook in self.hook_scopes:
+            raise self.error(f"hook {hook} appears twice", line)
+        used_functions, used_globals = self.entry_uses[ctx.fn_name]
+        visible = {}
+        for scope in [self.module_bindings] + ctx.scopes:
+            for name, b in scope.items():
+                visible.pop(name, None)
+                visible[name] = b
+        members = []
+        for name, b in visible.items():
+            cpp = b.cpp
+            if not cpp or not re.fullmatch(r"[A-Za-z_]\w*", cpp):
+                continue
+            if b.kind in ("var", "let") and isinstance(b.ty, (Scalar, Vec)):
+                t = edsl_type(concrete(b.ty))
+                members.append((f"Var<{t}>& {cpp};" if b.kind == "var" else f"{t} {cpp};", cpp))
+            elif b.kind == "var" and isinstance(b.ty, StructTy) and name in used_globals:
+                # A var<private> struct the entry point's functions share (moduleVar).
+                members.append((f"Var<{edsl_type(b.ty)}>& {cpp};", cpp))
+            elif b.kind == "function" and name in used_functions and getattr(b, "sig", None):
+                members.append((f"ShaderFunction<{b.sig}>& {cpp};", cpp))
+            elif b.kind == "shared_atomic" and name in used_globals:
+                elem = b.ty.elem if isinstance(b.ty, Atomic) else b.ty.elem.elem
+                members.append((f"SharedAtomic<{edsl_type(elem)}>& {cpp};", cpp))
+        self.hook_scopes[hook] = members
+        hook_cls = camel(hook.lower())
+        call = hook_cls[:1].lower() + hook_cls[1:]
+        init = ", ".join(c for _, c in members)
+        return ["{", f"    auto scope = {hook_cls}Scope {{{init}}};", f"    {call}(scope);", "}"]
 
     def condition(self, e, ctx):
         r = self.value(e, ctx, BOOL)
@@ -2275,7 +2347,17 @@ class Translator:
         return R(f"{edsl_ctor(vt)}({', '.join(texts)})", vt)
 
     # -- assembly ---------------------------------------------------------------------
-    def assemble(self, bodies, entries):
+    def assemble(self, bodies, entries, variant_names=(), variants=None):
+        """variants: for a --variant translation, [(values, translator,
+        bodies)] for every combination of variant_names' values, this
+        translator's (all false) first."""
+        variants = variants or [((), self, bodies)]
+        for _, t, _ in variants[1:]:
+            for name, lines in t.layouts.items():
+                self.layouts.setdefault(name, lines)
+            for st in t.out_structs:
+                if all(s.name != st.name for s in self.out_structs):
+                    self.out_structs.append(st)
         ns = f"{self.namespace}::{camel(self.module_name)}"
         out = []
         out.append(f"// Generated by tools/wgsl2edsl from {', '.join(n for _, _, n in self.line_spans)}.")
@@ -2304,7 +2386,7 @@ class Translator:
             out.append("")
         consts = []
         for name, (v, t, sym) in self.consts.items():
-            if sym:
+            if sym and name not in variant_names:
                 ctype = {"u32": "unsigned", "i32": "int", "f32": "float", "bool": "bool"}[t.name]
                 consts.append(f"constexpr {ctype} {sym} = {fmt_literal(v, t)};")
         for name, (values, elem) in self.const_arrays.items():
@@ -2323,29 +2405,36 @@ class Translator:
             out.append(f"    EACP_SHADER_STRUCT({st.name}, {', '.join(cpp_ident(n) for n, _ in st.members)})")
             out.append("};")
             out.append("")
-        functions = []   # (name, lines) in definition order
-        entry_bodies = {}
-        render = {}
-        for name, kind, text in bodies:
-            if kind == "compute":
-                entry_bodies[name] = text
-            elif kind in ("vertex", "fragment"):
-                if isinstance(text, dict):
-                    render[kind] = text
-                    functions.append((name, text["lines"] + [""]))
-                else:
-                    functions.append((name, text))
-            else:
-                functions.append((name, text + [""]))
+        functions, entry_bodies, render = self.split_bodies(bodies)
         cls = camel(self.module_name)
 
         def define_for(used_functions, used_globals):
-            decls = [line for g, line in self.module_decls if g is None or g in used_globals]
-            lines = decls + ([""] if decls else [])
-            for name, text in functions:
-                if used_functions is None or name in used_functions:
-                    lines += text
-            return lines
+            return self.define_lines(functions, used_functions, used_globals)
+
+        if variant_names and (self.is_render or len(entries) != 1):
+            raise self.error("--variant needs a module with one compute entry point", 1)
+        # Each --hook's scope: one struct, or with --variant one specialisation
+        # per combination, as the variants can see different locals there.
+        for hook in self.hooks:
+            scope = f"{cls}{camel(hook.lower())}Scope"
+            if variant_names:
+                params = ", ".join(f"bool {v}" for v in variant_names)
+                out.append(f"template <{params}>")
+                out.append(f"struct {scope};")
+                out.append("")
+            for values, t, _ in variants:
+                if hook not in t.hook_scopes:
+                    raise self.error(f"hook {hook} was not reached", 1)
+                if variant_names:
+                    out.append("template <>")
+                    args = ", ".join("true" if v else "false" for v in values)
+                    out.append(f"struct {scope}<{args}>")
+                else:
+                    out.append(f"struct {scope}")
+                out.append("{")
+                out += [f"    {decl}" for decl, _ in t.hook_scopes[hook]]
+                out.append("};")
+                out.append("")
 
         if self.is_render:
             out.append(f"struct {cls} final : ShaderProgram")
@@ -2371,23 +2460,67 @@ class Translator:
             for n in names:
                 used_functions, used_globals = self.entry_uses[n]
                 members = [m for m in self.members if m[3] is None or m[3] in used_globals]
-                eb = entry_bodies.get(n)
-                size = eb[0] if isinstance(eb, tuple) else 1
-                eb_lines = eb[1] if isinstance(eb, tuple) else (eb or [])
-                define = define_for(used_functions - {n}, used_globals)
                 single = len(names) == 1
                 kcls = cls if single else cls + camel(n)
+                # The workgroup size and define() body of each variant (one
+                # without --variant).
+                shapes = []
+                for _, t, tb in variants:
+                    t_functions, t_entries, _ = t.split_bodies(tb)
+                    t_used_functions, t_used_globals = t.entry_uses[n]
+                    t_members = [m for m in t.members if m[3] is None or m[3] in t_used_globals]
+                    if [m[:2] for m in t_members] != [m[:2] for m in members]:
+                        raise self.error(f"{kcls}: the variants bind different buffers", 1)
+                    eb = t_entries.get(n)
+                    size = eb[0] if isinstance(eb, tuple) else 1
+                    eb_lines = eb[1] if isinstance(eb, tuple) else (eb or [])
+                    body = ["[[maybe_unused]] auto invocation = threadId();"]
+                    body += t.define_lines(t_functions, t_used_functions - {n}, t_used_globals)
+                    if single:
+                        body.append("switch (entry)")
+                        body.append("{")
+                        body.append(f"    case Entry::{camel(n)}:")
+                        body.append("    {")
+                        body += indent(eb_lines, 2)
+                        body.append("        break;")
+                        body.append("    }")
+                        body.append("}")
+                    else:
+                        body.append("{")
+                        body += indent(eb_lines, 1)
+                        body.append("}")
+                    shapes.append((size, body))
+                sizes = {s for s, _ in shapes}
+                if len(sizes) == 1:
+                    size_lines = [f"return {{{shapes[0][0]}}};"]
+                else:
+                    size_lines = [f"if constexpr (variantIndex == {i}) return {{{s}}};"
+                                  for i, (s, _) in enumerate(shapes)]
+                tcls = kcls + "Variant" if variant_names else kcls
                 if not single:
                     out.append(f"// WGSL entry point {n}.")
-                out.append(f"struct {kcls} final : ComputeProgram")
+                if variant_names:
+                    out.append(f"// The WGSL consts {', '.join(variant_names)} are template parameters:")
+                    out.append(f"// {kcls} is {tcls}<> (their WGSL values).")
+                    defaults = ", ".join(
+                        f"bool {v} = {'true' if self.original_consts[v] else 'false'}"
+                        for v in variant_names)
+                    out.append(f"template <{defaults}>")
+                extendable = bool(variant_names or self.hooks)
+                out.append(f"struct {tcls}{'' if extendable else ' final'} : ComputeProgram")
                 out.append("{")
+                if variant_names:
+                    weights = " + ".join(f"({v} ? {1 << (len(variant_names) - 1 - i)} : 0)"
+                                         for i, v in enumerate(variant_names))
+                    out.append(f"    static constexpr int variantIndex = {weights};")
+                    out.append("")
                 if single:
                     out.append("    enum class Entry")
                     out.append("    {")
                     out.append(f"        {camel(n)},")
                     out.append("    };")
                     out.append("")
-                    out.append(f"    explicit {kcls}(Entry entryToUse)")
+                    out.append(f"    explicit {tcls}(Entry entryToUse)")
                     out.append("        : ComputeProgram(groupShapeOf(entryToUse))")
                     out.append("        , entry(entryToUse)")
                     out.append("    {")
@@ -2399,42 +2532,39 @@ class Translator:
                     out.append("        switch (entry)")
                     out.append("        {")
                     out.append(f"            case Entry::{camel(n)}:")
-                    out.append(f"                return {{{size}}};")
+                    out += indent(size_lines, 4)
                     out.append("        }")
                     out.append("        return {1};")
                     out.append("    }")
                 else:
-                    out.append(f"    {kcls}()")
-                    out.append(f"        : ComputeProgram({{{size}}})")
+                    out.append(f"    {tcls}()")
+                    out.append(f"        : ComputeProgram({{{shapes[0][0]}}})")
                     out.append("    {")
                     out.append("        compile();")
                     out.append("    }")
                 out.append("")
                 out.append("    void define() override")
                 out.append("    {")
-                out.append("        [[maybe_unused]] auto invocation = threadId();")
-                body = list(define)
-                if single:
-                    body.append("switch (entry)")
-                    body.append("{")
-                    body.append(f"    case Entry::{camel(n)}:")
-                    body.append("    {")
-                    body += indent(eb_lines, 2)
-                    body.append("        break;")
-                    body.append("    }")
-                    body.append("}")
+                if variant_names:
+                    for i, (_, body) in enumerate(shapes):
+                        out.append(f"        {'if' if i == 0 else 'else if'} constexpr (variantIndex == {i})")
+                        out.append("        {")
+                        out += indent(body, 3)
+                        out.append("        }")
                 else:
-                    body.append("{")
-                    body += indent(eb_lines, 1)
-                    body.append("}")
-                out += indent(body, 2)
+                    out += indent(shapes[0][1], 2)
                 out.append("    }")
                 out.append("")
                 if single:
                     out.append("    Entry entry;")
                     out.append("")
+                if self.hooks:
+                    out += self.hook_members(cls, tcls, single, variant_names)
                 out += self.literal_helpers(render=False)
                 out += self.member_lines(kcls, members)
+                if variant_names:
+                    out.append("")
+                    out.append(f"using {kcls} = {tcls}<>;")
                 out.append("")
             if out[-1] == "":
                 out.pop()
@@ -2442,6 +2572,62 @@ class Translator:
         out.append("")
         text = "\n".join(out)
         return Translation(text, self.coverage, self.errors)
+
+    def hook_members(self, cls, tcls, single, variant_names):
+        """The --hook virtuals and what a subclass overriding them needs: a
+        constructor that leaves compile() to it, as define() runs inside
+        compile() and a base constructor's call reaches only these defaults."""
+        out = ["protected:",
+               "    // A subclass overriding a hook constructs with DeferCompile and",
+               "    // calls compile() from its own constructor.",
+               "    struct DeferCompile",
+               "    {",
+               "    };", ""]
+        if single:
+            out += [f"    {tcls}(Entry entryToUse, DeferCompile)",
+                    "        : ComputeProgram(groupShapeOf(entryToUse))",
+                    "        , entry(entryToUse)",
+                    "    {",
+                    "    }", ""]
+        else:
+            raise self.error("--hook needs a module with one compute entry point", 1)
+        for hook in self.hooks:
+            name = camel(hook.lower())
+            scope = f"{cls}{name}Scope"
+            if variant_names:
+                scope += f"<{', '.join(variant_names)}>"
+            out.append(f"    using {name}Scope = {scope};")
+            out.append("")
+            out.append(f"    // At the WGSL's `// {hook}` line: records nothing unless overridden.")
+            out.append(f"    virtual void {name[:1].lower() + name[1:]}({name}Scope&) {{}}")
+            out.append("")
+        out += ["public:"]
+        return out
+
+    def split_bodies(self, bodies):
+        functions = []   # (name, lines) in definition order
+        entry_bodies = {}
+        render = {}
+        for name, kind, text in bodies:
+            if kind == "compute":
+                entry_bodies[name] = text
+            elif kind in ("vertex", "fragment"):
+                if isinstance(text, dict):
+                    render[kind] = text
+                    functions.append((name, text["lines"] + [""]))
+                else:
+                    functions.append((name, text))
+            else:
+                functions.append((name, text + [""]))
+        return functions, entry_bodies, render
+
+    def define_lines(self, functions, used_functions, used_globals):
+        decls = [line for g, line in self.module_decls if g is None or g in used_globals]
+        lines = decls + ([""] if decls else [])
+        for name, text in functions:
+            if used_functions is None or name in used_functions:
+                lines += text
+        return lines
 
     def member_lines(self, cls, members):
         buffers = [m for _, m, _, _ in [x for x in members if "Buffer>" in x[0]]]
@@ -2554,5 +2740,24 @@ def join_call(name, args, blocks):
     return lines
 
 
-def translate(sources, module_name, **kw):
-    return Translator(sources, module_name, **kw).translate()
+def translate(sources, module_name, variants=(), **kw):
+    """variants: names of bool consts that become template parameters of
+    the kernel: the module is translated once per combination of their
+    values, each folded as WGSL folds a const, and define() picks one."""
+    if not variants:
+        return Translator(sources, module_name, **kw).translate()
+    done = []
+    for values in itertools.product((False, True), repeat=len(variants)):
+        t = Translator(sources, module_name, const_overrides=dict(zip(variants, values)), **kw)
+        bodies, entries = t.translate_bodies()
+        for name in variants:
+            if name not in t.consts:
+                raise t.error(f"--variant {name}: no module const of that name", 1)
+        done.append((values, t, bodies, entries))
+    base = done[0][1]
+    errors = list(base.errors)
+    for _, t, _, _ in done[1:]:
+        errors += [e for e in t.errors if str(e) not in {str(x) for x in errors}]
+    base.errors = errors
+    return base.assemble(done[0][2], done[0][3], variant_names=list(variants),
+                         variants=[(v, t, b) for v, t, b, _ in done])
