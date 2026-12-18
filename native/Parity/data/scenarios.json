@@ -1,0 +1,78 @@
+{
+ "pcstate_words": 886,
+ "speaker_cases": 4096,
+ "vga": [
+  {
+   "name": "text80",
+   "width": 640,
+   "height": 400,
+   "crt_effect": 0
+  },
+  {
+   "name": "text80_blink_mouse",
+   "width": 640,
+   "height": 400,
+   "crt_effect": 0
+  },
+  {
+   "name": "text80_fonts",
+   "width": 720,
+   "height": 400,
+   "crt_effect": 0
+  },
+  {
+   "name": "text80_crt",
+   "width": 800,
+   "height": 600,
+   "crt_effect": 1
+  },
+  {
+   "name": "text80_tube",
+   "width": 640,
+   "height": 400,
+   "crt_effect": 2
+  },
+  {
+   "name": "mode13",
+   "width": 640,
+   "height": 400,
+   "crt_effect": 0
+  },
+  {
+   "name": "modex_split",
+   "width": 640,
+   "height": 400,
+   "crt_effect": 0
+  },
+  {
+   "name": "cga4",
+   "width": 640,
+   "height": 400,
+   "crt_effect": 0
+  },
+  {
+   "name": "cga4_pal0",
+   "width": 640,
+   "height": 400,
+   "crt_effect": 0
+  },
+  {
+   "name": "cga2",
+   "width": 640,
+   "height": 400,
+   "crt_effect": 0
+  },
+  {
+   "name": "mode12",
+   "width": 640,
+   "height": 480,
+   "crt_effect": 0
+  },
+  {
+   "name": "mode0d",
+   "width": 640,
+   "height": 400,
+   "crt_effect": 0
+  }
+ ]
+}
