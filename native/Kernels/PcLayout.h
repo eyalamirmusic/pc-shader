@@ -182,22 +182,25 @@ inline constexpr unsigned noSegment = 0xFFFFFFFFu;
 } // namespace Hot
 
 // --- The input packet the host writes before each dispatch -----------------
+// The web version's InputFrame (pc_cpu.wgsl, Host/Layouts.h InputPacket): 64
+// words, of which the kernel reads these. Same word indices as the host's
+// packet, so the app binds its input buffer to the kernel as it is.
 namespace In
 {
-inline constexpr unsigned dispatchSamples = 0;
-inline constexpr unsigned cyclesPerSample = 1;
-inline constexpr unsigned words = 4;
+inline constexpr unsigned cyclesPerSample = 43;
+inline constexpr unsigned dispatchSamples = 44;
+inline constexpr unsigned words = 64;
 } // namespace In
 
 // --- Buffer sizes ------------------------------------------------------------
+// (Names distinct from Host/Layouts.h's, which the app's adapter includes too.)
 inline constexpr std::int64_t stateBytes = 16384;
 static_assert(St::words * 4 <= stateBytes);
 inline constexpr std::int64_t memBytes = 1024 * 1024; // 1 MB address space
 inline constexpr std::int64_t vramBytes = 256 * 1024; // 4 planes x 64 KB, packed
-inline constexpr std::int64_t hddByteOffset = 3 * 1024 * 1024;
-inline constexpr unsigned hddWordOffset = (unsigned) (hddByteOffset / 4);
+inline constexpr unsigned hddWordOffset = 786432u; // C: at 3 MB into the disk buffer
 inline constexpr std::int64_t biosAddress = 0xF0000;
-inline constexpr std::int64_t biosBytes = 65536;
+inline constexpr std::int64_t biosRomBytes = 65536;
 
 inline constexpr int textWidth = 640;
 inline constexpr int textHeight = 400;

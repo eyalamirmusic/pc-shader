@@ -5,7 +5,7 @@
 Port pc-shader from hand-written WGSL and browser JS to the EACP framework and MakeASound.
 Every shader is written once in EACP's C++ shader EDSL and runs on all platforms:
 Metal (macOS), D3D12 (Windows), Vulkan (Linux), and WebGPU in the browser. The web version
-moves to the EDSL as well, replacing the current WGSL site.
+moves to the EDSL as well, as a build target. This fork is not connected to the live site.
 
 ## Shape
 
@@ -103,10 +103,11 @@ moves to the EDSL as well, replacing the current WGSL site.
 
 - Build the browser version from the same EDSL source with EACP's web target: WebGPU,
   MakeASound's Web Audio backend, and an AudioWorklet thread as in QuakeEACP's web build.
-- Keep the current WGSL site live until the EDSL web build passes the same tests and
-  matches its speed. Then switch GitHub Pages over and keep the magazine and social card
-  working.
-- Remove the old WGSL and JS only after that switch.
+- The web build is a build target only. Verify it locally and in tests; nothing deploys.
+- This fork is not connected to the live site. There is no GitHub Pages switch-over here.
+- The existing WGSL web version stays as the baseline: the EDSL web build must pass the
+  same tests and match its speed.
+- Remove the old WGSL and JS only once the EDSL web build passes and matches that baseline.
 
 ## Risks
 

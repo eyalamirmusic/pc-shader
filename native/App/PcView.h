@@ -37,7 +37,12 @@ public:
 
 #if PCSHADER_HAS_KERNELS
     // Draw through the GPU core rather than a CPU framebuffer.
-    void setGpuCore(GpuCore* core) { gpuCore = core; }
+    void setGpuCore(GpuCore* core)
+    {
+        gpuCore = core;
+        if (gpuCore)
+            gpuCore->setDisplaySampleCount(sampleCount());
+    }
 #endif
 
     void update(eacp::Threads::FrameTime) override;
@@ -61,7 +66,7 @@ public:
     std::function<void(const std::string&)> onStatus = [](const std::string&) {};
 
     // --smoke: quit after this many refreshes, printing what ran.
-    void quitAfter(int refreshes) { smokeFrames = refreshes; }
+    void quitAfter(int frames) { smokeFrames = frames; }
 
     // --crt-snapshot: after this many refreshes (or 10 seconds, where nothing
     // drives refreshes, e.g. a headless or locked session), render the view to
