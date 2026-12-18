@@ -104,12 +104,16 @@ void Machine::frame(bool audioRunning)
     auto plan = pacer_.tick(now(), playing, capture, false, resetPending);
 
     // Refill on completions, as main.js does from each delivered readback.
-    for (int round = 0; round < 4; ++round)
+    // Every plan the Pacer hands out is submitted: it has already counted its
+    // packets in flight and its samples, so a plan dropped here would hold
+    // the pacer at its in-flight cap for good.
+    for (int round = 0;; ++round)
     {
         for (int i = 0; i < plan.count; ++i)
             submit(plan.samples[i], capture);
 
-        if (!playing || completedSincePump == 0 || !pacer_.isAutoLoop())
+        if (round + 1 >= maxRefills || !playing || completedSincePump == 0
+            || !pacer_.isAutoLoop())
             break;
 
         completedSincePump = 0;
