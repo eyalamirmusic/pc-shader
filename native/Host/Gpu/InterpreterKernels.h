@@ -47,11 +47,15 @@ public:
     // PCM at Audio[audioOffset .. audioOffset + dispatchSamples).
     virtual void encodePacket(eacp::GPU::ComputePass& pass, std::uint32_t slots) = 0;
 
+    // The sample count of the target encodeDisplay draws into (the view's),
+    // which the display pipeline is built for. Called before the first frame.
+    virtual void setDisplaySampleCount(int) {}
+
     // vga_render: the guest's screen into the pass's target, from PcState and
     // VRAM, with the RenderUniform in the ViewUniform buffer.
     virtual void encodeDisplay(eacp::GPU::RenderPass& pass) = 0;
 };
 
-// Defined by pcshader-kernels (native/Kernels). Not defined in this tree.
+// Defined by pcshader-kernels (native/Kernels/InterpreterKernels.cpp).
 std::unique_ptr<InterpreterKernels> makeInterpreterKernels();
 } // namespace PcShader

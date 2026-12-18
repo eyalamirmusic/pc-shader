@@ -35,10 +35,13 @@ if (PROJECT_IS_TOP_LEVEL)
     eacp_default_setup()
 endif ()
 
-add_subdirectory(../Kernels Kernels)
+# Inside the native build (native/CMakeLists.txt) the kernels are already there.
+if (NOT TARGET pcshader-kernels)
+    add_subdirectory(../Kernels Kernels)
+endif ()
 
 add_executable(pc-spike Main.cpp)
-target_link_libraries(pc-spike PRIVATE pc-shader-kernels)
+target_link_libraries(pc-spike PRIVATE pcshader-kernels)
 target_compile_definitions(pc-spike PRIVATE
         PC_SHADER_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../..")
 set_default_target_setting(pc-spike)
