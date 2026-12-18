@@ -26,7 +26,9 @@
 #include <PcReset.h>
 #include <TextModeKernel.h>
 
-#include <PcCpu.h> // native/Kernels/Generated
+#include <FastExec.h> // native/Kernels/Generated
+#include <PcCpu.h>
+#include <UopCompile.h>
 
 #if defined(_WIN32)
 #include <eacp/GPU/Dxc/DxcResource.h>
@@ -737,6 +739,24 @@ int run()
 #endif
 
     auto& device = eacp::GPU::Device::shared();
+
+    // --generated --dump-shaders DIR --dump-only: every generated compute
+    // entry the app runs, in each backend's language.
+    if (options.generated && options.dumpOnly && !options.dumpShaders.empty())
+    {
+        namespace Gen = PcShader::Generated;
+        using Cpu = Gen::PcCpu::PcCpu;
+        dumpShaders(options.dumpShaders, Cpu {Cpu::Entry::ColdInit}.graph(), "cold_init");
+        dumpShaders(options.dumpShaders, Cpu {Cpu::Entry::ColdStep}.graph(), "cold_step");
+        dumpShaders(options.dumpShaders, Cpu {Cpu::Entry::ColdFinish}.graph(), "cold_finish");
+        dumpShaders(options.dumpShaders,
+                    Gen::UopCompile::UopCompile {Gen::UopCompile::UopCompile::Entry::CompilePage}.graph(),
+                    "compile_page");
+        dumpShaders(options.dumpShaders,
+                    Gen::FastExec::FastExec {Gen::FastExec::FastExec::Entry::FastMain}.graph(),
+                    "fast_main");
+        return 0;
+    }
 
     if (options.micro)
         return runMicro();
