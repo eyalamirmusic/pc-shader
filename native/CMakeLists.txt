@@ -63,9 +63,9 @@ else ()
 endif ()
 message(STATUS "pc-shader: EDSL kernels ${PCSHADER_HAS_KERNELS}")
 
-# The spike (Spike/, another branch) is a standalone experiment: build it with
-# `cmake -S native/Spike`. It adds ../Kernels itself, so adding it here as well
-# would define the kernels target twice; it is off by default.
+# The spike (Spike/) is a headless runner for the kernels: build it on its own
+# with `cmake -S native/Spike`, or here with -DPCSHADER_BUILD_SPIKE=ON (it
+# reuses the kernels target this build already defined).
 option(PCSHADER_BUILD_SPIKE "Add the EDSL spike (Spike/) to this build" OFF)
 
 if (PCSHADER_BUILD_SPIKE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Spike/CMakeLists.txt")
