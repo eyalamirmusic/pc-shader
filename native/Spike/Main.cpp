@@ -9,7 +9,7 @@
 //   pc-spike [--root DIR] [--packets N] [--samples N] [--cps N]
 //            [--floppy IMG | --spin] [--png OUT.png] [--dump-shaders DIR]
 //            [--overhead N] [--workgroup-hot | --private-hot | --split-hot]
-//            [--dump-only] [--generated]
+//            [--dump-only] [--generated] [--dxc (Windows)]
 //
 // --dump-only exits after writing the --dump-shaders sources, before the
 // native pipeline is built.
@@ -19,6 +19,10 @@
 #include <TextModeKernel.h>
 
 #include <PcCpu.h> // native/Kernels/Generated
+
+#if defined(_WIN32)
+#include <eacp/GPU/Dxc/DxcResource.h>
+#endif
 
 #include <eacp/Core/App/App.h>
 #include <eacp/GPU/GPU.h>
@@ -61,6 +65,7 @@ struct Options
     HotStorage hotStorage = HotStorage::Workgroup;
     bool dumpOnly = false;
     bool generated = false;
+    bool dxc = false;
 };
 
 Options parse(int argc, char* argv[])
@@ -98,6 +103,8 @@ Options parse(int argc, char* argv[])
             options.dumpOnly = true;
         else if (arg == "--generated")
             options.generated = true;
+        else if (arg == "--dxc")
+            options.dxc = true;
         else if (arg == "--overhead")
             options.overheadPackets = std::stoi(next());
     }
@@ -393,12 +400,33 @@ int runGenerated(const Options& options)
                     busyMs,
                     (double) busyInstructions / busyMs / 1000.0,
                     times[times.size() / 2]);
+
+    auto state = std::vector<std::uint32_t>(16384 / 4);
+    st.read(state.data(), 16384);
+    auto screenWords = std::vector<std::uint32_t>(256 * 1024 / 4);
+    vram.read(screenWords.data(), 256 * 1024);
+    std::printf("%s", screenText(screenWords, state).c_str());
     return 0;
 }
 
 int run()
 {
     auto options = parse(argCount, argValues);
+
+#if defined(_WIN32)
+    // FXC takes many minutes on these kernels; DXC (fetched into eacp's
+    // per-user cache) builds them in seconds.
+    if (options.dxc)
+    {
+        eacp::GPU::Dxc::enableFromOnlineResource();
+        auto status = eacp::GPU::Dxc::load();
+        std::printf("DXC: %s %s %s\n",
+                    std::string(eacp::GPU::Dxc::stateName(status.state)).c_str(),
+                    status.version.c_str(),
+                    status.error.c_str());
+    }
+#endif
+
     auto& device = eacp::GPU::Device::shared();
 
     if (options.generated)

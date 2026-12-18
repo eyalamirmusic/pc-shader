@@ -44,6 +44,9 @@ add_executable(pc-spike Main.cpp)
 target_link_libraries(pc-spike PRIVATE pcshader-kernels)
 # --generated runs the wgsl2edsl translation of pc_cpu.wgsl.
 target_include_directories(pc-spike PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../Kernels/Generated")
+if (WIN32)
+    target_link_libraries(pc-spike PRIVATE eacp-gpu-dxc) # --dxc
+endif ()
 target_compile_definitions(pc-spike PRIVATE
         PC_SHADER_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../..")
 set_default_target_setting(pc-spike)
