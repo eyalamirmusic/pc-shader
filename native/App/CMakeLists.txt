@@ -19,6 +19,7 @@ target_link_libraries(PcShader PRIVATE
         pcshader-host
         pcshader-host-gpu
         eacp-gpu
+        eacp-gpu-dxc
         MakeASound)
 
 if (PCSHADER_HAS_KERNELS)

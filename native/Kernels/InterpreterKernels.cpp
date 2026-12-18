@@ -237,4 +237,10 @@ std::unique_ptr<InterpreterKernels> makeInterpreterKernels()
 {
     return std::make_unique<EdslInterpreterKernels>();
 }
+
+void addInterpreterKernels(eacp::GPU::ShaderWarmUp& warmUp)
+{
+    // Constructed as prepare() constructs them, so the sources match.
+    warmUp.addNamed<PcCpuKernel>("PcCpuKernel").addNamed<PcIngestKernel>("PcIngestKernel");
+}
 } // namespace PcShader
