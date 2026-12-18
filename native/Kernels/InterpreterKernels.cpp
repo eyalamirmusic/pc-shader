@@ -20,9 +20,14 @@
 //     before upload and into the report, which the host writes;
 //   - there is no speaker kernel: the PCM is silence;
 //   - the mouse is not ingested (no UART, serial mouse or INT 33h yet);
-//   - encodeDisplay draws VGA text mode only (TextModeScreen), stretched over
-//     the CRT scene's 640 x 480 vga target (opaque, so the tube shows all its
-//     rows); the tube itself is the scene's (App/CrtScene.h).
+//   - the mouse cursor: vga_render draws it from the INT 33h state, which the
+//     hand-written kernels do not keep (it stays hidden).
+// encodeDisplay draws the guest's screen with the generated vga_render
+// (Generated/VgaRender.h), every VGA mode, as main.js does: drawn for the CRT
+// scene (crtEffect 2) it fills the active rows of the 640 x 480 vga target and
+// leaves rows / 510 in alpha, which the tube crops to. vga_render reads the
+// web's PcState layout; VgaStateBridge.h copies the VGA registers into a
+// buffer laid out that way after each packet.
 // The state's word layout is PcLayout.h St::, reported to the host through
 // stateLayout().
 
@@ -32,7 +37,7 @@
 #include "PcCpuKernel.h"
 #include "PcIngestKernel.h"
 #include "PcReset.h"
-#include "TextModeKernel.h"
+#include "VgaStateBridge.h"
 
 #include <cstddef>
 #include <optional>
@@ -111,9 +116,14 @@ public:
             return false;
         }
 
-        screen.st = b[BufferId::State];
-        screen.vram = b[BufferId::VgaVram];
-        screen.setVertices(textModeQuad);
+        auto web = VgaStateBridge::initialWebState();
+        vgaState.emplace(device.makeBuffer(VgaStateBridge::webStateBytes,
+                                           eacp::GPU::BufferUsage::Storage));
+        vgaState->update(web.data(), VgaStateBridge::webStateBytes);
+
+        screen.st = *vgaState;
+        screen.vga_vram = b[BufferId::VgaVram];
+        setView(RenderUniform {static_cast<float>(textWidth), 480.f, 2u, 0u});
 
         // A fresh buffer's contents are unspecified on some backends:
         // conventional memory and VRAM start at zero, as the spike's do, and
@@ -168,12 +178,28 @@ public:
                           0,
                           static_cast<std::int64_t>(St::words * 4));
 
-        auto pass = commands.beginCompute();
+        {
+            auto pass = commands.beginCompute();
 
-        if (packet.isFirstDispatch != 0)
-            pass.dispatch(ingest, 1);
+            if (packet.isFirstDispatch != 0)
+                pass.dispatch(ingest, 1);
 
-        pass.dispatch(cpu, 1);
+            pass.dispatch(cpu, 1);
+        }
+
+        commands.copy((*buffers)[BufferId::State],
+                      *vgaState,
+                      VgaStateBridge::sourceOffset,
+                      VgaStateBridge::destinationOffset,
+                      VgaStateBridge::bytes);
+    }
+
+    void setView(const RenderUniform& view) override
+    {
+        screen.view_canvas_w = view.canvasW;
+        screen.view_canvas_h = view.canvasH;
+        screen.view_crt_effect = view.crtEffect;
+        screen.view_pad0 = view.pad0;
     }
 
     void setDisplayTarget(eacp::GPU::TextureFormat format, int sampleCount) override
@@ -196,7 +222,12 @@ public:
         if (!prepared)
             setDisplayTarget(eacp::GPU::TextureFormat::RGBA8Unorm, 1);
 
-        pass.draw(screen);
+        // A full-screen triangle from the vertex index, as main.js draws it.
+        pass.setPipeline(screen.pipeline());
+        pass.setUniforms(screen);
+        screen.bindTextures(pass);
+        screen.bindBuffers(pass);
+        pass.draw(3);
     }
 
 private:
@@ -223,8 +254,8 @@ private:
     GpuBuffers* buffers = nullptr;
     PcCpuKernel cpu;
     PcIngestKernel ingest;
-    TextModeScreen screen;
-    std::optional<eacp::GPU::Buffer> resetImage, keyTable;
+    Generated::VgaRender::VgaRender screen;
+    std::optional<eacp::GPU::Buffer> resetImage, keyTable, vgaState;
     AutoClock clock;
     std::uint32_t reportedClock = 0;
     bool prepared = false;

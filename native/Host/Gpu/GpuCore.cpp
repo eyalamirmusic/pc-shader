@@ -72,6 +72,8 @@ std::vector<std::uint8_t> GpuCore::readDisk(std::uint32_t byteOffset, std::uint3
 
 void GpuCore::setView(const RenderUniform& view)
 {
+    kernels->setView(view);
+
     if (viewWritten && std::memcmp(&*viewWritten, &view, sizeof(view)) == 0)
         return;
 

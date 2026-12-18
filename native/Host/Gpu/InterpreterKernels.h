@@ -78,6 +78,10 @@ public:
     // display pipeline is built for. Called before the first frame.
     virtual void setDisplayTarget(eacp::GPU::TextureFormat, int) {}
 
+    // The RenderUniform encodeDisplay draws with (also in the ViewUniform
+    // buffer), for kernels that take it as plain uniforms.
+    virtual void setView(const RenderUniform&) {}
+
     // vga_render: the guest's screen into the pass's target, from PcState and
     // VRAM, with the RenderUniform in the ViewUniform buffer.
     virtual void encodeDisplay(eacp::GPU::RenderPass& pass) = 0;

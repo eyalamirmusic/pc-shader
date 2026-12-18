@@ -2,9 +2,8 @@
 
 // The text-mode branch of vga_render.wgsl's fs_main as one expression: the
 // colour of pixel (px, py) of a textWidth x textHeight picture, as RGBA8
-// (0xAABBGGRR). Written with free EDSL functions only (no var/ifThen), so the
-// compute kernel (TextModeKernel) and the fragment program (TextModeScreen)
-// record the same body.
+// (0xAABBGGRR), recorded by the spike's compute kernel (TextModeKernel).
+// Written with free EDSL functions only (no var/ifThen).
 
 #include "PcHelpers.h"
 #include "PcLayout.h"

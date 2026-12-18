@@ -59,9 +59,10 @@ public:
     // headless runs and tests. Waits for the work already submitted.
     std::string textScreen();
 
-    // The render uniform; written before the frame's pass opens. Only a
-    // changed value is written: the write waits for the newest packet on
-    // Metal (Buffer::update), which would hold the frame behind the GPU.
+    // The render uniform; set before the frame's pass opens. The kernels get
+    // it every frame; the ViewUniform buffer only when it changed, since that
+    // write waits for the newest packet on Metal (Buffer::update), which
+    // would hold the frame behind the GPU.
     void setView(const RenderUniform& view);
 
     // The format and sample count of the target drawScreen draws into.

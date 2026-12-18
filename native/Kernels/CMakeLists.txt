@@ -16,7 +16,7 @@ target_include_directories(pcshader-kernels PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
 target_link_libraries(pcshader-kernels PUBLIC eacp-gpu)
 
 if (TARGET pcshader-host-gpu)
-    target_sources(pcshader-kernels PRIVATE InterpreterKernels.cpp)
+    target_sources(pcshader-kernels PRIVATE InterpreterKernels.cpp VgaStateBridge.h)
     target_link_libraries(pcshader-kernels PUBLIC pcshader-host-gpu)
 endif ()
 
