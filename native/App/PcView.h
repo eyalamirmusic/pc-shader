@@ -36,12 +36,13 @@ public:
     PcView(Machine& machine, AudioOutput* audio);
 
 #if PCSHADER_HAS_KERNELS
-    // Draw through the GPU core rather than a CPU framebuffer.
+    // Draw through the GPU core rather than a CPU framebuffer: its screen goes
+    // into the CRT scene's single-sampled RGBA8 vga target, which the tube samples.
     void setGpuCore(GpuCore* core)
     {
         gpuCore = core;
         if (gpuCore)
-            gpuCore->setDisplaySampleCount(sampleCount());
+            gpuCore->setDisplayTarget(CrtScene::vgaFormat, 1);
     }
 #endif
 
