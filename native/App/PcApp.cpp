@@ -88,8 +88,8 @@ PcApp::PcApp()
     : core(makeCore())
     , machine(*core, ring)
     , audio(options.audio ? std::make_unique<AudioOutput>(ring, loadEffects()) : nullptr)
-    , window(windowOptions())
     , view(machine, audio.get())
+    , window(windowOptions())
 {
 #if PCSHADER_HAS_KERNELS
     if (auto* gpu = dynamic_cast<GpuCore*>(core.get()))
