@@ -62,7 +62,7 @@ struct Options
     std::string png;
     std::string dumpShaders;
     int overheadPackets = 200;
-    HotStorage hotStorage = HotStorage::Workgroup;
+    HotStorage hotStorage = defaultHotStorage;
     bool dumpOnly = false;
     bool generated = false;
     bool dxc = false;

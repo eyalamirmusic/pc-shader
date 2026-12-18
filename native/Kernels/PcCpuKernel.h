@@ -40,9 +40,18 @@ enum class HotStorage
     Split
 };
 
+// The fastest storage per platform, measured with pc-spike --spin
+// (native/Spike/RESULTS.md): Split nearly doubles the rate on Metal but is
+// slower on Vulkan (Mesa on Apple M1), so elsewhere it stays Workgroup.
+#if defined(__APPLE__)
+inline constexpr HotStorage defaultHotStorage = HotStorage::Split;
+#else
+inline constexpr HotStorage defaultHotStorage = HotStorage::Workgroup;
+#endif
+
 struct PcCpuKernel final : ComputeProgram
 {
-    explicit PcCpuKernel(HotStorage storage = HotStorage::Workgroup);
+    explicit PcCpuKernel(HotStorage storage = defaultHotStorage);
 
     void define() override;
 
@@ -155,8 +164,11 @@ private:
     }
 
     // A store to memory word `index`: drop the fetch window if it holds it.
+    bool fetchWindow() const { return hotStorage == HotStorage::Split; }
     void storedMemWord(const UInt& index)
     {
+        if (!fetchWindow())
+            return;
         auto window = hot(Hot::fetchWord);
         setHot(Hot::fetchWord, select(index - window < 2u, u(Hot::noFetchWord), window));
     }
