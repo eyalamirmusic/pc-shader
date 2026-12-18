@@ -77,7 +77,7 @@ std::string arg(int index)
     return index < static_cast<int>(args.size()) ? args[index] : std::string {};
 }
 
-bool hasArg(const char* name)
+[[maybe_unused]] bool hasArg(const char* name)
 {
     auto& args = eacp::Apps::commandLineArgs();
     return std::find(args.begin(), args.end(), name) != args.end();
@@ -87,7 +87,7 @@ std::string stringArg(const char* name)
 {
     auto& args = eacp::Apps::commandLineArgs();
 
-    for (std::size_t i = 1; i + 1 < args.size(); ++i)
+    for (int i = 1; i + 1 < static_cast<int>(args.size()); ++i)
         if (args[i] == name)
             return args[i + 1];
 
@@ -105,7 +105,7 @@ double numberArg(const char* name, double fallback)
 {
     auto& args = eacp::Apps::commandLineArgs();
 
-    for (std::size_t i = 1; i + 1 < args.size(); ++i)
+    for (int i = 1; i + 1 < static_cast<int>(args.size()); ++i)
         if (args[i] == name)
             return std::atof(args[i + 1].c_str());
 

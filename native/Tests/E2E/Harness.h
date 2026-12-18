@@ -78,7 +78,8 @@ public:
     void pushScancodes(const std::vector<std::uint32_t>& codes);
     void setMouseAbs(double nx, double ny, std::uint32_t buttons);
 
-    // Deterministic: `count` packets, one per virtual 60 Hz tick.
+    // Deterministic: `count` packets, one per virtual 60 Hz tick, each
+    // delivered before the next tick (__pcDebug.stepFrames).
     void stepFrames(int count);
 
     // verify_gpu.mjs typeLine: four scancodes, then two frames.

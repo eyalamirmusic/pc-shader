@@ -231,6 +231,11 @@ void Harness::stepFrames(int count)
     {
         virtualMs += Pacer::frameMs;
         machine->frame(false);
+        // Deliver at once, as the synchronous core did: with packets left in
+        // flight the Pacer banks the blocked ticks and then submits two a
+        // tick, overshooting `count`, and the guest sees keys packets late
+        // (Wolf3D then misses a menu Enter).
+        settle();
     }
 
     settle();
@@ -358,7 +363,7 @@ void Harness::saveShot(const std::string& path)
     for (std::size_t i = 3; i < pixels.size(); i += 4)
         pixels[i] = 255;
 
-    auto data = Graphics::ImageData(pixels.size());
+    auto data = Graphics::ImageData(static_cast<int>(pixels.size()));
     std::memcpy(data.data(), pixels.data(), pixels.size());
     Graphics::Image(vgaWidth, vgaHeight, std::move(data)).save(path);
     std::printf("  [Screenshot] saved %s (%d active rows)\n", path.c_str(), rows);
