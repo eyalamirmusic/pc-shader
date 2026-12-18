@@ -5,6 +5,8 @@
 
 #include <eacp/GPU/GPU.h>
 
+#include <cstdlib>
+
 namespace PcShader::Wgsl
 {
 using namespace eacp::GPU;
@@ -52,5 +54,47 @@ inline Int wgslShl(const Int& a, const UInt& amount)
 inline Int wgslShr(const Int& a, const UInt& amount)
 {
     return a >> toInt(amount & 31u);
+}
+
+// A WGSL switch with more than switchTreeMinimum() case values is recorded as a
+// balanced binary tree of ifs over its case values instead of a switch: Mesa
+// lowers a SPIR-V OpSwitch to a linear chain of compares, and Metal is a few
+// percent faster with trees too (see native/Spike/RESULTS.md, "Switches as
+// if-trees"). 0 keeps every switch a switch. The default is
+// WGSL2EDSL_SWITCH_TREE_DEFAULT below: on for Vulkan and Metal, off for D3D12,
+// where DXC gains nothing and compiles a third longer. WGSL2EDSL_SWITCH_TREE=<n>
+// in the environment, or setting switchTreeMinimum() before a kernel is
+// recorded, overrides it.
+#ifndef WGSL2EDSL_SWITCH_TREE_DEFAULT
+#if defined(_WIN32)
+#define WGSL2EDSL_SWITCH_TREE_DEFAULT 0
+#else
+#define WGSL2EDSL_SWITCH_TREE_DEFAULT 1
+#endif
+#endif
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4996) // getenv
+#endif
+inline unsigned& switchTreeMinimum()
+{
+    static unsigned minimum = []
+    {
+        const char* text = std::getenv("WGSL2EDSL_SWITCH_TREE");
+        if (text != nullptr && *text != 0)
+            return unsigned(std::strtoul(text, nullptr, 10));
+        return unsigned(WGSL2EDSL_SWITCH_TREE_DEFAULT);
+    }();
+    return minimum;
+}
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
+inline bool switchTree(unsigned caseValues)
+{
+    auto minimum = switchTreeMinimum();
+    return minimum != 0 && caseValues > minimum;
 }
 } // namespace PcShader::Wgsl

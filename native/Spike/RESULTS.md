@@ -146,6 +146,141 @@ FreeDOS (`--floppy disks/freedos.img`, 300 packets at 800 cps) reaches the same 
 with 4.3M instructions instead of the hand-written kernel's 30M: the WGSL `main` skips HLT idle,
 VSync polls and keyboard waits in O(1), which the hand-written port does not.
 
+### Why linux (Asahi) is 5-10x slower than the Studio (orch/linux-perf, 2026-12-17)
+
+mbp-linux runs on the GPU (Mesa 26.2.6 Honeykrisp, kernel 7.2.12 asahi 16K, not llvmpipe).
+Release build, `pc-spike --generated --spin`: 0.38 MIPS (packet p50 267 ms), Studio 1.90.
+
+**Cause: Mesa turns every `switch` into a linear chain of ifs.** Mesa's SPIR-V front end
+lowers `OpSwitch` to one `if (sel == case)` per case in order (NIR has no switch or jump table),
+and each test sits after the previous case's body, so reaching case k costs k compares and up to
+k instruction-cache misses. Metal compiles the same switch to a jump table or tree.
+
+`--micro` (new; one thread, ns per iteration, Mesa / Metal):
+
+| loop | linux (M1 Max, Mesa) | Studio (M4 Max, Metal) |
+|---|---|---|
+| dependent load, 64 words / 16 MB | 45-58 / 380-434 | 40-42 / 241-262 |
+| dependent ALU (mad) | 28.6 | 12.7 |
+| switch, 4 cases x 64 ops | 493 | 351-355 |
+| switch, 256 cases x 64 ops (same work, 64x the code) | **34,400** | 1,321 |
+| switch, 256 cases x 1 op | 1,526 | 234 |
+| balanced if-tree, 256 cases x 64 ops | **2,059** | 1,343 |
+| balanced if-tree, 256 cases x 1 op | 608 | 161 |
+
+Straight-line code and memory are 1.1-2.2x apart (the hardware gap); a large switch is 26x
+apart, and the same cases behind a balanced if-tree bring Mesa back to 1.5x of Metal (Metal does
+not change). In the real kernel, `--spin-op HH` (new: 64 copies of one opcode and a JMP), the
+hand-written Workgroup kernel (its 256-way opcode switch is the dispatch):
+
+| opcode | linux | Studio |
+|---|---|---|
+| 40 (INC AX) / 90 (NOP) / F8 (CLC) | 0.49 / 0.48 / **0.06** MIPS | 1.02 / 1.09 / 0.94 MIPS |
+
+The generated kernel's fast burst dispatches on the high nibble (16 cases) and is flat by opcode
+(0.60-0.65 MIPS on linux, 2.1-3.1 on the Studio): its 5x gap is most likely the other switches
+on the path (ALU flags, conditions, cpu_step's 256-way switch whenever the burst falls back) and
+code size, not yet measured one by one (AGX shaderdb: 215k instructions, 1.4 MB, vs 1.0 MB Workgroup and 2.0 MB
+Split, which is why Split is slower than Workgroup here and faster on Metal).
+
+Ruled out: register spilling (`AGX_MESA_DEBUG=shaderdb`: 26 spills / 2 fills, 400 B scratch in
+the generated kernel; none in the hand-written ones), robustness (eacp enables none), memory type
+(both Honeykrisp types are device-local; storage buffers are host-visible coherent), dispatch
+overhead (a packet is 267 ms). SPIR-V optimisation: eacp runs glslang with the optimizer off and
+without SPIRV-Tools, but the switch lowering happens in Mesa after that, so spirv-opt would not
+help. dmesg shows 91 "GPU timeout" recoveries earlier today (not during these runs).
+
+Fix: emit large switches as balanced if-trees (or a two-level switch on the high and low bits)
+for Vulkan. Best placed in eacp's GLSL emitter (all users, all Mesa drivers) or in wgsl2edsl for
+pc_cpu only; upstream Mesa would need a switch lowering by binary search in vtn.
+
+### Switches as if-trees (orch/switch-tree, 2026-12-17)
+
+**Lowering (tools/wgsl2edsl).** Every WGSL switch with 2+ case values is emitted in both
+forms: its clause bodies become named C++ lambdas, called from the usual `switchOn` and from a
+balanced binary if-tree, and `PcShader::Wgsl::switchTree(caseValues)` (Wgsl2EdslSupport.h) picks
+one when the kernel is recorded. The tree: the selector is snapshotted into a `var`; the case
+values (multi-value cases included) are sorted into segments of the u32/i32 range, contiguous
+values of one clause merged into a range and the gaps given to `default` (or to nothing); then
+`ifThen(sel < bound, low, high)` splits the segment list in half recursively, so a leaf needs no
+equality test and a value costs about log2(segments) compares. A clause body longer than 6 lines
+that the tree would reach from several leaves (a scattered multi-value case, a default between
+sparse cases) is not duplicated: its leaves set a clause number, and a second small tree over
+that number runs it once. WGSL clauses never fall through, so this is exact; the mid-clause
+`break` flags are produced before either form, inside the shared bodies. The selection is a C++
+`if` in the recorded kernel, so one generated header serves every backend:
+`WGSL2EDSL_SWITCH_TREE=<n>` (env) or `switchTreeMinimum() = n` uses trees for switches with more
+than n case values (0 = never); the default (`WGSL2EDSL_SWITCH_TREE_DEFAULT`) is 1 on Linux
+(Vulkan) and macOS (Metal) and 0 on Windows (D3D12). `--switch-tree-floor` (default 1) is the
+translator's own cut-off for emitting the dual form. pc_cpu has 15 switches: 123, 16, 15, 8, 10
+x 7 and 4 case values.
+
+The two-level switch (16 x 16 on the high and low bits) was measured with `--micro` mode 4 and
+not adopted: Mesa 4,364 / 748 ns (256 cases x 64 / x 1 op) against the tree's 2,081 / 621 and
+the flat switch's 34,444 / 1,530; Metal 1,323 / 226, the same as its flat switch. It still pays
+Mesa's linear chain twice (up to 16 + 16 compares), the tree 8.
+
+**Parity.** PcCpuParity (registers after each of 1030 packets, then memory, VRAM and PcState)
+is bit-exact with trees on every switch (`WGSL2EDSL_SWITCH_TREE=1`, also 4 and 8) and without
+(0) on Metal (Studio), Vulkan (mbp-linux) and D3D12 (DXC, `PARITY_DXC=1`, win-desktop).
+PcCpuCompile (pc_cpu entries, fast_exec, uop_compile, translate) builds valid pipelines with
+trees on Metal. PcShaderParity's speaker and vga kernels have no switches and their generated
+headers are unchanged; they pass on Metal, and fail on Vulkan and FXC (speaker record,
+text80_crt) exactly as without this change.
+
+**Speed** (`pc-spike --generated --spin`, MIPS; 800 cps hits the instruction cap, 80 cps is
+time-budgeted; `--spin-op HH` at 800 cps; two interleaved rounds each, which agreed within
+0.01-0.02 on Metal and Mesa and ~0.2 on D3D12):
+
+| | 80 cps | 800 cps | op 40 | op 90 | op F8 |
+|---|---|---|---|---|---|
+| mbp-linux, Vulkan (Mesa), switches | 0.37 | 0.38 | 0.60 | 0.62 | 0.65 |
+| mbp-linux, trees > 8 values | 0.53 | 0.64 | 0.92 | 1.14 | 1.16 |
+| mbp-linux, trees > 4 values | 0.62 | 0.65 | 0.94-0.95 | 1.06-1.15 | 0.94-1.16 |
+| mbp-linux, **trees > 1 value (default)** | **0.65** | **0.69** | **0.95** | **1.15** | **1.16-1.17** |
+| mbp-linux, trees > 16 values (only the 123-way; one round) | 0.36 | 0.37 | 0.55 | 0.59 | 0.62 |
+| Studio, Metal, switches | 1.83 | 1.90 | 2.13-2.14 | 3.04-3.09 | 3.01 |
+| Studio, trees > 8 values | 1.80-1.81 | 1.88 | 2.16 | 3.16 | 3.17 |
+| Studio, **trees > 1 value (default)** | **1.93-1.94** | **2.01-2.02** | **2.26-2.27** | **3.11** | **3.11-3.12** |
+| win, D3D12 (DXC), **switches (default)** | 3.85-3.86 | 4.08-4.09 | 5.27-5.30 | 6.29-6.31 | 5.44-6.09 |
+| win, trees > 1 value | 3.87 | 4.05-4.07 | 4.69-5.09 | 6.44-6.45 | 5.61 |
+
+Mesa: 1.6-1.9x on every workload, and the
+small switches matter as much as the 123-way one: trees on that one alone change nothing, and
+each lower cut-off helps. Linux is still 2.4-2.9x behind the Studio (0.69 vs 2.01), down from
+5x; the straight-line micro loops are 1.1-2.2x apart, the rest is likely code size (i-cache).
+Metal: 3-6% faster with trees everywhere, slightly slower with trees on only the large switches.
+D3D12: no change beyond noise, so it stays off there.
+
+Pipeline builds (pc_cpu `main`): Mesa cold (`MESA_SHADER_CACHE_DISABLE=true`, empty eacp cache)
+11.5 s with switches, 14.1 s with trees; cached 35-40 ms either way. Metal cold 1.35 s with trees
+(1.1 s before); cached < 10 ms. DXC + driver cold 226-244 s with trees (139-257 s before); warm
+(DXC compiles every launch, the driver caches) 18-20 s against 13.5-14.5 s. Recorded MSL grows
+353 KB -> 431 KB, GLSL 340 KB -> 417 KB (mostly nesting indentation).
+
+**An eacp equivalent (proposal; eacp not modified).** The same transform belongs in eacp's
+shader graph, where every user and every Mesa driver gets it:
+
+- Where: lower `switchOn` in the GLSL (Vulkan) emitter, or as a graph pass before emission
+  gated per backend, keeping MSL/HLSL as they are unless measured (Metal gains a few percent).
+- How: the switch node already holds its clauses as bodies and int64 case values. Snapshot the
+  selector in a temporary, build the sorted segment list (ranges, default in the gaps), emit
+  nested `if (sel < k) {...} else {...}`, and for clause bodies reached from several leaves either
+  emit them once behind a clause-number temporary (as above) or, since GLSL has no goto, inline
+  them when they are small.
+- Semantics to keep: a `breakLoop()` inside a clause must still leave the enclosing loop (inside
+  an `if` it does naturally, unlike inside a GLSL `switch`), `returnEarly()` unchanged; eacp's
+  switches have no fallthrough, so no extra state is needed.
+- Knob: a device or pipeline option (`switchLowering = native | tree`, with a minimum case
+  count), defaulting to tree on Vulkan; eacp could pick it per driver from
+  `VkPhysicalDeviceDriverProperties` (Mesa drivers: Honeykrisp, RADV, ANV, NVK, Turnip) since
+  proprietary Vulkan drivers may keep jump tables.
+- Test: an eacp GPU test that a 256-case `switchOn` and its tree form produce identical results
+  for all selector values, including negatives, gaps and default, on every backend.
+
+Upstream Mesa: `vtn_handle_switch` (spirv_to_nir) emits one `if` per case; a binary-search
+lowering there for switches past ~8 cases would fix every SPIR-V producer.
+
 ## The app (`PcShader --smoke`)
 
 Runs over ssh on the Studio (it opens its window on the logged-in desktop). orch/async-dxc,
