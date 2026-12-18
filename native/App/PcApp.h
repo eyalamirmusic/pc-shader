@@ -51,7 +51,9 @@ private:
     Machine machine;
     std::unique_ptr<AudioOutput> audio;
 
-    eacp::Graphics::Window window;
+    // The view before the window, as in eacp's own apps: the window is torn
+    // down first, while its content view still exists.
     PcView view;
+    eacp::Graphics::Window window;
 };
 } // namespace PcShader
