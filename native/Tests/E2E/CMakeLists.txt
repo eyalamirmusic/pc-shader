@@ -7,8 +7,11 @@
 #
 # Labels: e2e on all; asm on the test/*.asm programs; perf on tests whose
 # criteria are wall-clock speeds (they fail while the interpreter is slower
-# than the web version's JIT); slow on tests that run minutes; mouse on those
-# that need the guest mouse.
+# than the web version's JIT); slow on tests that run minutes even on a fast
+# box; mouse and speaker on those that need the guest mouse or PC speaker PCM.
+#
+# Each test is its own process and prepares the kernels again: about 150 s
+# with DXC on Windows (no pipeline cache yet), milliseconds elsewhere.
 #
 # bin/*.bin are test/*.asm assembled with `nasm -f bin` (NASM 3.02), committed
 # because nasm is only on some boxes. Where nasm is found, e2e.asm-up-to-date
@@ -40,9 +43,9 @@ function(pcshader_e2e name timeout labels)
 endfunction()
 
 pcshader_e2e(boot 1200 "" boot)
-pcshader_e2e(cputest 1800 "slow" cputest)
-pcshader_e2e(pcm 1800 "slow" pcm)
-pcshader_e2e(breakout 1800 "slow;mouse" breakout)
+pcshader_e2e(cputest 1800 "" cputest)
+pcshader_e2e(pcm 1800 "speaker" pcm)
+pcshader_e2e(breakout 1800 "mouse" breakout)
 pcshader_e2e(startup 300 "perf" startup)
 pcshader_e2e(wolf 1500 "perf;slow" wolf)
 
