@@ -207,7 +207,7 @@ class Translation:
 # -- the translator --------------------------------------------------------------
 class Translator:
     def __init__(self, sources, module_name, namespace="PcShader::Generated",
-                 robust=False, keep_going=False, switch_tree_floor=4):
+                 robust=False, keep_going=False, switch_tree_floor=1):
         """sources: list of (file name, text). They are concatenated, as
         main.js concatenates speaker.wgsl after pc_cpu.wgsl."""
         self.module_name = module_name

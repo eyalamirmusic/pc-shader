@@ -70,13 +70,14 @@ inline Int wgslShr(const Int& a, const UInt& amount)
 #endif
 #endif
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4996) // getenv
+#endif
 inline unsigned& switchTreeMinimum()
 {
     static unsigned minimum = []
     {
-#ifdef _MSC_VER
-#pragma warning(suppress : 4996)
-#endif
         const char* text = std::getenv("WGSL2EDSL_SWITCH_TREE");
         if (text != nullptr && *text != 0)
             return unsigned(std::strtoul(text, nullptr, 10));
@@ -84,6 +85,9 @@ inline unsigned& switchTreeMinimum()
     }();
     return minimum;
 }
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 inline bool switchTree(unsigned caseValues)
 {

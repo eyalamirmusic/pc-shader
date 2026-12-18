@@ -7797,23 +7797,101 @@ struct PcCpu final : ComputeProgram
                 write(st, Layout::PcState::floppy_sectors, inp[Layout::InputFrame::floppy_bytes] / 0x200u);
                 write(st, Layout::PcState::floppy_heads, unsignedInteger(2u));
                 write(st, Layout::PcState::floppy_cyls, select(st[Layout::PcState::floppy_sectors] == 0x2D0u, unsignedInteger(40u), unsignedInteger(80u)));
-                switchOn(st[Layout::PcState::floppy_sectors],
-                    caseOf({720, 1440}, [&]
+                {
+                    auto clause1 = [&]
                     {
                         write(st, Layout::PcState::floppy_spt, unsignedInteger(9u));
-                    }),
-                    caseOf(2400, [&]
+                    };
+                    auto clause2 = [&]
                     {
                         write(st, Layout::PcState::floppy_spt, unsignedInteger(15u));
-                    }),
-                    caseOf(5760, [&]
+                    };
+                    auto clause3 = [&]
                     {
                         write(st, Layout::PcState::floppy_spt, unsignedInteger(36u));
-                    }),
-                    defaultCase([&]
+                    };
+                    auto clause4 = [&]
                     {
                         write(st, Layout::PcState::floppy_spt, unsignedInteger(18u));
-                    }));
+                    };
+                    if (switchTree(4u))
+                    {
+                        auto sel5 = var(st[Layout::PcState::floppy_sectors]);
+                        ifThen(sel5.get() < 1441u,
+                            [&]
+                            {
+                                ifThen(sel5.get() < 721u,
+                                    [&]
+                                    {
+                                        ifThen(sel5.get() < 720u,
+                                            [&]
+                                            {
+                                                clause4();
+                                            },
+                                            [&]
+                                            {
+                                                clause1();
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel5.get() < 1440u,
+                                            [&]
+                                            {
+                                                clause4();
+                                            },
+                                            [&]
+                                            {
+                                                clause1();
+                                            });
+                                    });
+                            },
+                            [&]
+                            {
+                                ifThen(sel5.get() < 2401u,
+                                    [&]
+                                    {
+                                        ifThen(sel5.get() < 2400u,
+                                            [&]
+                                            {
+                                                clause4();
+                                            },
+                                            [&]
+                                            {
+                                                clause2();
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel5.get() < 5760u,
+                                            [&]
+                                            {
+                                                clause4();
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel5.get() < 5761u,
+                                                    [&]
+                                                    {
+                                                        clause3();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        clause4();
+                                                    });
+                                            });
+                                    });
+                            });
+                    }
+                    else
+                    {
+                        switchOn(st[Layout::PcState::floppy_sectors],
+                            caseOf({720, 1440}, [&] { clause1(); }),
+                            caseOf(2400, [&] { clause2(); }),
+                            caseOf(5760, [&] { clause3(); }),
+                            defaultCase([&] { clause4(); }));
+                    }
+                }
                 write(st, Layout::PcState::hdd_sectors, inp[Layout::InputFrame::hdd_bytes] / 0x200u);
                 write(st, Layout::PcState::hdd_spt, unsignedInteger(63u));
                 write(st, Layout::PcState::hdd_heads, unsignedInteger(16u));
