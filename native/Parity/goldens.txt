@@ -11,10 +11,10 @@ vga_text80_blink_mouse.vram.bin 020a769377ac61fc
 vga_text80_blink_mouse.golden.bin 76014c0e8698c896
 vga_text80_fonts.state.bin 06a287d510170628
 vga_text80_fonts.vram.bin b62c61699117993b
-vga_text80_fonts.golden.bin f26fc7da23fe3ec3
+vga_text80_fonts.golden.bin f9c57f6a80e486fd
 vga_text80_crt.state.bin 8fea0aa249a7085d
 vga_text80_crt.vram.bin 757d45363c29c6e9
-vga_text80_crt.golden.bin 33b7ca12b4c00e08
+vga_text80_crt.golden.bin ed1dfdd6f81a6795
 vga_text80_tube.state.bin 02dc7da4d0035f67
 vga_text80_tube.vram.bin abff97c63dc13f01
 vga_text80_tube.golden.bin 0321eedef80da37d

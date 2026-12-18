@@ -16,14 +16,14 @@
   },
   {
    "name": "text80_fonts",
-   "width": 720,
-   "height": 400,
+   "width": 1280,
+   "height": 800,
    "crt_effect": 0
   },
   {
    "name": "text80_crt",
-   "width": 800,
-   "height": 600,
+   "width": 1280,
+   "height": 800,
    "crt_effect": 1
   },
   {
