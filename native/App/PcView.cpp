@@ -3,6 +3,7 @@
 #include <KeyMap.h>
 
 #include <eacp/Core/App/App.h>
+#include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Graphics/Window/Window.h>
 
 #include <chrono>
@@ -40,14 +41,48 @@ std::uint32_t buttonBit(Graphics::MouseButton button)
 PcView::PcView(Machine& machineToUse, AudioOutput* audioToUse)
     : machine(machineToUse)
     , audio(audioToUse)
+    , crt(sampleCount())
 {
     setContinuous(true);
     setHandlesMouseEvents(true);
     setGrabsFocusOnMouseDown(true);
     setAcceptsFileDrops(true);
+}
 
-    shader.setVertices(screenQuad);
-    shader.prepare(sampleCount());
+void PcView::snapshotAfter(int frames, std::string path)
+{
+    snapshotFrames = frames;
+    snapshotPath = std::move(path);
+    Threads::callAfter(Time::MS {10000}, [this] { takeSnapshot(); });
+}
+
+void PcView::takeSnapshot()
+{
+    if (snapshotFrames < 0)
+        return;
+
+    snapshotFrames = -1;
+    auto image = renderToImage(1.f);
+    auto ok = static_cast<bool>(image);
+
+    if (ok)
+        image.save(snapshotPath);
+
+    std::printf("pc-shader crt-snapshot: %s %dx%d after %d refreshes -> %s\n", ok ? "rendered" : "FAILED",
+                ok ? image.width() : 0, ok ? image.height() : 0, snapshotCount, snapshotPath.c_str());
+    std::fflush(stdout);
+    Apps::quit(ok ? 0 : 1);
+}
+
+void PcView::degauss()
+{
+    crt.degauss(nowMs() / 1000.0);
+}
+
+Graphics::Point PcView::viewSize() const
+{
+    auto bounds = getLocalBounds();
+    return {bounds.w, bounds.h};
 }
 
 void PcView::update(Threads::FrameTime)
@@ -56,6 +91,12 @@ void PcView::update(Threads::FrameTime)
     machine.frame(audio && audio->isRunning());
 
     reportStatus();
+
+    if (snapshotFrames >= 0 && ++snapshotCount >= snapshotFrames)
+    {
+        takeSnapshot();
+        return;
+    }
 
     if (smokeFrames >= 0 && smokeStart == 0)
         smokeStart = nowMs();
@@ -105,21 +146,38 @@ void PcView::reportStatus()
 
 void PcView::render(GPU::Frame& frame)
 {
+    crt.setCaptured(captured);
+    crt.setMuted(!audio || audio->isMuted());
+
+    if (auto* window = getWindow())
+        crt.setFlat(window->isFullScreen());
+
+    auto source = CrtSource {};
+
 #if PCSHADER_HAS_KERNELS
     if (gpuCore)
     {
-        auto bounds = getLocalBounds();
-        gpuCore->setView({bounds.w * backingScale(), bounds.h * backingScale(), 1u, 0u});
-        auto pass = frame.beginPass({Graphics::Color {0.f, 0.f, 0.f}});
-        gpuCore->drawScreen(pass);
-        return;
-    }
-#endif
+        // vga_render draws 640 x 480 for the scene, the active rows in alpha.
+        auto& target = crt.vgaTarget();
+        gpuCore->setView({float(CrtScene::vgaWidth), float(CrtScene::vgaHeight), 2u, 0u});
 
-    drawFramebuffer(frame);
+        {
+            auto pass = frame.beginPass(target, {Graphics::Color {0.f, 0.f, 0.f}});
+            gpuCore->drawScreen(pass);
+        }
+
+        source = {&target, CrtScene::vgaWidth, CrtScene::vgaHeight};
+    }
+    else
+#endif
+    {
+        source = uploadFramebuffer();
+    }
+
+    crt.render(frame, source, nowMs() / 1000.0);
 }
 
-void PcView::drawFramebuffer(GPU::Frame& frame)
+CrtSource PcView::uploadFramebuffer()
 {
     auto* fb = machine.core().framebuffer();
 
@@ -131,7 +189,6 @@ void PcView::drawFramebuffer(GPU::Frame& frame)
             descriptor.width = fb->width;
             descriptor.height = fb->height;
             screen.emplace(GPU::Device::shared().makeTexture(descriptor, fb->rgba.data()));
-            shader.image = *screen;
         }
         else
         {
@@ -141,10 +198,10 @@ void PcView::drawFramebuffer(GPU::Frame& frame)
         screenVersion = fb->version;
     }
 
-    auto pass = frame.beginPass({Graphics::Color {0.f, 0.f, 0.f}});
+    if (!screen)
+        return {};
 
-    if (screen)
-        pass.draw(shader);
+    return {&*screen, screen->width(), screen->height()};
 }
 
 // ---- Keys ------------------------------------------------------------------
@@ -209,7 +266,22 @@ void PcView::mouseDown(const Graphics::MouseEvent& event)
 
     if (!captured)
     {
-        // The first click captures; it is not a click in the guest (main.js).
+        if (event.button != Graphics::MouseButton::Left)
+            return;
+
+        // A bezel key sinks while held, and acts when released over it.
+        if (auto button = crt.buttonAt(event.pos, viewSize()))
+        {
+            heldButton = button;
+            crt.press(*button, nowMs() / 1000.0);
+            onKeySound(materialOf(*button), false);
+            return;
+        }
+
+        // A click on the screen captures; it is not a click in the guest (main.js).
+        if (!crt.screenContains(event.pos, viewSize()))
+            return;
+
         if (auto* window = getWindow())
         {
             window->setMouseLocked(true);
@@ -224,6 +296,19 @@ void PcView::mouseDown(const Graphics::MouseEvent& event)
 
 void PcView::mouseUp(const Graphics::MouseEvent& event)
 {
+    if (heldButton)
+    {
+        auto button = *heldButton;
+        heldButton.reset();
+        crt.release();
+        onKeySound(materialOf(button), true);
+
+        if (crt.buttonAt(event.pos, viewSize()) == button)
+            onButton(button);
+
+        return;
+    }
+
     machine.input().mouseButton(buttonBit(event.button), false);
 }
 

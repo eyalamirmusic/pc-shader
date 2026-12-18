@@ -6,6 +6,9 @@
 // Command line:
 //   --smoke [N]   run N display refreshes (default 120), print a line, quit
 //   --no-audio    no audio device; the emulator runs on the wall clock
+//   --crt-snapshot PATH [N]
+//                 after N refreshes (default 60), render the monitor scene to
+//                 the PNG at PATH and quit
 
 #include "AudioOutput.h"
 #include "PcView.h"
@@ -19,6 +22,7 @@
 #include <eacp/Graphics/Window/Window.h>
 
 #include <memory>
+#include <string>
 
 namespace PcShader
 {
@@ -26,6 +30,8 @@ struct Options
 {
     int smokeFrames = -1;
     bool audio = true;
+    std::string snapshotPath;
+    int snapshotFrames = 60;
 
     static Options fromCommandLine();
 };
@@ -41,7 +47,8 @@ private:
     void buildMenus();
     void chooseDisk(Drive drive);
     void saveDisk(Drive drive);
-    void pressButton(int material);
+    void pressButton(int material, bool released = false);
+    void bezelButton(CrtButton button);
     void degauss();
 
     Options options = Options::fromCommandLine();
