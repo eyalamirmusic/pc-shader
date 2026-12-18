@@ -1,0 +1,93 @@
+<!doctype html>
+<!--
+  pc-shader on the EDSL, in the browser: the native app (native/App) built with
+  eacp's web target (native/App/Web/Web.cmake). Served by scripts/serve-web.mjs,
+  which sends the cross-origin isolation headers this THREADS build needs.
+
+  Query parameters: arg=<argument>, one per command-line argument
+  (e.g. ?arg=--no-audio, ?arg=--smoke&arg=600).
+-->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>pc-shader</title>
+    <link rel="icon" href="data:,">
+    <style>
+        html, body {
+            margin: 0;
+            height: 100%;
+            background: #000;
+            color: #9c9;
+            font: 14px/1.4 ui-monospace, Menlo, Consolas, monospace;
+            overflow: hidden;
+        }
+
+        #canvas {
+            display: block;
+            width: 100vw !important;
+            height: 100vh !important;
+            outline: none;
+        }
+
+        #message {
+            position: fixed;
+            left: 0;
+            right: 0;
+            top: 40%;
+            text-align: center;
+            pointer-events: none;
+            white-space: pre-line;
+        }
+    </style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="message">Loading pc-shader...</div>
+<script>
+    "use strict";
+
+    const message = document.getElementById("message");
+
+    function show(text) {
+        message.textContent = text;
+    }
+
+    function blocked() {
+        if (!("gpu" in navigator))
+            return "This browser has no WebGPU (navigator.gpu).";
+
+        if (!self.crossOriginIsolated)
+            return "The page is not cross-origin isolated: serve it with\n"
+                   + "Cross-Origin-Opener-Policy: same-origin and\n"
+                   + "Cross-Origin-Embedder-Policy: require-corp\n"
+                   + "(node scripts/serve-web.mjs).";
+
+        return "";
+    }
+
+    const args = new URLSearchParams(location.search).getAll("arg");
+
+    var Module = {
+        canvas: document.getElementById("canvas"),
+        arguments: args,
+        print: (text) => console.log(text),
+        printErr: (text) => console.error(text),
+        onRuntimeInitialized: () => show(""),
+        onAbort: (what) => show("pc-shader stopped: " + what),
+        onExit: (code) => show("pc-shader exited (" + code + ")"),
+    };
+
+    const why = blocked();
+
+    if (why) {
+        show(why);
+    } else {
+        const script = document.createElement("script");
+        script.src = "PcShader.js";
+        script.onerror = () => show("Could not load PcShader.js");
+        document.body.appendChild(script);
+    }
+</script>
+</body>
+</html>

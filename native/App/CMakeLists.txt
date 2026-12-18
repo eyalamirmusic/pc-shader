@@ -1,6 +1,16 @@
 # PcShader, the app (PcApp.h).
 
-eacp_add_app(PcShader
+# On the web (Emscripten) the app is an eacp THREADS executable, so
+# MakeASound's device callback runs on an AudioWorklet thread; the page must
+# then be cross-origin isolated (Web/Web.cmake, scripts/build-web.sh).
+# Elsewhere THREADS is ignored.
+set(PCSHADER_WEB_APP_OPTIONS "")
+
+if (EMSCRIPTEN)
+    set(PCSHADER_WEB_APP_OPTIONS THREADS)
+endif ()
+
+eacp_add_app(PcShader ${PCSHADER_WEB_APP_OPTIONS}
         Main.cpp
         Headless.h Headless.cpp
         PcApp.h PcApp.cpp
@@ -48,6 +58,10 @@ res_embed_add(PcShader
         CATEGORY PcShader)
 
 set_target_properties(PcShader PROPERTIES MACOSX_BUNDLE TRUE)
+
+if (EMSCRIPTEN)
+    include(Web/Web.cmake)
+endif ()
 
 eacp_set_gui_subsystem(PcShader)
 set_default_target_setting(PcShader)

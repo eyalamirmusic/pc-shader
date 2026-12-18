@@ -50,6 +50,11 @@ bool GpuCore::prepare(std::string& error)
             error = "could not allocate the readback buffers";
             return false;
         }
+
+#ifdef __EMSCRIPTEN__
+        slot.webReadback = std::make_unique<WebReadback>(device, readbackPcm + audioBufBytes);
+        slot.webReadback->setOnReady([this] { poll(); });
+#endif
     }
 
     return kernels->prepare(gpuBuffers, error);
@@ -159,6 +164,11 @@ void GpuCore::submit(const PacketRequest& request, PacketDone done)
     slot.done = std::move(done);
     commands.submit();
     ++pendingCount;
+
+#ifdef __EMSCRIPTEN__
+    if (slot.hasReport || slot.pcmFloats > 0)
+        slot.webReadback->request(*slot.readback, readbackPcm + std::int64_t {slot.pcmFloats} * 4);
+#endif
 }
 
 void GpuCore::deliverOldest()
@@ -169,6 +179,22 @@ void GpuCore::deliverOldest()
 
     auto result = PacketResult {};
 
+#ifdef __EMSCRIPTEN__
+    auto& web = *slot.webReadback;
+
+    if (slot.hasReport)
+        result.hasReport = web.read(&result.report, sizeof(Report), readbackReport);
+
+    if (slot.pcmFloats > 0)
+    {
+        result.pcm.resize(slot.pcmFloats);
+
+        if (!web.read(result.pcm.data(), std::int64_t {slot.pcmFloats} * 4, readbackPcm))
+            result.pcm.clear();
+    }
+
+    web.release();
+#else
     if (slot.hasReport)
     {
         result.hasReport = true;
@@ -183,6 +209,7 @@ void GpuCore::deliverOldest()
                       std::int64_t {slot.pcmFloats} * 4,
                       readbackPcm);
     }
+#endif
 
     auto done = std::move(slot.done);
     slot.done = {};
@@ -194,9 +221,21 @@ void GpuCore::deliverOldest()
         done(std::move(result));
 }
 
+bool GpuCore::oldestComplete() const
+{
+    auto& slot = slots[static_cast<std::size_t>(oldest)];
+
+#ifdef __EMSCRIPTEN__
+    if (slot.hasReport || slot.pcmFloats > 0)
+        return slot.webReadback->ready();
+#endif
+
+    return slot.commands->isComplete();
+}
+
 void GpuCore::poll()
 {
-    while (pendingCount > 0 && slots[static_cast<std::size_t>(oldest)].commands->isComplete())
+    while (pendingCount > 0 && oldestComplete())
         deliverOldest();
 }
 
@@ -241,6 +280,12 @@ std::string GpuCore::textScreen()
 
 std::optional<GuestStatus> GpuCore::guestStatus()
 {
+#ifdef __EMSCRIPTEN__
+    // A blocking read, which the web refuses outside main() (WebReadback.h).
+    return std::nullopt;
+#endif
+
+
     auto layout = kernels->stateLayout();
     auto last = std::max({layout.cs, layout.ip, layout.halted, layout.cyclesLo,
                           layout.instructionsLo, layout.instructionsHi});
