@@ -20,6 +20,8 @@ struct WebReadback::State
     bool requested = false;
     bool done = false;
     bool mapped = false;
+    const std::uint8_t* bytes = nullptr; // the mapped range, once taken
+    std::function<void()> onReady;
 };
 
 namespace
@@ -49,7 +51,13 @@ WebReadback::WebReadback(eacp::GPU::Device& device, std::int64_t capacity)
 
 WebReadback::~WebReadback()
 {
+    state->onReady = nullptr;
     release();
+}
+
+void WebReadback::setOnReady(std::function<void()> callback)
+{
+    state->onReady = std::move(callback);
 }
 
 void WebReadback::request(const eacp::GPU::Buffer& source, std::int64_t bytes)
@@ -110,6 +118,10 @@ void WebReadback::request(const eacp::GPU::Buffer& source, std::int64_t bytes)
 
                                  shared->mapped = status == wgpu::MapAsyncStatus::Success;
                                  shared->done = true;
+
+                                 // A copy: the callback may replace it.
+                                 if (auto ready = shared->onReady)
+                                     ready();
                              });
 }
 
@@ -129,13 +141,16 @@ bool WebReadback::read(void* dst, std::int64_t bytes, std::int64_t offset) const
     if (start + count > state->length)
         return false;
 
-    const auto* mapped = static_cast<const std::uint8_t*>(
-        state->mappable.GetConstMappedRange(0, static_cast<std::size_t>(state->length)));
+    // WebGPU hands out a mapped range once: a second getMappedRange over the
+    // same bytes fails. So the whole copy is taken on the first read.
+    if (state->bytes == nullptr)
+        state->bytes = static_cast<const std::uint8_t*>(
+            state->mappable.GetConstMappedRange(0, static_cast<std::size_t>(state->length)));
 
-    if (mapped == nullptr)
+    if (state->bytes == nullptr)
         return false;
 
-    std::memcpy(dst, mapped + start, static_cast<std::size_t>(count));
+    std::memcpy(dst, state->bytes + start, static_cast<std::size_t>(count));
     return true;
 }
 
@@ -144,8 +159,10 @@ void WebReadback::release()
     if (state->requested && state->done && state->mapped)
         state->mappable.Unmap();
 
-    // A map still pending is left to finish: its buffer is not requested
-    // again until it has (GpuCore only reuses a slot it delivered).
+    state->bytes = nullptr;
+
+    // A map still pending is left to finish, and stays `requested`: the next
+    // request() then takes a fresh buffer rather than map this one twice.
     if (state->done || !state->requested)
     {
         state->requested = false;

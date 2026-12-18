@@ -19,6 +19,7 @@
 #include <eacp/GPU/GPU.h>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 
 namespace PcShader
@@ -47,6 +48,13 @@ public:
 
     // Unmaps, so the buffer can take the next request.
     void release();
+
+    // Called on the page's thread as soon as a requested copy is mapped (or
+    // its map failed), from the browser's callback: GpuCore delivers the
+    // packet then, so its completion time is the GPU's and not the next
+    // animation frame's (main.js reads its readbacks the same way). Never
+    // called once this WebReadback is gone.
+    void setOnReady(std::function<void()> callback);
 
 private:
     struct State;

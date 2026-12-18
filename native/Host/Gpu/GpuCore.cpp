@@ -53,6 +53,7 @@ bool GpuCore::prepare(std::string& error)
 
 #ifdef __EMSCRIPTEN__
         slot.webReadback = std::make_unique<WebReadback>(device, readbackPcm + audioBufBytes);
+        slot.webReadback->setOnReady([this] { poll(); });
 #endif
     }
 
