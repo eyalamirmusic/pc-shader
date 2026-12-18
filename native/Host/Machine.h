@@ -52,6 +52,7 @@ public:
     EmulatorCore& core() { return core_; }
 
     std::uint64_t packetsSubmitted() const { return submitted; }
+    PcmRing::Status audioStatus() const { return ring.status(); }
 
 private:
     void readAudioStatus(bool playing);

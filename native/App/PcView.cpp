@@ -57,14 +57,21 @@ void PcView::update(Threads::FrameTime)
 
     reportStatus();
 
+    if (smokeFrames >= 0 && smokeStart == 0)
+        smokeStart = nowMs();
+
     if (smokeFrames >= 0 && ++refreshes >= smokeFrames)
     {
         auto& pacer = machine.pacer();
-        std::printf("pc-shader smoke: %d refreshes, %llu packets, %lld samples to audio, "
-                    "core %s, audio %s, %.1f MHz\n",
+        auto audioStatus = machine.audioStatus();
+        std::printf("pc-shader smoke: %d refreshes in %.0f ms, %llu packets, %lld samples to audio, "
+                    "%lld played, %u underruns, core %s, audio %s, %.1f MHz\n",
                     refreshes,
+                    nowMs() - smokeStart,
                     static_cast<unsigned long long>(machine.packetsSubmitted()),
                     static_cast<long long>(pacer.submittedSamples()),
+                    static_cast<long long>(audioStatus.played),
+                    audioStatus.underruns,
                     machine.core().name().c_str(),
                     audio && audio->isRunning() ? "running" : "off",
                     pacer.guestMHz());

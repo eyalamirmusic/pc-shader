@@ -86,5 +86,6 @@ private:
     int refreshes = 0;
     int smokeFrames = -1;
     double statusTime = 0;
+    double smokeStart = 0;
 };
 } // namespace PcShader
