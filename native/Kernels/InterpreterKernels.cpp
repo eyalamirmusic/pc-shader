@@ -30,8 +30,10 @@ namespace
 {
 // The cycles per sample the kernel runs at when the host leaves the clock to
 // the GPU (auto pacing sends 0): main.js's cold_finish picks it from the
-// packet timings; until that is ported, a fixed clock, ~38 MHz emulated.
-constexpr std::uint32_t fixedAutoClock = 800;
+// packet timings; until that is ported, main.js's starting clock (80, 3.84 MHz
+// emulated). The interpreter alone sustains about 100 on an M4 Max
+// (Spike/RESULTS.md), so a faster fixed clock falls behind real time.
+constexpr std::uint32_t fixedAutoClock = autoStartCyclesPerSample;
 
 class EdslInterpreterKernels final : public InterpreterKernels
 {
