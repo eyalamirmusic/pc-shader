@@ -223,11 +223,12 @@ void PcCpuKernel::defineMemory()
 
     auto storeRamByte = [&](const UInt& address, const UInt& value)
     {
-        auto index = address >> 2u;
+        auto index = let(address >> 2u);
         auto shift = (address & 3u) * 8u;
         write(mem,
               index,
               (mem[index] & ~(u(0xFFu) << shift)) | ((value & 0xFFu) << shift));
+        storedMemWord(index);
     };
 
     physW8 = function<void(UInt, UInt)>(
@@ -287,12 +288,13 @@ void PcCpuKernel::defineMemory()
             ifThen(offset < 0xFFFFu && (address & 3u) <= 2u && address < 0xA0000u,
                    [&]
                    {
-                       auto index = address >> 2u;
+                       auto index = let(address >> 2u);
                        auto shift = (address & 3u) * 8u;
                        write(mem,
                              index,
                              (mem[index] & ~(u(0xFFFFu) << shift))
                                  | ((value & 0xFFFFu) << shift));
+                       storedMemWord(index);
                        returnEarly();
                    });
             physW8(address, value & 0xFFu);

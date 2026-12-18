@@ -23,6 +23,15 @@ void PcCpuKernel::define()
     else
         h = shared<UInt>((int) Hot::words);
 
+    if (hotStorage == HotStorage::Split)
+    {
+        hotScalars.resize(Hot::words);
+        for (auto index = 0u; index < Hot::words; ++index)
+            if (isScalarWord(index))
+                hotScalars[index] = std::make_unique<Held<Var<UInt>>>(
+                    [&] { return moduleVar(u(0u)); });
+    }
+
     defineMemory();
     defineChipset();
     defineCpu();
@@ -83,6 +92,9 @@ void PcCpuKernel::definePacket(const UInt& thread)
             setHot(Hot::ioSync, 0u);
             setHot(Hot::resetReq, 0u);
             setHot(Hot::diskCmdReq, 0u);
+            setHot(Hot::fetchWord, Hot::noFetchWord);
+            setHot(Hot::fetchW0, 0u);
+            setHot(Hot::fetchW1, 0u);
         });
 
     saveHotState = function<void()>(
@@ -244,9 +256,16 @@ void PcCpuKernel::definePacket(const UInt& thread)
                                  // the request is dropped.
                                  setHot(Hot::resetReq, 0u);
 
-                                 ifThen(hot(Hot::halted) != 0u
-                                            && picPendingIrq() == noIrq,
-                                        [&] { breakLoop(); });
+                                 // Nested, not `&&`: a call that touches
+                                 // module state is recorded as a statement
+                                 // ahead of the condition, so `&&` would run
+                                 // pic_pending_irq after every instruction.
+                                 ifThen(hot(Hot::halted) != 0u,
+                                        [&]
+                                        {
+                                            ifThen(picPendingIrq() == noIrq,
+                                                   [&] { breakLoop(); });
+                                        });
                                  ifThen(hot(Hot::ioSync) >= 2u,
                                         [&]
                                         {

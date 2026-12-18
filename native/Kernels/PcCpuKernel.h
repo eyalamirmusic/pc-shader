@@ -21,6 +21,7 @@
 #include <eacp/GPU/GPU.h>
 
 #include <memory>
+#include <vector>
 
 namespace PcShader
 {
@@ -28,16 +29,30 @@ using namespace eacp::GPU;
 
 // Where the HotState words live. WGSL keeps them in workgroup memory (Apple
 // tile memory) on purpose; Private puts them in a module-scope private array
-// (WGSL var<private>, a `thread` array on Metal) to compare.
+// (WGSL var<private>, a `thread` array on Metal) to compare. Split keeps the
+// words the code indexes at run time (registers, segments, PIT counters) in
+// workgroup memory and turns every other word into its own module-scope
+// private scalar, which the shader compiler can keep in a register.
 enum class HotStorage
 {
     Workgroup,
-    Private
+    Private,
+    Split
 };
+
+// The fastest storage per platform, measured with pc-spike --spin
+// (native/Spike/RESULTS.md): Split nearly doubles the rate on Metal and adds
+// ~25% on D3D12 (DXC, RTX 5070 Ti) but is slower on Vulkan (Mesa on Apple
+// M1); the web build is unmeasured. Elsewhere it stays Workgroup.
+#if defined(__APPLE__) || defined(_WIN32)
+inline constexpr HotStorage defaultHotStorage = HotStorage::Split;
+#else
+inline constexpr HotStorage defaultHotStorage = HotStorage::Workgroup;
+#endif
 
 struct PcCpuKernel final : ComputeProgram
 {
-    explicit PcCpuKernel(HotStorage storage = HotStorage::Workgroup);
+    explicit PcCpuKernel(HotStorage storage = defaultHotStorage);
 
     void define() override;
 
@@ -69,8 +84,27 @@ private:
     Int let(const Int& value) { return var(value).get(); }
     Bool let(const Bool& value) { return var(value).get(); }
 
+    // Split: the words that become private scalars. A word indexed at run
+    // time (hot(UInt), setHot(UInt, ...): registers, segments, PIT counters)
+    // must stay out of this set. Two more stay in workgroup memory, measured
+    // on the M4 Max (native/Spike/RESULTS.md): as a scalar, segOverride makes
+    // the Metal compiler (AGXMetalG16X) die with XPC_ERROR_CONNECTION_INTERRUPTED
+    // after ~3 minutes, and eaOff makes the kernel slower (1.43 vs 1.56 MIPS).
+    static constexpr bool isScalarWord(unsigned index)
+    {
+        return index >= Hot::ip && !(index >= Hot::pitC0 && index <= Hot::pitR2)
+               && index != Hot::segOverride && index != Hot::eaOff;
+    }
+    bool inScalar(unsigned index) const
+    {
+        return hotStorage == HotStorage::Split && index < hotScalars.size()
+               && hotScalars[index] != nullptr;
+    }
+
     UInt hot(unsigned index)
     {
+        if (inScalar(index))
+            return hotScalars[index]->value.get();
         return hotStorage == HotStorage::Private ? hotPrivate->value[(int) index] : h[index];
     }
     UInt hot(const UInt& index)
@@ -79,12 +113,14 @@ private:
     }
     void setHot(unsigned index, const UInt& value)
     {
-        if (hotStorage == HotStorage::Private)
+        if (inScalar(index))
+            hotScalars[index]->value = value;
+        else if (hotStorage == HotStorage::Private)
             hotPrivate->value.set((int) index, value);
         else
             write(h, u(index), value);
     }
-    void setHot(unsigned index, unsigned value) { setHot(u(index), u(value)); }
+    void setHot(unsigned index, unsigned value) { setHot(index, u(value)); }
     void setHot(const UInt& index, const UInt& value)
     {
         if (hotStorage == HotStorage::Private)
@@ -128,6 +164,16 @@ private:
         return hot(u(Hot::sbase) + select(override != Hot::noSegment, override, u(3u)));
     }
 
+    // A store to memory word `index`: drop the fetch window if it holds it.
+    bool fetchWindow() const { return hotStorage == HotStorage::Split; }
+    void storedMemWord(const UInt& index)
+    {
+        if (!fetchWindow())
+            return;
+        auto window = hot(Hot::fetchWord);
+        setHot(Hot::fetchWord, select(index - window < 2u, u(Hot::noFetchWord), window));
+    }
+
     static constexpr unsigned noIrq = 0xFFFFFFFFu;
 
     // A Var or PrivateArray can be neither copied nor moved, so one made by
@@ -148,6 +194,7 @@ private:
     HotStorage hotStorage;
     Shared<UInt> h; // HotState words (Hot::) in workgroup memory
     std::unique_ptr<Held<PrivateArray<UInt, (int) Hot::words>>> hotPrivate;
+    std::vector<std::unique_ptr<Held<Var<UInt>>>> hotScalars; // Split: by Hot:: index
 
     // --- Memory.cpp ---
     ShaderFunction<UInt(UInt)> vgaMemR8;
