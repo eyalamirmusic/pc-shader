@@ -17,9 +17,9 @@ struct SpeakerStep
     UInt count;
     UInt period;
     UInt level;
-    Float sample;
+    Float sample_;
 
-    EACP_SHADER_STRUCT(SpeakerStep, count, period, level, sample)
+    EACP_SHADER_STRUCT(SpeakerStep, count, period, level, sample_)
 };
 
 struct SpeakerProbe final : ComputeProgram
@@ -104,7 +104,7 @@ struct SpeakerProbe final : ComputeProgram
                 write(probe_out, (i * 4u), s.count);
                 write(probe_out, ((i * 4u) + 1u), s.period);
                 write(probe_out, ((i * 4u) + 2u), s.level);
-                write(probe_out, ((i * 4u) + 3u), asUInt(s.sample));
+                write(probe_out, ((i * 4u) + 3u), asUInt(s.sample_));
                 break;
             }
         }

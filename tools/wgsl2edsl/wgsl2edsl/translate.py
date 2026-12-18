@@ -31,6 +31,19 @@ CPP_RESERVED = {
     "template", "this", "throw", "true", "try", "typedef", "typename", "union",
     "unsigned", "using", "virtual", "void", "volatile", "while", "xor", "final",
     "override", "requires", "concept", "char8_t", "default", "small",
+    # Reserved in GLSL, HLSL or MSL: struct members and functions keep their
+    # names in the emitted source (glslang rejects a member called sample).
+    "sample", "input", "output", "buffer", "uniform", "in", "out", "inout",
+    "attribute", "centroid", "flat", "smooth", "noperspective", "patch",
+    "layout", "precision", "lowp", "mediump", "highp", "texture", "sampler",
+    "image", "filter", "common", "partition", "active", "superp", "fixed",
+    "half", "subroutine", "invariant", "precise", "coherent", "restrict",
+    "readonly", "writeonly", "resource", "packed", "cast", "interface",
+    "external", "main", "point", "line", "triangle", "linear",
+    "nointerpolation", "groupshared", "cbuffer", "tbuffer", "vector", "matrix",
+    "row_major", "column_major", "string", "technique", "pass", "dword",
+    "snorm", "unorm", "globallycoherent", "device", "thread", "threadgroup",
+    "kernel", "vertex", "fragment", "lineadj", "triangleadj",
     # EDSL vocabulary the generated code itself calls.
     "var", "select", "min", "max", "clamp", "abs", "write", "write4", "ifThen",
     "loop", "forLoop", "switchOn", "caseOf", "defaultCase", "breakLoop",
@@ -1174,6 +1187,43 @@ class Translator:
         lines += join_call("forLoop", [cond], [update, body])
         return ["{"] + indent(lines, 1) + ["}"]
 
+    def lower_switch_breaks(self, stmts, line):
+        """A break that leaves a switch clause early, which the EDSL cannot
+        spell, becomes a flag: `brk = true;`, and every statement after one
+        that may set it runs under `if (!brk)`."""
+        self.switch_break_count = getattr(self, "switch_break_count", 0) + 1
+        flag = f"wgsl2edsl_brk{self.switch_break_count}"
+        is_set = A.Ident(flag, line)
+
+        def rewrite(body):
+            out = []
+            for i, st in enumerate(body):
+                if type(st) is A.Break:
+                    out.append(A.Assign(A.Ident(flag, st.line), "=", A.Literal(True, "bool", st.line, "true"), st.line))
+                    return out
+                if not has_switch_break(st):
+                    out.append(st)
+                    continue
+                out.append(rewrite_one(st))
+                rest = body[i + 1:]
+                if rest:
+                    out.append(A.If(A.Unary("!", is_set, st.line), A.Block(rewrite(rest), st.line), None, st.line))
+                return out
+            return out
+
+        def rewrite_one(st):
+            if isinstance(st, A.Block):
+                return A.Block(rewrite(st.stmts), st.line)
+            if isinstance(st, A.If):
+                other = st.other
+                if other is not None:
+                    other = rewrite_one(other)
+                return A.If(st.cond, rewrite_one(st.then), other, st.line)
+            raise self.error("break leaving a switch clause from an unsupported statement", st.line)
+
+        decl = A.VarDecl(flag, A.TypeRef("bool", [], line), A.Literal(False, "bool", line, "false"), line)
+        return [decl] + rewrite(stmts)
+
     def switch_statement(self, s, ctx):
         sel = self.value(s.selector, ctx, None)
         sty = concrete(sel.ty)
@@ -1198,6 +1248,8 @@ class Translator:
             stmts = list(c.body.stmts)
             if stmts and type(stmts[-1]) is A.Break:
                 stmts.pop()
+            if any(has_switch_break(st) for st in stmts):
+                stmts = self.lower_switch_breaks(stmts, c.line)
             ctx.breakables.append("switch")
             body = self.lambda_block(stmts, ctx)
             ctx.breakables.pop()
@@ -2139,6 +2191,18 @@ class Translator:
         lines.append("vertexStage(vertex);")
         lines.append(f"setFragment({f['cpp']}({', '.join(f['args'])}));")
         return lines
+
+
+def has_switch_break(st):
+    """Whether st holds a plain break that targets the enclosing switch (one
+    not inside a nested loop or switch)."""
+    if type(st) is A.Break:
+        return True
+    if isinstance(st, A.Block):
+        return any(has_switch_break(s) for s in st.stmts)
+    if isinstance(st, A.If):
+        return has_switch_break(st.then) or (st.other is not None and has_switch_break(st.other))
+    return False
 
 
 def fmt_case(v, ty):

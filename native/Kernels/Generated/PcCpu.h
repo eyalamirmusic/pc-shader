@@ -446,9 +446,9 @@ struct SpeakerStep
     UInt count;
     UInt period;
     UInt level;
-    Float sample;
+    Float sample_;
 
-    EACP_SHADER_STRUCT(SpeakerStep, count, period, level, sample)
+    EACP_SHADER_STRUCT(SpeakerStep, count, period, level, sample_)
 };
 
 struct PcCpu final : ComputeProgram
@@ -477,7 +477,7 @@ struct PcCpu final : ComputeProgram
             case Entry::ColdInit:
                 return {1};
             case Entry::ColdStep:
-                return {1};
+                return {32};
             case Entry::ColdFinish:
                 return {1};
         }
@@ -5803,7 +5803,7 @@ struct PcCpu final : ComputeProgram
                 write(h, unsignedInteger(Layout::HotState::p_pit_c2), pulse.count);
                 write(h, unsignedInteger(Layout::HotState::p_pit2_period), pulse.period);
                 write(h, unsignedInteger(Layout::HotState::p_pit_o2), pulse.level);
-                auto raw_sample = var(pulse.sample);
+                auto raw_sample = var(pulse.sample_);
                 ifThen(use_bitbang_accum && ((h[Layout::HotState::p_port61] & 1u) == 0u),
                     [&]
                     {
@@ -6379,7 +6379,2539 @@ struct PcCpu final : ComputeProgram
                 return select(lf_kind >= 3u, ((af.y() & 0xFFFFFFFEu) | lf_cf_in), af.y());
             });
 
-        // UNTRANSLATED run_fast_burst: ../../shaders/pc_cpu.wgsl:3417: break leaving a switch clause before its end (the EDSL has no breakSwitch; only a trailing break is dropped)
+        auto run_fast_burst = function<UInt2(UInt, UInt)>(
+            "run_fast_burst",
+            [&](UInt frem, UInt max_insts) -> UInt2
+            {
+                auto ip = var(h[Layout::HotState::p_ip]);
+                auto flags = var(h[Layout::HotState::p_flags]);
+                auto cs_base = var(h[Layout::HotState::p_sbase + 1u]);
+                auto ss_base = h[Layout::HotState::p_sbase + 2u];
+                auto ds_base = var(h[Layout::HotState::p_sbase + 3u]);
+                auto is_m13 = (((st[Layout::PcState::vga_sr + 4u] & 8u) != 0u) && ((st[Layout::PcState::vga_sr + 2u] & 15u) == 15u)) && (((st[Layout::PcState::vga_gc + 6u] >> 2u) & 3u) <= 1u);
+                auto fcyc = var(0u);
+                auto finsts = var(0u);
+                auto lf_kind = var(0u);
+                auto lf_op = var(0u);
+                auto lf_a = var(0u);
+                auto lf_b = var(0u);
+                auto lf_res = var(0u);
+                auto lf_cf_in = var(0u);
+                loop((fcyc.get() < frem) && (finsts.get() < max_insts),
+                    [&]
+                    {
+                        ifThen(ip.get() >= 0xFFF8u,
+                            [&]
+                            {
+                                breakLoop();
+                            });
+                        auto iaddr0 = (cs_base.get() + ip.get()) & 0xFFFFFu;
+                        ifThen(((iaddr0 >= 0x9FFF8u) && (iaddr0 < 0xC0000u)) || (iaddr0 >= 0xFFFF8u),
+                            [&]
+                            {
+                                breakLoop();
+                            });
+                        auto wi0 = iaddr0 >> 2u;
+                        auto sh0 = (iaddr0 & 3u) * 8u;
+                        auto ib = var(mem[wi0]);
+                        ifThen(sh0 != 0u,
+                            [&]
+                            {
+                                ib = wgslShr(ib.get(), sh0) | wgslShl(mem[((wi0 + 1u) & 0x3FFFFu)], 32u - sh0);
+                            });
+                        auto op = var(ib.get() & 255u);
+                        auto seg_ovr = var(-1);
+                        auto pfx_len = var(0u);
+                        ifThen((((op.get() == 38u) || (op.get() == 46u)) || (op.get() == 54u)) || (op.get() == 62u),
+                            [&]
+                            {
+                                seg_ovr = toInt((op.get() >> 3u) & 3u);
+                                pfx_len = 1u;
+                                auto i1 = ((cs_base.get() + ip.get()) + 1u) & 0xFFFFFu;
+                                auto wi1 = i1 >> 2u;
+                                auto sh1 = (i1 & 3u) * 8u;
+                                ib = mem[wi1];
+                                ifThen(sh1 != 0u,
+                                    [&]
+                                    {
+                                        ib = wgslShr(ib.get(), sh1) | wgslShl(mem[((wi1 + 1u) & 0x3FFFFu)], 32u - sh1);
+                                    });
+                                op = ib.get() & 255u;
+                                ifThen((((((op.get() == 38u) || (op.get() == 46u)) || (op.get() == 54u)) || (op.get() == 62u)) || (op.get() == 240u)) || (op.get() == 242u),
+                                    [&]
+                                    {
+                                        breakLoop();
+                                    });
+                            });
+                        auto cold = var(false);
+                        auto do_alu = var(0u);
+                        auto alu_op_c = var(0u);
+                        auto alu_a = var(0u);
+                        auto alu_b = var(0u);
+                        auto wb_kind = var(0u);
+                        auto wb_dst = var(0u);
+                        {
+                            auto cases1 = SwitchCases {};
+                            cases1.add(caseOf({0, 1, 2, 3}, [&]
+                            {
+                                auto wgsl2edsl_brk1 = var(false);
+                                auto sub = op.get() & 7u;
+                                ifThen(sub < 4u,
+                                    [&]
+                                    {
+                                        auto m = (ib.get() >> 8u) & 255u;
+                                        auto mf = m >> 6u;
+                                        auto rf = (m >> 3u) & 7u;
+                                        auto rmf = m & 7u;
+                                        auto is16 = (sub & 1u) != 0u;
+                                        auto to_reg = (sub & 2u) != 0u;
+                                        alu_op_c = (op.get() >> 3u) & 7u;
+                                        do_alu = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                        auto rmv = var(0u);
+                                        auto ilen = var(2u);
+                                        auto eap = var(0u);
+                                        ifThen(mf == 3u,
+                                            [&]
+                                            {
+                                                ifThen(is16,
+                                                    [&]
+                                                    {
+                                                        rmv = h[rmf + Layout::HotState::p_regs];
+                                                    },
+                                                    [&]
+                                                    {
+                                                        rmv = fr8(rmf);
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                auto ea = f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base);
+                                                eap = (ea.x() + ea.y()) & 0xFFFFFu;
+                                                ilen = ea.z();
+                                                ifThen(is16,
+                                                    [&]
+                                                    {
+                                                        ifThen((ea.y() == 0xFFFFu) || ((((!to_reg && (alu_op_c.get() != 7u)) && (eap.get() >= 0x9FFFFu)) || ((eap.get() >= 0x9FFFFu) && (eap.get() < 0xC0000u))) || (eap.get() >= 0xFFFFFu)),
+                                                            [&]
+                                                            {
+                                                                cold = true;
+                                                                wgsl2edsl_brk1 = true;
+                                                            });
+                                                        ifThen(!wgsl2edsl_brk1.get(),
+                                                            [&]
+                                                            {
+                                                                rmv = fm_r16(eap.get());
+                                                            });
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(((!to_reg && (alu_op_c.get() != 7u)) && (eap.get() >= 0xA0000u)) || ((eap.get() >= 0xA0000u) && (eap.get() < 0xC0000u)),
+                                                            [&]
+                                                            {
+                                                                cold = true;
+                                                                wgsl2edsl_brk1 = true;
+                                                            });
+                                                        ifThen(!wgsl2edsl_brk1.get(),
+                                                            [&]
+                                                            {
+                                                                rmv = fm_r8(eap.get());
+                                                            });
+                                                    });
+                                            });
+                                        ifThen(!wgsl2edsl_brk1.get(),
+                                            [&]
+                                            {
+                                                auto rv = select(is16, h[rf + Layout::HotState::p_regs], fr8(rf));
+                                                ifThen(to_reg,
+                                                    [&]
+                                                    {
+                                                        alu_a = rv;
+                                                        alu_b = rmv.get();
+                                                        ifThen(alu_op_c.get() != 7u,
+                                                            [&]
+                                                            {
+                                                                wb_kind = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                wb_dst = rf;
+                                                            });
+                                                    },
+                                                    [&]
+                                                    {
+                                                        alu_a = rmv.get();
+                                                        alu_b = rv;
+                                                        ifThen(alu_op_c.get() != 7u,
+                                                            [&]
+                                                            {
+                                                                ifThen(mf == 3u,
+                                                                    [&]
+                                                                    {
+                                                                        wb_kind = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                        wb_dst = rmf;
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        wb_kind = select(is16, unsignedInteger(4u), unsignedInteger(3u));
+                                                                        wb_dst = eap.get();
+                                                                    });
+                                                            });
+                                                    });
+                                                ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
+                                                fcyc = fcyc.get() + 3u;
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sub < 6u,
+                                            [&]
+                                            {
+                                                auto is16 = sub == 5u;
+                                                alu_op_c = (op.get() >> 3u) & 7u;
+                                                do_alu = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                ifThen(is16,
+                                                    [&]
+                                                    {
+                                                        alu_a = h[Layout::HotState::p_regs];
+                                                        alu_b = (ib.get() >> 8u) & 0xFFFFu;
+                                                        ip = ((ip.get() + pfx_len.get()) + 3u) & 0xFFFFu;
+                                                    },
+                                                    [&]
+                                                    {
+                                                        alu_a = h[Layout::HotState::p_regs] & 255u;
+                                                        alu_b = (ib.get() >> 8u) & 255u;
+                                                        ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
+                                                    });
+                                                ifThen(alu_op_c.get() != 7u,
+                                                    [&]
+                                                    {
+                                                        wb_kind = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                        wb_dst = 0u;
+                                                    });
+                                                fcyc = fcyc.get() + 3u;
+                                            },
+                                            [&]
+                                            {
+                                                ifThen((((op.get() == 6u) || (op.get() == 14u)) || (op.get() == 22u)) || (op.get() == 30u),
+                                                    [&]
+                                                    {
+                                                        auto nsp = (h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu;
+                                                        auto p = (ss_base + nsp) & 0xFFFFFu;
+                                                        ifThen((nsp == 0xFFFFu) || (p >= 0x9FFFFu),
+                                                            [&]
+                                                            {
+                                                                cold = true;
+                                                                wgsl2edsl_brk1 = true;
+                                                            });
+                                                        ifThen(!wgsl2edsl_brk1.get(),
+                                                            [&]
+                                                            {
+                                                                fm_w16(p, h[((op.get() >> 3u) & 3u) + Layout::HotState::p_sregs]);
+                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp);
+                                                                ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
+                                                                fcyc = fcyc.get() + 4u;
+                                                            });
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen((op.get() == 7u) || (op.get() == 31u),
+                                                            [&]
+                                                            {
+                                                                auto sp = h[Layout::HotState::p_regs + 4u];
+                                                                auto p = (ss_base + sp) & 0xFFFFFu;
+                                                                ifThen(((sp == 0xFFFFu) || ((p >= 0x9FFFFu) && (p < 0xC0000u))) || (p >= 0xFFFFFu),
+                                                                    [&]
+                                                                    {
+                                                                        cold = true;
+                                                                        wgsl2edsl_brk1 = true;
+                                                                    });
+                                                                ifThen(!wgsl2edsl_brk1.get(),
+                                                                    [&]
+                                                                    {
+                                                                        auto v = fm_r16(p);
+                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (sp + 2u) & 0xFFFFu);
+                                                                        auto sr = (op.get() >> 3u) & 3u;
+                                                                        write(h, sr + Layout::HotState::p_sregs, v);
+                                                                        auto b = v << 4u;
+                                                                        write(h, sr + Layout::HotState::p_sbase, b);
+                                                                        ifThen(sr == 3u,
+                                                                            [&]
+                                                                            {
+                                                                                ds_base = b;
+                                                                            });
+                                                                        ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
+                                                                        fcyc = fcyc.get() + 4u;
+                                                                    });
+                                                            },
+                                                            [&]
+                                                            {
+                                                                cold = true;
+                                                            });
+                                                    });
+                                            });
+                                    });
+                            }));
+                            cases1.add(caseOf(4, [&]
+                            {
+                                auto idx = op.get() & 7u;
+                                alu_op_c = select(op.get() >= 72u, unsignedInteger(5u), unsignedInteger(0u));
+                                alu_a = h[idx + Layout::HotState::p_regs];
+                                alu_b = 1u;
+                                do_alu = 4u;
+                                wb_kind = 2u;
+                                wb_dst = idx;
+                                ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
+                                fcyc = fcyc.get() + 2u;
+                            }));
+                            cases1.add(caseOf(5, [&]
+                            {
+                                auto wgsl2edsl_brk2 = var(false);
+                                auto idx = op.get() & 7u;
+                                ifThen(op.get() < 88u,
+                                    [&]
+                                    {
+                                        auto nsp = (h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu;
+                                        auto p = (ss_base + nsp) & 0xFFFFFu;
+                                        ifThen((nsp == 0xFFFFu) || (p >= 0x9FFFFu),
+                                            [&]
+                                            {
+                                                cold = true;
+                                                wgsl2edsl_brk2 = true;
+                                            });
+                                        ifThen(!wgsl2edsl_brk2.get(),
+                                            [&]
+                                            {
+                                                fm_w16(p, h[idx + Layout::HotState::p_regs]);
+                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp);
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        auto sp = h[Layout::HotState::p_regs + 4u];
+                                        auto p = (ss_base + sp) & 0xFFFFFu;
+                                        ifThen(((sp == 0xFFFFu) || ((p >= 0x9FFFFu) && (p < 0xC0000u))) || (p >= 0xFFFFFu),
+                                            [&]
+                                            {
+                                                cold = true;
+                                                wgsl2edsl_brk2 = true;
+                                            });
+                                        ifThen(!wgsl2edsl_brk2.get(),
+                                            [&]
+                                            {
+                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (sp + 2u) & 0xFFFFu);
+                                                write(h, idx + Layout::HotState::p_regs, fm_r16(p));
+                                            });
+                                    });
+                                ifThen(!wgsl2edsl_brk2.get(),
+                                    [&]
+                                    {
+                                        ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
+                                        fcyc = fcyc.get() + 4u;
+                                    });
+                            }));
+                            cases1.add(caseOf(7, [&]
+                            {
+                                auto b = (ib.get() >> 8u) & 255u;
+                                ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
+                                auto taken = var(false);
+                                ifThen((op.get() == 116u) || (op.get() == 117u),
+                                    [&]
+                                    {
+                                        auto zf = select(lf_kind.get() != 0u, (lf_res.get() == 0u), ((flags.get() & F_ZF) != 0u));
+                                        taken = select(op.get() == 117u, !zf, zf);
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(lf_kind.get() != 0u,
+                                            [&]
+                                            {
+                                                flags = mat_lf(lf_kind.get(), lf_op.get(), lf_a.get(), lf_b.get(), lf_cf_in.get(), flags.get());
+                                                lf_kind = 0u;
+                                            });
+                                        taken = fast_eval_cc(op.get() & 15u, flags.get());
+                                    });
+                                ifThen(taken.get(),
+                                    [&]
+                                    {
+                                        ip = (ip.get() + select((b & 128u) != 0u, (b | 0xFF00u), b)) & 0xFFFFu;
+                                        fcyc = fcyc.get() + 6u;
+                                    },
+                                    [&]
+                                    {
+                                        fcyc = fcyc.get() + 3u;
+                                    });
+                            }));
+                            cases1.add(caseOf(8, [&]
+                            {
+                                auto wgsl2edsl_brk3 = var(false);
+                                auto m = (ib.get() >> 8u) & 255u;
+                                auto mf = m >> 6u;
+                                auto rf = (m >> 3u) & 7u;
+                                auto rmf = m & 7u;
+                                auto ilen = var(2u);
+                                auto eap = var(0u);
+                                auto eao = var(0u);
+                                ifThen(mf != 3u,
+                                    [&]
+                                    {
+                                        auto ea = f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base);
+                                        eap = (ea.x() + ea.y()) & 0xFFFFFu;
+                                        eao = ea.y();
+                                        ilen = ea.z();
+                                        auto m13_ok = is_m13 && ((((op.get() == 136u) && (eap.get() >= 0xA0000u)) && (eap.get() < 0xB0000u)) || ((((op.get() == 137u) && (eao.get() != 0xFFFFu)) && (eap.get() >= 0xA0000u)) && (eap.get() <= 0xAFFFEu)));
+                                        ifThen(((op.get() != 141u) && !m13_ok) && (((eao.get() == 0xFFFFu) || ((eap.get() >= 0x9FFFFu) && (eap.get() < 0xC0000u))) || (eap.get() >= 0xFFFFFu)),
+                                            [&]
+                                            {
+                                                cold = true;
+                                                wgsl2edsl_brk3 = true;
+                                            });
+                                    });
+                                ifThen(!wgsl2edsl_brk3.get(),
+                                    [&]
+                                    {
+                                        ifThen((op.get() >= 136u) && (op.get() <= 139u),
+                                            [&]
+                                            {
+                                                auto is16 = (op.get() & 1u) != 0u;
+                                                auto to_reg = (op.get() & 2u) != 0u;
+                                                ifThen(to_reg,
+                                                    [&]
+                                                    {
+                                                        auto v = var(0u);
+                                                        ifThen(mf == 3u,
+                                                            [&]
+                                                            {
+                                                                ifThen(is16,
+                                                                    [&]
+                                                                    {
+                                                                        v = h[rmf + Layout::HotState::p_regs];
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        v = fr8(rmf);
+                                                                    });
+                                                            },
+                                                            [&]
+                                                            {
+                                                                ifThen(is16,
+                                                                    [&]
+                                                                    {
+                                                                        v = fm_r16(eap.get());
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        v = fm_r8(eap.get());
+                                                                    });
+                                                            });
+                                                        ifThen(is16,
+                                                            [&]
+                                                            {
+                                                                write(h, rf + Layout::HotState::p_regs, v.get());
+                                                            },
+                                                            [&]
+                                                            {
+                                                                fw8(rf, v.get());
+                                                            });
+                                                    },
+                                                    [&]
+                                                    {
+                                                        auto v = select(is16, h[rf + Layout::HotState::p_regs], fr8(rf));
+                                                        ifThen(mf == 3u,
+                                                            [&]
+                                                            {
+                                                                ifThen(is16,
+                                                                    [&]
+                                                                    {
+                                                                        write(h, rmf + Layout::HotState::p_regs, v);
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        fw8(rmf, v);
+                                                                    });
+                                                            },
+                                                            [&]
+                                                            {
+                                                                ifThen(((is_m13 && (eap.get() >= 0xA0000u)) && (eap.get() < 0xB0000u)) && (!is16 || (eap.get() <= 0xAFFFEu)),
+                                                                    [&]
+                                                                    {
+                                                                        ifThen(is16,
+                                                                            [&]
+                                                                            {
+                                                                                fvga13_w16(eap.get() - 0xA0000u, v);
+                                                                            },
+                                                                            [&]
+                                                                            {
+                                                                                fvga13_w8(eap.get() - 0xA0000u, v);
+                                                                            });
+                                                                        write(h, unsignedInteger(Layout::HotState::p_3da_polls), unsignedInteger(0u));
+                                                                        write(h, unsignedInteger(Layout::HotState::p_idle_polls), unsignedInteger(0u));
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        ifThen((is16 && (eap.get() >= 0x9FFFFu)) || (!is16 && (eap.get() >= 0xA0000u)),
+                                                                            [&]
+                                                                            {
+                                                                                cold = true;
+                                                                                wgsl2edsl_brk3 = true;
+                                                                            });
+                                                                        ifThen(!wgsl2edsl_brk3.get(),
+                                                                            [&]
+                                                                            {
+                                                                                ifThen(is16,
+                                                                                    [&]
+                                                                                    {
+                                                                                        fm_w16(eap.get(), v);
+                                                                                    },
+                                                                                    [&]
+                                                                                    {
+                                                                                        fm_w8(eap.get(), v);
+                                                                                    });
+                                                                            });
+                                                                    });
+                                                            });
+                                                    });
+                                                ifThen(!wgsl2edsl_brk3.get(),
+                                                    [&]
+                                                    {
+                                                        ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
+                                                        fcyc = fcyc.get() + 3u;
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(op.get() <= 131u,
+                                                    [&]
+                                                    {
+                                                        auto is16 = (op.get() & 1u) != 0u;
+                                                        auto imml = select(op.get() == 129u, unsignedInteger(2u), unsignedInteger(1u));
+                                                        alu_op_c = rf;
+                                                        do_alu = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                        ifThen(((mf != 3u) && (alu_op_c.get() != 7u)) && ((is16 && (eap.get() >= 0x9FFFFu)) || (!is16 && (eap.get() >= 0xA0000u))),
+                                                            [&]
+                                                            {
+                                                                cold = true;
+                                                                wgsl2edsl_brk3 = true;
+                                                            });
+                                                        ifThen(!wgsl2edsl_brk3.get(),
+                                                            [&]
+                                                            {
+                                                                auto imm = var(0u);
+                                                                ifThen((ilen.get() + imml) <= 4u,
+                                                                    [&]
+                                                                    {
+                                                                        imm = wgslShr(ib.get(), ilen.get() * 8u) & select(imml == 2u, unsignedInteger(0xFFFFu), unsignedInteger(255u));
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        auto ima = (((cs_base.get() + ip.get()) + pfx_len.get()) + ilen.get()) & 0xFFFFFu;
+                                                                        ifThen(imml == 2u,
+                                                                            [&]
+                                                                            {
+                                                                                imm = fm_r16(ima);
+                                                                            },
+                                                                            [&]
+                                                                            {
+                                                                                imm = fm_r8(ima);
+                                                                            });
+                                                                    });
+                                                                ifThen(op.get() == 131u,
+                                                                    [&]
+                                                                    {
+                                                                        imm = select((imm.get() & 128u) != 0u, (imm.get() | 0xFF00u), imm.get());
+                                                                    });
+                                                                alu_b = imm.get();
+                                                                ifThen(mf == 3u,
+                                                                    [&]
+                                                                    {
+                                                                        ifThen(is16,
+                                                                            [&]
+                                                                            {
+                                                                                alu_a = h[rmf + Layout::HotState::p_regs];
+                                                                            },
+                                                                            [&]
+                                                                            {
+                                                                                alu_a = fr8(rmf);
+                                                                            });
+                                                                        ifThen(alu_op_c.get() != 7u,
+                                                                            [&]
+                                                                            {
+                                                                                wb_kind = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                                wb_dst = rmf;
+                                                                            });
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        ifThen(is16,
+                                                                            [&]
+                                                                            {
+                                                                                alu_a = fm_r16(eap.get());
+                                                                            },
+                                                                            [&]
+                                                                            {
+                                                                                alu_a = fm_r8(eap.get());
+                                                                            });
+                                                                        ifThen(alu_op_c.get() != 7u,
+                                                                            [&]
+                                                                            {
+                                                                                wb_kind = select(is16, unsignedInteger(4u), unsignedInteger(3u));
+                                                                                wb_dst = eap.get();
+                                                                            });
+                                                                    });
+                                                                ip = (((ip.get() + pfx_len.get()) + ilen.get()) + imml) & 0xFFFFu;
+                                                                fcyc = fcyc.get() + 3u;
+                                                            });
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen((op.get() == 132u) || (op.get() == 133u),
+                                                            [&]
+                                                            {
+                                                                auto is16 = op.get() == 133u;
+                                                                alu_op_c = 4u;
+                                                                do_alu = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                ifThen(mf == 3u,
+                                                                    [&]
+                                                                    {
+                                                                        ifThen(is16,
+                                                                            [&]
+                                                                            {
+                                                                                alu_a = h[rmf + Layout::HotState::p_regs];
+                                                                            },
+                                                                            [&]
+                                                                            {
+                                                                                alu_a = fr8(rmf);
+                                                                            });
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        ifThen(is16,
+                                                                            [&]
+                                                                            {
+                                                                                alu_a = fm_r16(eap.get());
+                                                                            },
+                                                                            [&]
+                                                                            {
+                                                                                alu_a = fm_r8(eap.get());
+                                                                            });
+                                                                    });
+                                                                alu_b = select(is16, h[rf + Layout::HotState::p_regs], fr8(rf));
+                                                                ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
+                                                                fcyc = fcyc.get() + 3u;
+                                                            },
+                                                            [&]
+                                                            {
+                                                                ifThen((op.get() == 141u) && (mf != 3u),
+                                                                    [&]
+                                                                    {
+                                                                        write(h, rf + Layout::HotState::p_regs, eao.get());
+                                                                        ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
+                                                                        fcyc = fcyc.get() + 3u;
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        ifThen(op.get() == 140u,
+                                                                            [&]
+                                                                            {
+                                                                                auto sv = h[(rf & 3u) + Layout::HotState::p_sregs];
+                                                                                ifThen(mf == 3u,
+                                                                                    [&]
+                                                                                    {
+                                                                                        write(h, rmf + Layout::HotState::p_regs, sv);
+                                                                                    },
+                                                                                    [&]
+                                                                                    {
+                                                                                        ifThen(eap.get() >= 0x9FFFFu,
+                                                                                            [&]
+                                                                                            {
+                                                                                                cold = true;
+                                                                                                wgsl2edsl_brk3 = true;
+                                                                                            });
+                                                                                        ifThen(!wgsl2edsl_brk3.get(),
+                                                                                            [&]
+                                                                                            {
+                                                                                                fm_w16(eap.get(), sv);
+                                                                                            });
+                                                                                    });
+                                                                                ifThen(!wgsl2edsl_brk3.get(),
+                                                                                    [&]
+                                                                                    {
+                                                                                        ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
+                                                                                        fcyc = fcyc.get() + 3u;
+                                                                                    });
+                                                                            },
+                                                                            [&]
+                                                                            {
+                                                                                ifThen((op.get() == 142u) && ((rf & 3u) != 2u),
+                                                                                    [&]
+                                                                                    {
+                                                                                        auto sr = rf & 3u;
+                                                                                        auto v = var(0u);
+                                                                                        ifThen(mf == 3u,
+                                                                                            [&]
+                                                                                            {
+                                                                                                v = h[rmf + Layout::HotState::p_regs];
+                                                                                            },
+                                                                                            [&]
+                                                                                            {
+                                                                                                v = fm_r16(eap.get());
+                                                                                            });
+                                                                                        write(h, sr + Layout::HotState::p_sregs, v.get());
+                                                                                        auto b = v.get() << 4u;
+                                                                                        write(h, sr + Layout::HotState::p_sbase, b);
+                                                                                        ifThen(sr == 3u,
+                                                                                            [&]
+                                                                                            {
+                                                                                                ds_base = b;
+                                                                                            },
+                                                                                            [&]
+                                                                                            {
+                                                                                                ifThen(sr == 1u,
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        cs_base = b;
+                                                                                                    });
+                                                                                            });
+                                                                                        ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
+                                                                                        fcyc = fcyc.get() + 3u;
+                                                                                    },
+                                                                                    [&]
+                                                                                    {
+                                                                                        ifThen(op.get() == 143u,
+                                                                                            [&]
+                                                                                            {
+                                                                                                auto sp = h[Layout::HotState::p_regs + 4u];
+                                                                                                auto sp_p = (ss_base + sp) & 0xFFFFFu;
+                                                                                                ifThen(((sp == 0xFFFFu) || ((sp_p >= 0x9FFFFu) && (sp_p < 0xC0000u))) || (sp_p >= 0xFFFFFu),
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        cold = true;
+                                                                                                        wgsl2edsl_brk3 = true;
+                                                                                                    });
+                                                                                                ifThen(!wgsl2edsl_brk3.get(),
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        ifThen((mf != 3u) && (eap.get() >= 0x9FFFFu),
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                cold = true;
+                                                                                                                wgsl2edsl_brk3 = true;
+                                                                                                            });
+                                                                                                        ifThen(!wgsl2edsl_brk3.get(),
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                auto v = fm_r16(sp_p);
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (sp + 2u) & 0xFFFFu);
+                                                                                                                ifThen(mf == 3u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        write(h, rmf + Layout::HotState::p_regs, v);
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        fm_w16(eap.get(), v);
+                                                                                                                    });
+                                                                                                                ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
+                                                                                                                fcyc = fcyc.get() + 4u;
+                                                                                                            });
+                                                                                                    });
+                                                                                            },
+                                                                                            [&]
+                                                                                            {
+                                                                                                cold = true;
+                                                                                            });
+                                                                                    });
+                                                                            });
+                                                                    });
+                                                            });
+                                                    });
+                                            });
+                                    });
+                            }));
+                            cases1.add(caseOf(9, [&]
+                            {
+                                auto wgsl2edsl_brk4 = var(false);
+                                ifThen(op.get() <= 151u,
+                                    [&]
+                                    {
+                                        ifThen(op.get() != 144u,
+                                            [&]
+                                            {
+                                                auto idx = op.get() & 7u;
+                                                auto t = h[Layout::HotState::p_regs];
+                                                write(h, unsignedInteger(Layout::HotState::p_regs), h[idx + Layout::HotState::p_regs]);
+                                                write(h, idx + Layout::HotState::p_regs, t);
+                                            });
+                                        ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
+                                        fcyc = fcyc.get() + 2u;
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(op.get() == 152u,
+                                            [&]
+                                            {
+                                                auto al = h[Layout::HotState::p_regs] & 255u;
+                                                write(h, unsignedInteger(Layout::HotState::p_regs), select((al & 128u) != 0u, (al | 0xFF00u), al));
+                                                ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
+                                                fcyc = fcyc.get() + 2u;
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(op.get() == 153u,
+                                                    [&]
+                                                    {
+                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 2u), select((h[Layout::HotState::p_regs] & 0x8000u) != 0u, unsignedInteger(0xFFFFu), unsignedInteger(0u)));
+                                                        ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
+                                                        fcyc = fcyc.get() + 2u;
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(op.get() == 156u,
+                                                            [&]
+                                                            {
+                                                                auto nsp = (h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu;
+                                                                auto p = (ss_base + nsp) & 0xFFFFFu;
+                                                                ifThen((nsp == 0xFFFFu) || (p >= 0x9FFFFu),
+                                                                    [&]
+                                                                    {
+                                                                        cold = true;
+                                                                        wgsl2edsl_brk4 = true;
+                                                                    });
+                                                                ifThen(!wgsl2edsl_brk4.get(),
+                                                                    [&]
+                                                                    {
+                                                                        ifThen(lf_kind.get() != 0u,
+                                                                            [&]
+                                                                            {
+                                                                                flags = mat_lf(lf_kind.get(), lf_op.get(), lf_a.get(), lf_b.get(), lf_cf_in.get(), flags.get());
+                                                                                lf_kind = 0u;
+                                                                            });
+                                                                        fm_w16(p, (flags.get() & FLAGS_VALID_MASK) | FLAGS_FIXED_ON);
+                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp);
+                                                                        ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
+                                                                        fcyc = fcyc.get() + 4u;
+                                                                    });
+                                                            },
+                                                            [&]
+                                                            {
+                                                                cold = true;
+                                                            });
+                                                    });
+                                            });
+                                    });
+                            }));
+                            cases1.add(caseOf(10, [&]
+                            {
+                                auto wgsl2edsl_brk5 = var(false);
+                                ifThen(op.get() <= 163u,
+                                    [&]
+                                    {
+                                        auto off = (ib.get() >> 8u) & 0xFFFFu;
+                                        auto base = var(ds_base.get());
+                                        ifThen(seg_ovr.get() >= 0,
+                                            [&]
+                                            {
+                                                base = h[toUInt(seg_ovr.get()) + Layout::HotState::p_sbase];
+                                            });
+                                        auto p = (base.get() + off) & 0xFFFFFu;
+                                        auto is16 = (op.get() & 1u) != 0u;
+                                        auto is_w = op.get() >= 162u;
+                                        ifThen(is16,
+                                            [&]
+                                            {
+                                                ifThen(((off == 0xFFFFu) || (is_w && (p >= 0x9FFFFu))) || (!is_w && (((p >= 0x9FFFFu) && (p < 0xC0000u)) || (p >= 0xFFFFFu))),
+                                                    [&]
+                                                    {
+                                                        cold = true;
+                                                        wgsl2edsl_brk5 = true;
+                                                    });
+                                                ifThen(!wgsl2edsl_brk5.get(),
+                                                    [&]
+                                                    {
+                                                        ifThen(is_w,
+                                                            [&]
+                                                            {
+                                                                fm_w16(p, h[Layout::HotState::p_regs]);
+                                                            },
+                                                            [&]
+                                                            {
+                                                                write(h, unsignedInteger(Layout::HotState::p_regs), fm_r16(p));
+                                                            });
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen((is_w && (p >= 0xA0000u)) || ((!is_w && (p >= 0xA0000u)) && (p < 0xC0000u)),
+                                                    [&]
+                                                    {
+                                                        cold = true;
+                                                        wgsl2edsl_brk5 = true;
+                                                    });
+                                                ifThen(!wgsl2edsl_brk5.get(),
+                                                    [&]
+                                                    {
+                                                        ifThen(is_w,
+                                                            [&]
+                                                            {
+                                                                fm_w8(p, h[Layout::HotState::p_regs] & 255u);
+                                                            },
+                                                            [&]
+                                                            {
+                                                                write(h, unsignedInteger(Layout::HotState::p_regs), (h[Layout::HotState::p_regs] & 0xFF00u) | fm_r8(p));
+                                                            });
+                                                    });
+                                            });
+                                        ifThen(!wgsl2edsl_brk5.get(),
+                                            [&]
+                                            {
+                                                ip = ((ip.get() + pfx_len.get()) + 3u) & 0xFFFFu;
+                                                fcyc = fcyc.get() + 4u;
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen((op.get() == 164u) || (op.get() == 165u),
+                                            [&]
+                                            {
+                                                auto si = h[Layout::HotState::p_regs + 6u];
+                                                auto di = h[Layout::HotState::p_regs + 7u];
+                                                auto is16 = op.get() == 165u;
+                                                auto sb = var(ds_base.get());
+                                                ifThen(seg_ovr.get() >= 0,
+                                                    [&]
+                                                    {
+                                                        sb = h[toUInt(seg_ovr.get()) + Layout::HotState::p_sbase];
+                                                    });
+                                                auto ps = (sb.get() + si) & 0xFFFFFu;
+                                                auto pd = (h[Layout::HotState::p_sbase] + di) & 0xFFFFFu;
+                                                ifThen(is16,
+                                                    [&]
+                                                    {
+                                                        ifThen(((((si == 0xFFFFu) || (di == 0xFFFFu)) || ((ps >= 0x9FFFFu) && (ps < 0xC0000u))) || (ps >= 0xFFFFFu)) || (pd >= 0x9FFFFu),
+                                                            [&]
+                                                            {
+                                                                cold = true;
+                                                                wgsl2edsl_brk5 = true;
+                                                            });
+                                                        ifThen(!wgsl2edsl_brk5.get(),
+                                                            [&]
+                                                            {
+                                                                fm_w16(pd, fm_r16(ps));
+                                                            });
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(((ps >= 0xA0000u) && (ps < 0xC0000u)) || (pd >= 0xA0000u),
+                                                            [&]
+                                                            {
+                                                                cold = true;
+                                                                wgsl2edsl_brk5 = true;
+                                                            });
+                                                        ifThen(!wgsl2edsl_brk5.get(),
+                                                            [&]
+                                                            {
+                                                                fm_w8(pd, fm_r8(ps));
+                                                            });
+                                                    });
+                                                ifThen(!wgsl2edsl_brk5.get(),
+                                                    [&]
+                                                    {
+                                                        auto df = (flags.get() & F_DF) != 0u;
+                                                        auto stp = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 6u), select(df, (si - stp), (si + stp)) & 0xFFFFu);
+                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 7u), select(df, (di - stp), (di + stp)) & 0xFFFFu);
+                                                        ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
+                                                        fcyc = fcyc.get() + 4u;
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen((op.get() == 168u) || (op.get() == 169u),
+                                                    [&]
+                                                    {
+                                                        auto is16 = op.get() == 169u;
+                                                        alu_op_c = 4u;
+                                                        do_alu = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                        ifThen(is16,
+                                                            [&]
+                                                            {
+                                                                alu_a = h[Layout::HotState::p_regs];
+                                                                alu_b = (ib.get() >> 8u) & 0xFFFFu;
+                                                                ip = ((ip.get() + pfx_len.get()) + 3u) & 0xFFFFu;
+                                                            },
+                                                            [&]
+                                                            {
+                                                                alu_a = h[Layout::HotState::p_regs] & 255u;
+                                                                alu_b = (ib.get() >> 8u) & 255u;
+                                                                ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
+                                                            });
+                                                        fcyc = fcyc.get() + 3u;
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen((op.get() == 170u) || (op.get() == 171u),
+                                                            [&]
+                                                            {
+                                                                auto di = h[Layout::HotState::p_regs + 7u];
+                                                                auto is16 = op.get() == 171u;
+                                                                auto pd = (h[Layout::HotState::p_sbase] + di) & 0xFFFFFu;
+                                                                ifThen(((is_m13 && (pd >= 0xA0000u)) && (pd < 0xB0000u)) && (!is16 || ((di != 0xFFFFu) && (pd <= 0xAFFFEu))),
+                                                                    [&]
+                                                                    {
+                                                                        ifThen(is16,
+                                                                            [&]
+                                                                            {
+                                                                                fvga13_w16(pd - 0xA0000u, h[Layout::HotState::p_regs]);
+                                                                            },
+                                                                            [&]
+                                                                            {
+                                                                                fvga13_w8(pd - 0xA0000u, h[Layout::HotState::p_regs] & 255u);
+                                                                            });
+                                                                        write(h, unsignedInteger(Layout::HotState::p_3da_polls), unsignedInteger(0u));
+                                                                        write(h, unsignedInteger(Layout::HotState::p_idle_polls), unsignedInteger(0u));
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        ifThen(is16,
+                                                                            [&]
+                                                                            {
+                                                                                ifThen((di == 0xFFFFu) || (pd >= 0x9FFFFu),
+                                                                                    [&]
+                                                                                    {
+                                                                                        cold = true;
+                                                                                        wgsl2edsl_brk5 = true;
+                                                                                    });
+                                                                                ifThen(!wgsl2edsl_brk5.get(),
+                                                                                    [&]
+                                                                                    {
+                                                                                        fm_w16(pd, h[Layout::HotState::p_regs]);
+                                                                                    });
+                                                                            },
+                                                                            [&]
+                                                                            {
+                                                                                ifThen(pd >= 0xA0000u,
+                                                                                    [&]
+                                                                                    {
+                                                                                        cold = true;
+                                                                                        wgsl2edsl_brk5 = true;
+                                                                                    });
+                                                                                ifThen(!wgsl2edsl_brk5.get(),
+                                                                                    [&]
+                                                                                    {
+                                                                                        fm_w8(pd, h[Layout::HotState::p_regs] & 255u);
+                                                                                    });
+                                                                            });
+                                                                    });
+                                                                ifThen(!wgsl2edsl_brk5.get(),
+                                                                    [&]
+                                                                    {
+                                                                        auto stp = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 7u), select((flags.get() & F_DF) != 0u, (di - stp), (di + stp)) & 0xFFFFu);
+                                                                        ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
+                                                                        fcyc = fcyc.get() + 4u;
+                                                                    });
+                                                            },
+                                                            [&]
+                                                            {
+                                                                ifThen((op.get() == 172u) || (op.get() == 173u),
+                                                                    [&]
+                                                                    {
+                                                                        auto si = h[Layout::HotState::p_regs + 6u];
+                                                                        auto is16 = op.get() == 173u;
+                                                                        auto sb = var(ds_base.get());
+                                                                        ifThen(seg_ovr.get() >= 0,
+                                                                            [&]
+                                                                            {
+                                                                                sb = h[toUInt(seg_ovr.get()) + Layout::HotState::p_sbase];
+                                                                            });
+                                                                        auto ps = (sb.get() + si) & 0xFFFFFu;
+                                                                        ifThen(is16,
+                                                                            [&]
+                                                                            {
+                                                                                ifThen(((si == 0xFFFFu) || ((ps >= 0x9FFFFu) && (ps < 0xC0000u))) || (ps >= 0xFFFFFu),
+                                                                                    [&]
+                                                                                    {
+                                                                                        cold = true;
+                                                                                        wgsl2edsl_brk5 = true;
+                                                                                    });
+                                                                                ifThen(!wgsl2edsl_brk5.get(),
+                                                                                    [&]
+                                                                                    {
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs), fm_r16(ps));
+                                                                                    });
+                                                                            },
+                                                                            [&]
+                                                                            {
+                                                                                ifThen((ps >= 0xA0000u) && (ps < 0xC0000u),
+                                                                                    [&]
+                                                                                    {
+                                                                                        cold = true;
+                                                                                        wgsl2edsl_brk5 = true;
+                                                                                    });
+                                                                                ifThen(!wgsl2edsl_brk5.get(),
+                                                                                    [&]
+                                                                                    {
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs), (h[Layout::HotState::p_regs] & 0xFF00u) | fm_r8(ps));
+                                                                                    });
+                                                                            });
+                                                                        ifThen(!wgsl2edsl_brk5.get(),
+                                                                            [&]
+                                                                            {
+                                                                                auto stp = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 6u), select((flags.get() & F_DF) != 0u, (si - stp), (si + stp)) & 0xFFFFu);
+                                                                                ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
+                                                                                fcyc = fcyc.get() + 4u;
+                                                                            });
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        cold = true;
+                                                                    });
+                                                            });
+                                                    });
+                                            });
+                                    });
+                            }));
+                            cases1.add(caseOf(11, [&]
+                            {
+                                ifThen(op.get() < 184u,
+                                    [&]
+                                    {
+                                        fw8(op.get() & 7u, (ib.get() >> 8u) & 255u);
+                                        ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
+                                    },
+                                    [&]
+                                    {
+                                        write(h, (op.get() & 7u) + Layout::HotState::p_regs, (ib.get() >> 8u) & 0xFFFFu);
+                                        ip = ((ip.get() + pfx_len.get()) + 3u) & 0xFFFFu;
+                                    });
+                                fcyc = fcyc.get() + 2u;
+                            }));
+                            cases1.add(caseOf(12, [&]
+                            {
+                                auto wgsl2edsl_brk6 = var(false);
+                                ifThen((op.get() == 194u) || (op.get() == 195u),
+                                    [&]
+                                    {
+                                        auto sp = h[Layout::HotState::p_regs + 4u];
+                                        auto p = (ss_base + sp) & 0xFFFFFu;
+                                        ifThen(((sp == 0xFFFFu) || ((p >= 0x9FFFFu) && (p < 0xC0000u))) || (p >= 0xFFFFFu),
+                                            [&]
+                                            {
+                                                cold = true;
+                                                wgsl2edsl_brk6 = true;
+                                            });
+                                        ifThen(!wgsl2edsl_brk6.get(),
+                                            [&]
+                                            {
+                                                auto ret_ip = fm_r16(p);
+                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), ((sp + 2u) + select(op.get() == 194u, ((ib.get() >> 8u) & 0xFFFFu), 0u)) & 0xFFFFu);
+                                                ip = ret_ip;
+                                                fcyc = fcyc.get() + 6u;
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen((op.get() == 196u) || (op.get() == 197u),
+                                            [&]
+                                            {
+                                                auto m = (ib.get() >> 8u) & 255u;
+                                                auto mf = m >> 6u;
+                                                auto rf = (m >> 3u) & 7u;
+                                                auto rmf = m & 7u;
+                                                ifThen(mf == 3u,
+                                                    [&]
+                                                    {
+                                                        cold = true;
+                                                        wgsl2edsl_brk6 = true;
+                                                    });
+                                                ifThen(!wgsl2edsl_brk6.get(),
+                                                    [&]
+                                                    {
+                                                        auto ea = f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base);
+                                                        auto eap = (ea.x() + ea.y()) & 0xFFFFFu;
+                                                        ifThen(((ea.y() >= 0xFFFDu) || ((eap >= 0x9FFFDu) && (eap < 0xC0000u))) || (eap >= 0xFFFFDu),
+                                                            [&]
+                                                            {
+                                                                cold = true;
+                                                                wgsl2edsl_brk6 = true;
+                                                            });
+                                                        ifThen(!wgsl2edsl_brk6.get(),
+                                                            [&]
+                                                            {
+                                                                auto off_v = fm_r16(eap);
+                                                                auto seg_v = fm_r16((eap + 2u) & 0xFFFFFu);
+                                                                write(h, rf + Layout::HotState::p_regs, off_v);
+                                                                auto sr = select(op.get() == 197u, unsignedInteger(3u), unsignedInteger(0u));
+                                                                write(h, sr + Layout::HotState::p_sregs, seg_v);
+                                                                auto b = seg_v << 4u;
+                                                                write(h, sr + Layout::HotState::p_sbase, b);
+                                                                ifThen(sr == 3u,
+                                                                    [&]
+                                                                    {
+                                                                        ds_base = b;
+                                                                    });
+                                                                ip = ((ip.get() + pfx_len.get()) + ea.z()) & 0xFFFFu;
+                                                                fcyc = fcyc.get() + 5u;
+                                                            });
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen((op.get() == 198u) || (op.get() == 199u),
+                                                    [&]
+                                                    {
+                                                        auto m = (ib.get() >> 8u) & 255u;
+                                                        auto mf = m >> 6u;
+                                                        auto rf = (m >> 3u) & 7u;
+                                                        auto rmf = m & 7u;
+                                                        ifThen(rf != 0u,
+                                                            [&]
+                                                            {
+                                                                cold = true;
+                                                                wgsl2edsl_brk6 = true;
+                                                            });
+                                                        ifThen(!wgsl2edsl_brk6.get(),
+                                                            [&]
+                                                            {
+                                                                auto is16 = op.get() == 199u;
+                                                                auto imml = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                auto ilen = var(2u);
+                                                                auto eap = var(0u);
+                                                                auto m13_dst = var(false);
+                                                                ifThen(mf != 3u,
+                                                                    [&]
+                                                                    {
+                                                                        auto ea = f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base);
+                                                                        eap = (ea.x() + ea.y()) & 0xFFFFFu;
+                                                                        ilen = ea.z();
+                                                                        m13_dst = ((is_m13 && (eap.get() >= 0xA0000u)) && (eap.get() < 0xB0000u)) && (!is16 || ((ea.y() != 0xFFFFu) && (eap.get() <= 0xAFFFEu)));
+                                                                        ifThen(!m13_dst.get() && (((ea.y() == 0xFFFFu) || (is16 && (eap.get() >= 0x9FFFFu))) || (!is16 && (eap.get() >= 0xA0000u))),
+                                                                            [&]
+                                                                            {
+                                                                                cold = true;
+                                                                                wgsl2edsl_brk6 = true;
+                                                                            });
+                                                                    });
+                                                                ifThen(!wgsl2edsl_brk6.get(),
+                                                                    [&]
+                                                                    {
+                                                                        auto imm = var(0u);
+                                                                        ifThen((ilen.get() + imml) <= 4u,
+                                                                            [&]
+                                                                            {
+                                                                                imm = wgslShr(ib.get(), ilen.get() * 8u) & select(is16, unsignedInteger(0xFFFFu), unsignedInteger(255u));
+                                                                            },
+                                                                            [&]
+                                                                            {
+                                                                                auto ima = (((cs_base.get() + ip.get()) + pfx_len.get()) + ilen.get()) & 0xFFFFFu;
+                                                                                ifThen(is16,
+                                                                                    [&]
+                                                                                    {
+                                                                                        imm = fm_r16(ima);
+                                                                                    },
+                                                                                    [&]
+                                                                                    {
+                                                                                        imm = fm_r8(ima);
+                                                                                    });
+                                                                            });
+                                                                        ifThen(mf == 3u,
+                                                                            [&]
+                                                                            {
+                                                                                ifThen(is16,
+                                                                                    [&]
+                                                                                    {
+                                                                                        write(h, rmf + Layout::HotState::p_regs, imm.get());
+                                                                                    },
+                                                                                    [&]
+                                                                                    {
+                                                                                        fw8(rmf, imm.get());
+                                                                                    });
+                                                                            },
+                                                                            [&]
+                                                                            {
+                                                                                ifThen(m13_dst.get(),
+                                                                                    [&]
+                                                                                    {
+                                                                                        ifThen(is16,
+                                                                                            [&]
+                                                                                            {
+                                                                                                fvga13_w16(eap.get() - 0xA0000u, imm.get());
+                                                                                            },
+                                                                                            [&]
+                                                                                            {
+                                                                                                fvga13_w8(eap.get() - 0xA0000u, imm.get());
+                                                                                            });
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_3da_polls), unsignedInteger(0u));
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_idle_polls), unsignedInteger(0u));
+                                                                                    },
+                                                                                    [&]
+                                                                                    {
+                                                                                        ifThen(is16,
+                                                                                            [&]
+                                                                                            {
+                                                                                                fm_w16(eap.get(), imm.get());
+                                                                                            },
+                                                                                            [&]
+                                                                                            {
+                                                                                                fm_w8(eap.get(), imm.get());
+                                                                                            });
+                                                                                    });
+                                                                            });
+                                                                        ip = (((ip.get() + pfx_len.get()) + ilen.get()) + imml) & 0xFFFFu;
+                                                                        fcyc = fcyc.get() + 3u;
+                                                                    });
+                                                            });
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(op.get() == 205u,
+                                                            [&]
+                                                            {
+                                                                auto sp = h[Layout::HotState::p_regs + 4u];
+                                                                auto nsp = (sp - 6u) & 0xFFFFu;
+                                                                auto p = (ss_base + nsp) & 0xFFFFFu;
+                                                                ifThen((sp < 6u) || ((p + 6u) > 0xA0000u),
+                                                                    [&]
+                                                                    {
+                                                                        cold = true;
+                                                                        wgsl2edsl_brk6 = true;
+                                                                    });
+                                                                ifThen(!wgsl2edsl_brk6.get(),
+                                                                    [&]
+                                                                    {
+                                                                        auto vec = (ib.get() >> 8u) & 255u;
+                                                                        write(h, unsignedInteger(Layout::HotState::p_3da_polls), unsignedInteger(0u));
+                                                                        ifThen(vec == 22u,
+                                                                            [&]
+                                                                            {
+                                                                                auto ah = (h[Layout::HotState::p_regs] >> 8u) & 255u;
+                                                                                ifThen(((ah == 1u) || (ah == 17u)) && ((flags.get() & F_IF) != 0u),
+                                                                                    [&]
+                                                                                    {
+                                                                                        ifThen(fm_r16(unsignedInteger(0x41Au)) == fm_r16(unsignedInteger(0x41Cu)),
+                                                                                            [&]
+                                                                                            {
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_idle_polls), h[Layout::HotState::p_idle_polls] + 1u);
+                                                                                                ifThen(h[Layout::HotState::p_idle_polls] >= 8u,
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        write(h, unsignedInteger(Layout::HotState::p_io_sync), unsignedInteger(3u));
+                                                                                                        cold = true;
+                                                                                                        wgsl2edsl_brk6 = true;
+                                                                                                    });
+                                                                                            },
+                                                                                            [&]
+                                                                                            {
+                                                                                                write(h, unsignedInteger(Layout::HotState::p_idle_polls), unsignedInteger(0u));
+                                                                                            });
+                                                                                    });
+                                                                            },
+                                                                            [&]
+                                                                            {
+                                                                                ifThen((vec != 26u) && (vec != 40u),
+                                                                                    [&]
+                                                                                    {
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_idle_polls), unsignedInteger(0u));
+                                                                                    });
+                                                                            });
+                                                                        ifThen(!wgsl2edsl_brk6.get(),
+                                                                            [&]
+                                                                            {
+                                                                                ifThen(lf_kind.get() != 0u,
+                                                                                    [&]
+                                                                                    {
+                                                                                        flags = mat_lf(lf_kind.get(), lf_op.get(), lf_a.get(), lf_b.get(), lf_cf_in.get(), flags.get());
+                                                                                        lf_kind = 0u;
+                                                                                    });
+                                                                                auto ret_ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
+                                                                                fm_w16(p + 4u, (flags.get() & FLAGS_VALID_MASK) | FLAGS_FIXED_ON);
+                                                                                fm_w16(p + 2u, h[Layout::HotState::p_sregs + 1u]);
+                                                                                fm_w16(p, ret_ip);
+                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp);
+                                                                                flags = flags.get() & 0xFFFFFCFFu;
+                                                                                ip = fm_r16(vec * 4u);
+                                                                                auto ncs = fm_r16((vec * 4u) + 2u);
+                                                                                write(h, unsignedInteger(Layout::HotState::p_sregs + 1u), ncs);
+                                                                                cs_base = ncs << 4u;
+                                                                                write(h, unsignedInteger(Layout::HotState::p_sbase + 1u), cs_base.get());
+                                                                                fcyc = fcyc.get() + 12u;
+                                                                            });
+                                                                    });
+                                                            },
+                                                            [&]
+                                                            {
+                                                                ifThen(op.get() == 207u,
+                                                                    [&]
+                                                                    {
+                                                                        auto sp = h[Layout::HotState::p_regs + 4u];
+                                                                        auto p = (ss_base + sp) & 0xFFFFFu;
+                                                                        ifThen((sp > 0xFFF9u) || ((p + 6u) > 0xA0000u),
+                                                                            [&]
+                                                                            {
+                                                                                cold = true;
+                                                                                wgsl2edsl_brk6 = true;
+                                                                            });
+                                                                        ifThen(!wgsl2edsl_brk6.get(),
+                                                                            [&]
+                                                                            {
+                                                                                auto nip = fm_r16(p);
+                                                                                auto ncs = fm_r16(p + 2u);
+                                                                                auto nfl = (fm_r16(p + 4u) & FLAGS_VALID_MASK) | FLAGS_FIXED_ON;
+                                                                                ifThen(((nfl & F_TF) != 0u) || (((nfl & F_IF) != 0u) && ((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) != 0u)),
+                                                                                    [&]
+                                                                                    {
+                                                                                        cold = true;
+                                                                                        wgsl2edsl_brk6 = true;
+                                                                                    });
+                                                                                ifThen(!wgsl2edsl_brk6.get(),
+                                                                                    [&]
+                                                                                    {
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (sp + 6u) & 0xFFFFu);
+                                                                                        ip = nip;
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_sregs + 1u), ncs);
+                                                                                        cs_base = ncs << 4u;
+                                                                                        write(h, unsignedInteger(Layout::HotState::p_sbase + 1u), cs_base.get());
+                                                                                        flags = nfl;
+                                                                                        lf_kind = 0u;
+                                                                                        fcyc = fcyc.get() + 10u;
+                                                                                    });
+                                                                            });
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        cold = true;
+                                                                    });
+                                                            });
+                                                    });
+                                            });
+                                    });
+                            }));
+                            cases1.add(caseOf(13, [&]
+                            {
+                                auto wgsl2edsl_brk7 = var(false);
+                                ifThen((op.get() >= 208u) && (op.get() <= 211u),
+                                    [&]
+                                    {
+                                        auto m = (ib.get() >> 8u) & 255u;
+                                        auto mf = m >> 6u;
+                                        auto rf = (m >> 3u) & 7u;
+                                        auto rmf = m & 7u;
+                                        auto is16 = (op.get() & 1u) != 0u;
+                                        auto bits = select(is16, unsignedInteger(16u), unsignedInteger(8u));
+                                        auto cnt = select(op.get() >= 210u, (h[Layout::HotState::p_regs + 1u] & 31u), 1u);
+                                        ifThen(((rf == 2u) || (rf == 3u)) || (cnt >= bits),
+                                            [&]
+                                            {
+                                                cold = true;
+                                                wgsl2edsl_brk7 = true;
+                                            });
+                                        ifThen(!wgsl2edsl_brk7.get(),
+                                            [&]
+                                            {
+                                                auto v = var(0u);
+                                                auto ilen = var(2u);
+                                                auto eap = var(0u);
+                                                ifThen(mf == 3u,
+                                                    [&]
+                                                    {
+                                                        ifThen(is16,
+                                                            [&]
+                                                            {
+                                                                v = h[rmf + Layout::HotState::p_regs];
+                                                            },
+                                                            [&]
+                                                            {
+                                                                v = fr8(rmf);
+                                                            });
+                                                    },
+                                                    [&]
+                                                    {
+                                                        auto ea = f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base);
+                                                        eap = (ea.x() + ea.y()) & 0xFFFFFu;
+                                                        ilen = ea.z();
+                                                        ifThen(((ea.y() == 0xFFFFu) || (is16 && (eap.get() >= 0x9FFFFu))) || (!is16 && (eap.get() >= 0xA0000u)),
+                                                            [&]
+                                                            {
+                                                                cold = true;
+                                                                wgsl2edsl_brk7 = true;
+                                                            });
+                                                        ifThen(!wgsl2edsl_brk7.get(),
+                                                            [&]
+                                                            {
+                                                                ifThen(is16,
+                                                                    [&]
+                                                                    {
+                                                                        v = fm_r16(eap.get());
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        v = fm_r8(eap.get());
+                                                                    });
+                                                            });
+                                                    });
+                                                ifThen(!wgsl2edsl_brk7.get(),
+                                                    [&]
+                                                    {
+                                                        ifThen(cnt != 0u,
+                                                            [&]
+                                                            {
+                                                                ifThen(lf_kind.get() != 0u,
+                                                                    [&]
+                                                                    {
+                                                                        flags = mat_lf(lf_kind.get(), lf_op.get(), lf_a.get(), lf_b.get(), lf_cf_in.get(), flags.get());
+                                                                        lf_kind = 0u;
+                                                                    });
+                                                                auto mask = select(is16, unsignedInteger(0xFFFFu), unsignedInteger(255u));
+                                                                auto sign = select(is16, unsignedInteger(0x8000u), unsignedInteger(128u));
+                                                                auto top = bits - 1u;
+                                                                auto res = var(0u);
+                                                                ifThen((rf == 4u) || (rf == 6u),
+                                                                    [&]
+                                                                    {
+                                                                        auto cf = wgslShr(v.get(), bits - cnt) & 1u;
+                                                                        res = wgslShl(v.get(), cnt) & mask;
+                                                                        flags = (((((flags.get() & 0xFFFFF72Au) | select((res.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(res.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(res.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select(((wgslShr(res.get(), top) ^ cf) & 1u) != 0u, unsignedInteger(F_OF), unsignedInteger(0u));
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        ifThen(rf == 5u,
+                                                                            [&]
+                                                                            {
+                                                                                auto cf = wgslShr(v.get(), cnt - 1u) & 1u;
+                                                                                res = wgslShr(v.get(), cnt);
+                                                                                flags = (((((flags.get() & 0xFFFFF72Au) | select((res.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(res.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(res.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select((v.get() & sign) != 0u, unsignedInteger(F_OF), unsignedInteger(0u));
+                                                                            },
+                                                                            [&]
+                                                                            {
+                                                                                ifThen(rf == 7u,
+                                                                                    [&]
+                                                                                    {
+                                                                                        auto cf = wgslShr(v.get(), cnt - 1u) & 1u;
+                                                                                        auto sfill = select((v.get() & sign) != 0u, wgslShl(mask, bits - cnt), 0u);
+                                                                                        res = (wgslShr(v.get(), cnt) | sfill) & mask;
+                                                                                        flags = ((((flags.get() & 0xFFFFF72Au) | select((res.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(res.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(res.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf != 0u, unsignedInteger(F_CF), unsignedInteger(0u));
+                                                                                    },
+                                                                                    [&]
+                                                                                    {
+                                                                                        ifThen(rf == 0u,
+                                                                                            [&]
+                                                                                            {
+                                                                                                res = (wgslShl(v.get(), cnt) | wgslShr(v.get(), bits - cnt)) & mask;
+                                                                                                auto cf = res.get() & 1u;
+                                                                                                flags = ((flags.get() & 0xFFFFF7FEu) | select(cf != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select(((wgslShr(res.get(), top) ^ cf) & 1u) != 0u, unsignedInteger(F_OF), unsignedInteger(0u));
+                                                                                            },
+                                                                                            [&]
+                                                                                            {
+                                                                                                res = (wgslShr(v.get(), cnt) | wgslShl(v.get(), bits - cnt)) & mask;
+                                                                                                auto cf = wgslShr(res.get(), top) & 1u;
+                                                                                                flags = ((flags.get() & 0xFFFFF7FEu) | select(cf != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select(((wgslShr(res.get(), top) ^ wgslShr(res.get(), top - 1u)) & 1u) != 0u, unsignedInteger(F_OF), unsignedInteger(0u));
+                                                                                            });
+                                                                                    });
+                                                                            });
+                                                                    });
+                                                                ifThen(mf == 3u,
+                                                                    [&]
+                                                                    {
+                                                                        ifThen(is16,
+                                                                            [&]
+                                                                            {
+                                                                                write(h, rmf + Layout::HotState::p_regs, res.get());
+                                                                            },
+                                                                            [&]
+                                                                            {
+                                                                                fw8(rmf, res.get());
+                                                                            });
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        ifThen(is16,
+                                                                            [&]
+                                                                            {
+                                                                                fm_w16(eap.get(), res.get());
+                                                                            },
+                                                                            [&]
+                                                                            {
+                                                                                fm_w8(eap.get(), res.get());
+                                                                            });
+                                                                    });
+                                                            });
+                                                        ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
+                                                        fcyc = fcyc.get() + (3u + cnt);
+                                                    });
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        cold = true;
+                                    });
+                            }));
+                            cases1.add(caseOf(14, [&]
+                            {
+                                auto wgsl2edsl_brk8 = var(false);
+                                ifThen(op.get() <= 227u,
+                                    [&]
+                                    {
+                                        auto b = (ib.get() >> 8u) & 255u;
+                                        auto rel = select((b & 128u) != 0u, (b | 0xFF00u), b);
+                                        ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
+                                        ifThen(op.get() == 227u,
+                                            [&]
+                                            {
+                                                ifThen(h[Layout::HotState::p_regs + 1u] == 0u,
+                                                    [&]
+                                                    {
+                                                        ip = (ip.get() + rel) & 0xFFFFu;
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                auto cx = (h[Layout::HotState::p_regs + 1u] - 1u) & 0xFFFFu;
+                                                write(h, unsignedInteger(Layout::HotState::p_regs + 1u), cx);
+                                                auto zf = select(lf_kind.get() != 0u, (lf_res.get() == 0u), ((flags.get() & F_ZF) != 0u));
+                                                ifThen((cx != 0u) && ((op.get() == 226u) || select(op.get() == 225u, zf, !zf)),
+                                                    [&]
+                                                    {
+                                                        ip = (ip.get() + rel) & 0xFFFFu;
+                                                    });
+                                            });
+                                        fcyc = fcyc.get() + 4u;
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(op.get() == 232u,
+                                            [&]
+                                            {
+                                                auto nsp = (h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu;
+                                                auto p = (ss_base + nsp) & 0xFFFFFu;
+                                                ifThen((nsp == 0xFFFFu) || (p >= 0x9FFFFu),
+                                                    [&]
+                                                    {
+                                                        cold = true;
+                                                        wgsl2edsl_brk8 = true;
+                                                    });
+                                                ifThen(!wgsl2edsl_brk8.get(),
+                                                    [&]
+                                                    {
+                                                        auto ret_ip = ((ip.get() + pfx_len.get()) + 3u) & 0xFFFFu;
+                                                        fm_w16(p, ret_ip);
+                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp);
+                                                        ip = (ret_ip + ((ib.get() >> 8u) & 0xFFFFu)) & 0xFFFFu;
+                                                        fcyc = fcyc.get() + 6u;
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(op.get() == 233u,
+                                                    [&]
+                                                    {
+                                                        ip = (((ip.get() + pfx_len.get()) + 3u) + ((ib.get() >> 8u) & 0xFFFFu)) & 0xFFFFu;
+                                                        fcyc = fcyc.get() + 5u;
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(op.get() == 235u,
+                                                            [&]
+                                                            {
+                                                                auto b = (ib.get() >> 8u) & 255u;
+                                                                ip = (((ip.get() + pfx_len.get()) + 2u) + select((b & 128u) != 0u, (b | 0xFF00u), b)) & 0xFFFFu;
+                                                                fcyc = fcyc.get() + 4u;
+                                                            },
+                                                            [&]
+                                                            {
+                                                                cold = true;
+                                                            });
+                                                    });
+                                            });
+                                    });
+                            }));
+                            cases1.add(caseOf(15, [&]
+                            {
+                                auto wgsl2edsl_brk9 = var(false);
+                                ifThen((op.get() == 248u) || (op.get() == 249u),
+                                    [&]
+                                    {
+                                        ifThen(lf_kind.get() != 0u,
+                                            [&]
+                                            {
+                                                flags = mat_lf(lf_kind.get(), lf_op.get(), lf_a.get(), lf_b.get(), lf_cf_in.get(), flags.get());
+                                                lf_kind = 0u;
+                                            });
+                                        ifThen(op.get() == 248u,
+                                            [&]
+                                            {
+                                                flags = flags.get() & 0xFFFFFFFEu;
+                                            },
+                                            [&]
+                                            {
+                                                flags = flags.get() | F_CF;
+                                            });
+                                        ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
+                                        fcyc = fcyc.get() + 2u;
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(op.get() == 250u,
+                                            [&]
+                                            {
+                                                flags = flags.get() & 0xFFFFFDFFu;
+                                                ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
+                                                fcyc = fcyc.get() + 2u;
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(op.get() == 251u,
+                                                    [&]
+                                                    {
+                                                        ifThen((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) != 0u,
+                                                            [&]
+                                                            {
+                                                                cold = true;
+                                                                wgsl2edsl_brk9 = true;
+                                                            });
+                                                        ifThen(!wgsl2edsl_brk9.get(),
+                                                            [&]
+                                                            {
+                                                                flags = flags.get() | F_IF;
+                                                                ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
+                                                                fcyc = fcyc.get() + 2u;
+                                                            });
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(op.get() == 252u,
+                                                            [&]
+                                                            {
+                                                                flags = flags.get() & 0xFFFFFBFFu;
+                                                                ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
+                                                                fcyc = fcyc.get() + 2u;
+                                                            },
+                                                            [&]
+                                                            {
+                                                                ifThen(op.get() == 253u,
+                                                                    [&]
+                                                                    {
+                                                                        flags = flags.get() | F_DF;
+                                                                        ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
+                                                                        fcyc = fcyc.get() + 2u;
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        ifThen(op.get() == 243u,
+                                                                            [&]
+                                                                            {
+                                                                                auto sub = (ib.get() >> 8u) & 255u;
+                                                                                auto cx = h[Layout::HotState::p_regs + 1u];
+                                                                                ifThen((sub == 164u) || (sub == 165u),
+                                                                                    [&]
+                                                                                    {
+                                                                                        auto is16 = sub == 165u;
+                                                                                        auto stp = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                                        ifThen(cx == 0u,
+                                                                                            [&]
+                                                                                            {
+                                                                                                ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
+                                                                                                fcyc = fcyc.get() + 2u;
+                                                                                            },
+                                                                                            [&]
+                                                                                            {
+                                                                                                auto df = (flags.get() & F_DF) != 0u;
+                                                                                                auto si = h[Layout::HotState::p_regs + 6u];
+                                                                                                auto di = h[Layout::HotState::p_regs + 7u];
+                                                                                                auto sb = var(ds_base.get());
+                                                                                                ifThen(seg_ovr.get() >= 0,
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        sb = h[toUInt(seg_ovr.get()) + Layout::HotState::p_sbase];
+                                                                                                    });
+                                                                                                auto db = h[Layout::HotState::p_sbase];
+                                                                                                auto batch = min(cx, min(unsignedInteger(0x100u), max(unsignedInteger(1u), ((frem - fcyc.get()) / 3u))));
+                                                                                                auto nb = batch * stp;
+                                                                                                auto ps0 = (sb.get() + si) & 0xFFFFFu;
+                                                                                                auto pd0 = (db + di) & 0xFFFFFu;
+                                                                                                ifThen(((((!df && ((si + nb) <= 0x10000u)) && ((di + nb) <= 0x10000u)) && ((ps0 + nb) <= 0xA0000u)) && ((pd0 + nb) <= 0xA0000u)) && (((pd0 >= (ps0 + nb)) || (ps0 >= (pd0 + nb))) || (pd0 <= ps0)),
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        ifThen((((ps0 | pd0) | nb) & 3u) == 0u,
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                auto wc = nb >> 2u;
+                                                                                                                auto sw = ps0 >> 2u;
+                                                                                                                auto dw = pd0 >> 2u;
+                                                                                                                {
+                                                                                                                    auto i = var(0u);
+                                                                                                                    forLoop(i.get() < wc,
+                                                                                                                        [&]
+                                                                                                                        {
+                                                                                                                            i = i.get() + 1u;
+                                                                                                                        },
+                                                                                                                        [&]
+                                                                                                                        {
+                                                                                                                            write(mem, (dw + i.get()), mem[(sw + i.get())]);
+                                                                                                                        });
+                                                                                                                }
+                                                                                                                inval_code_range(pd0, nb);
+                                                                                                            },
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(is16,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        {
+                                                                                                                            auto i = var(0u);
+                                                                                                                            forLoop(i.get() < batch,
+                                                                                                                                [&]
+                                                                                                                                {
+                                                                                                                                    i = i.get() + 1u;
+                                                                                                                                },
+                                                                                                                                [&]
+                                                                                                                                {
+                                                                                                                                    fm_w16(pd0 + (i.get() * 2u), fm_r16(ps0 + (i.get() * 2u)));
+                                                                                                                                });
+                                                                                                                        }
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        {
+                                                                                                                            auto i = var(0u);
+                                                                                                                            forLoop(i.get() < batch,
+                                                                                                                                [&]
+                                                                                                                                {
+                                                                                                                                    i = i.get() + 1u;
+                                                                                                                                },
+                                                                                                                                [&]
+                                                                                                                                {
+                                                                                                                                    fm_w8(pd0 + i.get(), fm_r8(ps0 + i.get()));
+                                                                                                                                });
+                                                                                                                        }
+                                                                                                                    });
+                                                                                                            });
+                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 6u), (si + nb) & 0xFFFFu);
+                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 7u), (di + nb) & 0xFFFFu);
+                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 1u), (cx - batch) & 0xFFFFu);
+                                                                                                        ifThen(cx == batch,
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
+                                                                                                            });
+                                                                                                        fcyc = fcyc.get() + (batch * 3u);
+                                                                                                    },
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        ifThen((((((!df && is_m13) && ((si + nb) <= 0x10000u)) && ((di + nb) <= 0x10000u)) && ((ps0 + nb) <= 0xA0000u)) && (pd0 >= 0xA0000u)) && ((pd0 + nb) <= 0xB0000u),
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                auto doff = pd0 - 0xA0000u;
+                                                                                                                ifThen((((ps0 | doff) | nb) & 3u) == 0u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        auto wc = nb >> 2u;
+                                                                                                                        auto sw = ps0 >> 2u;
+                                                                                                                        {
+                                                                                                                            auto i = var(0u);
+                                                                                                                            forLoop(i.get() < wc,
+                                                                                                                                [&]
+                                                                                                                                {
+                                                                                                                                    i = i.get() + 1u;
+                                                                                                                                },
+                                                                                                                                [&]
+                                                                                                                                {
+                                                                                                                                    write(vga_vram, (doff + (i.get() * 4u)), mem[(sw + i.get())]);
+                                                                                                                                });
+                                                                                                                        }
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(is16,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                {
+                                                                                                                                    auto i = var(0u);
+                                                                                                                                    forLoop(i.get() < batch,
+                                                                                                                                        [&]
+                                                                                                                                        {
+                                                                                                                                            i = i.get() + 1u;
+                                                                                                                                        },
+                                                                                                                                        [&]
+                                                                                                                                        {
+                                                                                                                                            fvga13_w16(doff + (i.get() * 2u), fm_r16(ps0 + (i.get() * 2u)));
+                                                                                                                                        });
+                                                                                                                                }
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                {
+                                                                                                                                    auto i = var(0u);
+                                                                                                                                    forLoop(i.get() < batch,
+                                                                                                                                        [&]
+                                                                                                                                        {
+                                                                                                                                            i = i.get() + 1u;
+                                                                                                                                        },
+                                                                                                                                        [&]
+                                                                                                                                        {
+                                                                                                                                            fvga13_w8(doff + i.get(), fm_r8(ps0 + i.get()));
+                                                                                                                                        });
+                                                                                                                                }
+                                                                                                                            });
+                                                                                                                    });
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_3da_polls), unsignedInteger(0u));
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_idle_polls), unsignedInteger(0u));
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 6u), (si + nb) & 0xFFFFu);
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 7u), (di + nb) & 0xFFFFu);
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 1u), (cx - batch) & 0xFFFFu);
+                                                                                                                ifThen(cx == batch,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
+                                                                                                                    });
+                                                                                                                fcyc = fcyc.get() + (batch * 3u);
+                                                                                                            },
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                cold = true;
+                                                                                                            });
+                                                                                                    });
+                                                                                            });
+                                                                                    },
+                                                                                    [&]
+                                                                                    {
+                                                                                        ifThen((sub == 170u) || (sub == 171u),
+                                                                                            [&]
+                                                                                            {
+                                                                                                auto is16 = sub == 171u;
+                                                                                                auto stp = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                                                ifThen(cx == 0u,
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
+                                                                                                        fcyc = fcyc.get() + 2u;
+                                                                                                    },
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        auto df = (flags.get() & F_DF) != 0u;
+                                                                                                        auto di = h[Layout::HotState::p_regs + 7u];
+                                                                                                        auto db = h[Layout::HotState::p_sbase];
+                                                                                                        auto batch = min(cx, min(unsignedInteger(0x100u), max(unsignedInteger(1u), ((frem - fcyc.get()) / 3u))));
+                                                                                                        auto nb = batch * stp;
+                                                                                                        auto pd0 = (db + di) & 0xFFFFFu;
+                                                                                                        ifThen((!df && ((di + nb) <= 0x10000u)) && ((pd0 + nb) <= 0xA0000u),
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                auto ax = h[Layout::HotState::p_regs];
+                                                                                                                ifThen(((pd0 | nb) & 3u) == 0u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        auto b0 = ax & 255u;
+                                                                                                                        auto wv = select(is16, (ax | (ax << 16u)), (((b0 | (b0 << 8u)) | (b0 << 16u)) | (b0 << 24u)));
+                                                                                                                        auto wc = nb >> 2u;
+                                                                                                                        auto dw = pd0 >> 2u;
+                                                                                                                        {
+                                                                                                                            auto i = var(0u);
+                                                                                                                            forLoop(i.get() < wc,
+                                                                                                                                [&]
+                                                                                                                                {
+                                                                                                                                    i = i.get() + 1u;
+                                                                                                                                },
+                                                                                                                                [&]
+                                                                                                                                {
+                                                                                                                                    write(mem, (dw + i.get()), wv);
+                                                                                                                                });
+                                                                                                                        }
+                                                                                                                        inval_code_range(pd0, nb);
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(is16,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                {
+                                                                                                                                    auto i = var(0u);
+                                                                                                                                    forLoop(i.get() < batch,
+                                                                                                                                        [&]
+                                                                                                                                        {
+                                                                                                                                            i = i.get() + 1u;
+                                                                                                                                        },
+                                                                                                                                        [&]
+                                                                                                                                        {
+                                                                                                                                            fm_w16(pd0 + (i.get() * 2u), ax);
+                                                                                                                                        });
+                                                                                                                                }
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                {
+                                                                                                                                    auto i = var(0u);
+                                                                                                                                    forLoop(i.get() < batch,
+                                                                                                                                        [&]
+                                                                                                                                        {
+                                                                                                                                            i = i.get() + 1u;
+                                                                                                                                        },
+                                                                                                                                        [&]
+                                                                                                                                        {
+                                                                                                                                            fm_w8(pd0 + i.get(), ax & 255u);
+                                                                                                                                        });
+                                                                                                                                }
+                                                                                                                            });
+                                                                                                                    });
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 7u), (di + nb) & 0xFFFFu);
+                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 1u), (cx - batch) & 0xFFFFu);
+                                                                                                                ifThen(cx == batch,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
+                                                                                                                    });
+                                                                                                                fcyc = fcyc.get() + (batch * 3u);
+                                                                                                            },
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen((((!df && is_m13) && ((di + nb) <= 0x10000u)) && (pd0 >= 0xA0000u)) && ((pd0 + nb) <= 0xB0000u),
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        auto ax = h[Layout::HotState::p_regs];
+                                                                                                                        auto off = var(pd0 - 0xA0000u);
+                                                                                                                        auto rem_b = var(nb);
+                                                                                                                        ifThen(is16,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                auto wv = ax | (ax << 16u);
+                                                                                                                                ifThen(((off.get() | rem_b.get()) & 3u) == 0u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        {
+                                                                                                                                            auto i = var(0u);
+                                                                                                                                            forLoop(i.get() < rem_b.get(),
+                                                                                                                                                [&]
+                                                                                                                                                {
+                                                                                                                                                    i = i.get() + 4u;
+                                                                                                                                                },
+                                                                                                                                                [&]
+                                                                                                                                                {
+                                                                                                                                                    write(vga_vram, (off.get() + i.get()), wv);
+                                                                                                                                                });
+                                                                                                                                        }
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        {
+                                                                                                                                            auto i = var(0u);
+                                                                                                                                            forLoop(i.get() < batch,
+                                                                                                                                                [&]
+                                                                                                                                                {
+                                                                                                                                                    i = i.get() + 1u;
+                                                                                                                                                },
+                                                                                                                                                [&]
+                                                                                                                                                {
+                                                                                                                                                    fvga13_w16(off.get() + (i.get() * 2u), ax);
+                                                                                                                                                });
+                                                                                                                                        }
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                auto b0 = ax & 255u;
+                                                                                                                                auto wv = ((b0 | (b0 << 8u)) | (b0 << 16u)) | (b0 << 24u);
+                                                                                                                                loop((rem_b.get() > 0u) && ((off.get() & 3u) != 0u),
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        fvga13_w8(off.get(), b0);
+                                                                                                                                        off = off.get() + 1u;
+                                                                                                                                        rem_b = rem_b.get() - 1u;
+                                                                                                                                    });
+                                                                                                                                loop(rem_b.get() >= 4u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        write(vga_vram, off.get(), wv);
+                                                                                                                                        off = off.get() + 4u;
+                                                                                                                                        rem_b = rem_b.get() - 4u;
+                                                                                                                                    });
+                                                                                                                                loop(rem_b.get() > 0u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        fvga13_w8(off.get(), b0);
+                                                                                                                                        off = off.get() + 1u;
+                                                                                                                                        rem_b = rem_b.get() - 1u;
+                                                                                                                                    });
+                                                                                                                            });
+                                                                                                                        write(h, unsignedInteger(Layout::HotState::p_3da_polls), unsignedInteger(0u));
+                                                                                                                        write(h, unsignedInteger(Layout::HotState::p_idle_polls), unsignedInteger(0u));
+                                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 7u), (di + nb) & 0xFFFFu);
+                                                                                                                        write(h, unsignedInteger(Layout::HotState::p_regs + 1u), (cx - batch) & 0xFFFFu);
+                                                                                                                        ifThen(cx == batch,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
+                                                                                                                            });
+                                                                                                                        fcyc = fcyc.get() + (batch * 3u);
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        cold = true;
+                                                                                                                    });
+                                                                                                            });
+                                                                                                    });
+                                                                                            },
+                                                                                            [&]
+                                                                                            {
+                                                                                                cold = true;
+                                                                                            });
+                                                                                    });
+                                                                            },
+                                                                            [&]
+                                                                            {
+                                                                                ifThen((op.get() == 246u) || (op.get() == 247u),
+                                                                                    [&]
+                                                                                    {
+                                                                                        auto m = (ib.get() >> 8u) & 255u;
+                                                                                        auto mf = m >> 6u;
+                                                                                        auto rf = (m >> 3u) & 7u;
+                                                                                        auto rmf = m & 7u;
+                                                                                        auto is16 = op.get() == 247u;
+                                                                                        ifThen(rf <= 3u,
+                                                                                            [&]
+                                                                                            {
+                                                                                                auto v = var(0u);
+                                                                                                auto ilen = var(2u);
+                                                                                                auto eap = var(0u);
+                                                                                                ifThen(mf == 3u,
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        ifThen(is16,
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                v = h[rmf + Layout::HotState::p_regs];
+                                                                                                            },
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                v = fr8(rmf);
+                                                                                                            });
+                                                                                                    },
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        auto ea = f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base);
+                                                                                                        eap = (ea.x() + ea.y()) & 0xFFFFFu;
+                                                                                                        ilen = ea.z();
+                                                                                                        ifThen((((ea.y() == 0xFFFFu) || ((rf >= 2u) && ((is16 && (eap.get() >= 0x9FFFFu)) || (!is16 && (eap.get() >= 0xA0000u))))) || ((eap.get() >= 0x9FFFFu) && (eap.get() < 0xC0000u))) || (eap.get() >= 0xFFFFFu),
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                cold = true;
+                                                                                                                wgsl2edsl_brk9 = true;
+                                                                                                            });
+                                                                                                        ifThen(!wgsl2edsl_brk9.get(),
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(is16,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        v = fm_r16(eap.get());
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        v = fm_r8(eap.get());
+                                                                                                                    });
+                                                                                                            });
+                                                                                                    });
+                                                                                                ifThen(!wgsl2edsl_brk9.get(),
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        ifThen(rf <= 1u,
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                auto imml = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                                                                auto imm = var(0u);
+                                                                                                                ifThen((ilen.get() + imml) <= 4u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        imm = wgslShr(ib.get(), ilen.get() * 8u) & select(is16, unsignedInteger(0xFFFFu), unsignedInteger(255u));
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        auto ima = (((cs_base.get() + ip.get()) + pfx_len.get()) + ilen.get()) & 0xFFFFFu;
+                                                                                                                        ifThen(is16,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                imm = fm_r16(ima);
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                imm = fm_r8(ima);
+                                                                                                                            });
+                                                                                                                    });
+                                                                                                                alu_op_c = 4u;
+                                                                                                                alu_a = v.get();
+                                                                                                                alu_b = imm.get();
+                                                                                                                do_alu = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                                                                ip = (((ip.get() + pfx_len.get()) + ilen.get()) + imml) & 0xFFFFu;
+                                                                                                            },
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(rf == 2u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        auto nv = ~v.get() & select(is16, unsignedInteger(0xFFFFu), unsignedInteger(255u));
+                                                                                                                        ifThen(mf == 3u,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(is16,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        write(h, rmf + Layout::HotState::p_regs, nv);
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        fw8(rmf, nv);
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(is16,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        fm_w16(eap.get(), nv);
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        fm_w8(eap.get(), nv);
+                                                                                                                                    });
+                                                                                                                            });
+                                                                                                                        ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        alu_op_c = 5u;
+                                                                                                                        alu_a = 0u;
+                                                                                                                        alu_b = v.get();
+                                                                                                                        do_alu = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                                                                        ifThen(mf == 3u,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                wb_kind = select(is16, unsignedInteger(2u), unsignedInteger(1u));
+                                                                                                                                wb_dst = rmf;
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                wb_kind = select(is16, unsignedInteger(4u), unsignedInteger(3u));
+                                                                                                                                wb_dst = eap.get();
+                                                                                                                            });
+                                                                                                                        ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
+                                                                                                                    });
+                                                                                                            });
+                                                                                                        fcyc = fcyc.get() + 3u;
+                                                                                                    });
+                                                                                            },
+                                                                                            [&]
+                                                                                            {
+                                                                                                cold = true;
+                                                                                            });
+                                                                                    },
+                                                                                    [&]
+                                                                                    {
+                                                                                        ifThen((op.get() == 254u) || (op.get() == 255u),
+                                                                                            [&]
+                                                                                            {
+                                                                                                auto m = (ib.get() >> 8u) & 255u;
+                                                                                                auto mf = m >> 6u;
+                                                                                                auto rf = (m >> 3u) & 7u;
+                                                                                                auto rmf = m & 7u;
+                                                                                                auto is16 = op.get() == 255u;
+                                                                                                auto ilen = var(2u);
+                                                                                                auto eap = var(0u);
+                                                                                                ifThen(mf != 3u,
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        auto ea = f_ea(mf, rmf, ib.get(), seg_ovr.get(), ds_base.get(), ss_base);
+                                                                                                        eap = (ea.x() + ea.y()) & 0xFFFFFu;
+                                                                                                        ilen = ea.z();
+                                                                                                        ifThen(((ea.y() == 0xFFFFu) || ((eap.get() >= 0x9FFFFu) && (eap.get() < 0xC0000u))) || (eap.get() >= 0xFFFFFu),
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                cold = true;
+                                                                                                                wgsl2edsl_brk9 = true;
+                                                                                                            });
+                                                                                                    });
+                                                                                                ifThen(!wgsl2edsl_brk9.get(),
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        ifThen(rf <= 1u,
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                alu_op_c = select(rf == 1u, unsignedInteger(5u), unsignedInteger(0u));
+                                                                                                                alu_b = 1u;
+                                                                                                                do_alu = select(is16, unsignedInteger(4u), unsignedInteger(3u));
+                                                                                                                ifThen(mf == 3u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(is16,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                alu_a = h[rmf + Layout::HotState::p_regs];
+                                                                                                                                wb_kind = 2u;
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                alu_a = fr8(rmf);
+                                                                                                                                wb_kind = 1u;
+                                                                                                                            });
+                                                                                                                        wb_dst = rmf;
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen((is16 && (eap.get() >= 0x9FFFFu)) || (!is16 && (eap.get() >= 0xA0000u)),
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                cold = true;
+                                                                                                                                wgsl2edsl_brk9 = true;
+                                                                                                                            });
+                                                                                                                        ifThen(!wgsl2edsl_brk9.get(),
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(is16,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        alu_a = fm_r16(eap.get());
+                                                                                                                                        wb_kind = 4u;
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        alu_a = fm_r8(eap.get());
+                                                                                                                                        wb_kind = 3u;
+                                                                                                                                    });
+                                                                                                                                wb_dst = eap.get();
+                                                                                                                            });
+                                                                                                                    });
+                                                                                                                ifThen(!wgsl2edsl_brk9.get(),
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
+                                                                                                                        fcyc = fcyc.get() + 3u;
+                                                                                                                    });
+                                                                                                            },
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(is16 && (rf == 6u),
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        auto nsp = (h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu;
+                                                                                                                        auto sp_p = (ss_base + nsp) & 0xFFFFFu;
+                                                                                                                        ifThen((nsp == 0xFFFFu) || (sp_p >= 0x9FFFFu),
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                cold = true;
+                                                                                                                                wgsl2edsl_brk9 = true;
+                                                                                                                            });
+                                                                                                                        ifThen(!wgsl2edsl_brk9.get(),
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                auto v = var(0u);
+                                                                                                                                ifThen(mf == 3u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        v = h[rmf + Layout::HotState::p_regs];
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        v = fm_r16(eap.get());
+                                                                                                                                    });
+                                                                                                                                fm_w16(sp_p, v.get());
+                                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp);
+                                                                                                                                ip = ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu;
+                                                                                                                                fcyc = fcyc.get() + 4u;
+                                                                                                                            });
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(is16 && ((rf == 2u) || (rf == 4u)),
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                auto dst_ip = var(0u);
+                                                                                                                                ifThen(mf == 3u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        dst_ip = h[rmf + Layout::HotState::p_regs];
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        dst_ip = fm_r16(eap.get());
+                                                                                                                                    });
+                                                                                                                                ifThen(rf == 2u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        auto nsp = (h[Layout::HotState::p_regs + 4u] - 2u) & 0xFFFFu;
+                                                                                                                                        auto sp_p = (ss_base + nsp) & 0xFFFFFu;
+                                                                                                                                        ifThen((nsp == 0xFFFFu) || (sp_p >= 0x9FFFFu),
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                cold = true;
+                                                                                                                                                wgsl2edsl_brk9 = true;
+                                                                                                                                            });
+                                                                                                                                        ifThen(!wgsl2edsl_brk9.get(),
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                fm_w16(sp_p, ((ip.get() + pfx_len.get()) + ilen.get()) & 0xFFFFu);
+                                                                                                                                                write(h, unsignedInteger(Layout::HotState::p_regs + 4u), nsp);
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                                ifThen(!wgsl2edsl_brk9.get(),
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ip = dst_ip.get();
+                                                                                                                                        fcyc = fcyc.get() + 5u;
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                cold = true;
+                                                                                                                            });
+                                                                                                                    });
+                                                                                                            });
+                                                                                                    });
+                                                                                            },
+                                                                                            [&]
+                                                                                            {
+                                                                                                cold = true;
+                                                                                            });
+                                                                                    });
+                                                                            });
+                                                                    });
+                                                            });
+                                                    });
+                                            });
+                                    });
+                            }));
+                            cases1.add(defaultCase([&]
+                            {
+                                cold = true;
+                            }));
+                            switchOn(op.get() >> 4u, cases1);
+                        }
+                        ifThen(cold.get(),
+                            [&]
+                            {
+                                breakLoop();
+                            });
+                        ifThen(do_alu.get() != 0u,
+                            [&]
+                            {
+                                auto is16 = (do_alu.get() == 2u) || (do_alu.get() == 4u);
+                                auto mask = select(is16, unsignedInteger(0xFFFFu), unsignedInteger(255u));
+                                auto cf_in = var(0u);
+                                ifThen(((alu_op_c.get() == 2u) || (alu_op_c.get() == 3u)) || (do_alu.get() >= 3u),
+                                    [&]
+                                    {
+                                        ifThen(lf_kind.get() >= 3u,
+                                            [&]
+                                            {
+                                                cf_in = lf_cf_in.get();
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(lf_kind.get() != 0u,
+                                                    [&]
+                                                    {
+                                                        flags = mat_lf(lf_kind.get(), lf_op.get(), lf_a.get(), lf_b.get(), lf_cf_in.get(), flags.get());
+                                                        lf_kind = 0u;
+                                                    });
+                                                cf_in = flags.get() & F_CF;
+                                            });
+                                    });
+                                auto res = var(0u);
+                                {
+                                    auto cases2 = SwitchCases {};
+                                    cases2.add(caseOf(0, [&]
+                                    {
+                                        res = (alu_a.get() + alu_b.get()) & mask;
+                                    }));
+                                    cases2.add(caseOf(1, [&]
+                                    {
+                                        res = (alu_a.get() | alu_b.get()) & mask;
+                                    }));
+                                    cases2.add(caseOf(2, [&]
+                                    {
+                                        res = ((alu_a.get() + alu_b.get()) + cf_in.get()) & mask;
+                                    }));
+                                    cases2.add(caseOf(3, [&]
+                                    {
+                                        res = ((alu_a.get() - alu_b.get()) - cf_in.get()) & mask;
+                                    }));
+                                    cases2.add(caseOf(4, [&]
+                                    {
+                                        res = (alu_a.get() & alu_b.get()) & mask;
+                                    }));
+                                    cases2.add(caseOf({5, 7}, [&]
+                                    {
+                                        res = (alu_a.get() - alu_b.get()) & mask;
+                                    }));
+                                    cases2.add(defaultCase([&]
+                                    {
+                                        res = (alu_a.get() ^ alu_b.get()) & mask;
+                                    }));
+                                    switchOn(alu_op_c.get(), cases2);
+                                }
+                                lf_kind = do_alu.get();
+                                lf_op = alu_op_c.get();
+                                lf_a = alu_a.get();
+                                lf_b = alu_b.get();
+                                lf_res = res.get();
+                                lf_cf_in = cf_in.get();
+                                ifThen(wb_kind.get() == 2u,
+                                    [&]
+                                    {
+                                        write(h, wb_dst.get() + Layout::HotState::p_regs, res.get());
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(wb_kind.get() == 1u,
+                                            [&]
+                                            {
+                                                fw8(wb_dst.get(), res.get());
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(wb_kind.get() == 4u,
+                                                    [&]
+                                                    {
+                                                        fm_w16(wb_dst.get(), res.get());
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(wb_kind.get() == 3u,
+                                                            [&]
+                                                            {
+                                                                fm_w8(wb_dst.get(), res.get());
+                                                            });
+                                                    });
+                                            });
+                                    });
+                            });
+                        finsts = finsts.get() + 1u;
+                    });
+                ifThen(lf_kind.get() != 0u,
+                    [&]
+                    {
+                        flags = mat_lf(lf_kind.get(), lf_op.get(), lf_a.get(), lf_b.get(), lf_cf_in.get(), flags.get());
+                    });
+                write(h, unsignedInteger(Layout::HotState::p_ip), ip.get());
+                write(h, unsignedInteger(Layout::HotState::p_flags), flags.get());
+                ifThen(finsts.get() >= 16u,
+                    [&]
+                    {
+                        write(h, unsignedInteger(Layout::HotState::p_3da_polls), unsignedInteger(0u));
+                    });
+                ifThen(finsts.get() > 0u,
+                    [&]
+                    {
+                        auto oi = h[Layout::HotState::p_inst_lo];
+                        write(h, unsignedInteger(Layout::HotState::p_inst_lo), oi + finsts.get());
+                        ifThen(h[Layout::HotState::p_inst_lo] < oi,
+                            [&]
+                            {
+                                write(h, unsignedInteger(Layout::HotState::p_inst_hi), h[Layout::HotState::p_inst_hi] + 1u);
+                            });
+                        auto oc = h[Layout::HotState::p_cycles_lo];
+                        write(h, unsignedInteger(Layout::HotState::p_cycles_lo), oc + fcyc.get());
+                        ifThen(h[Layout::HotState::p_cycles_lo] < oc,
+                            [&]
+                            {
+                                write(h, unsignedInteger(Layout::HotState::p_cycles_hi), h[Layout::HotState::p_cycles_hi] + 1u);
+                            });
+                    });
+                return uint2(fcyc.get(), finsts.get());
+            });
 
         auto is_cpu_hot_eligible = function<Bool()>(
             "is_cpu_hot_eligible",
@@ -6609,12 +9141,12 @@ struct PcCpu final : ComputeProgram
                                                 },
                                                 [&]
                                                 {
-                                                    auto sample = pit_step_sample(wgslBool(false));
+                                                    auto sample_ = pit_step_sample(wgslBool(false));
                                                     auto out_idx = (audio_base + s.get()) + k.get();
                                                     ifThen(out_idx < 0x1000u,
                                                         [&]
                                                         {
-                                                            write(audio_out, out_idx, sample);
+                                                            write(audio_out, out_idx, sample_);
                                                         });
                                                 });
                                         }
@@ -6840,13 +9372,645 @@ struct PcCpu final : ComputeProgram
                 write(ind_cf, Layout::CompFinArgs::samples, select((inp[Layout::InputFrame::cycles_per_sample] == 0u) && (st[Layout::PcState::pace + Layout::Pacing::confirmed] != 0u), unsignedInteger(0x280u), unsignedInteger(0x320u)));
             });
 
-        // UNTRANSLATED run_cold_step: ../../shaders/pc_cpu.wgsl:4525: unknown function run_fast_burst
+        auto run_cold_step = function<void()>(
+            "run_cold_step",
+            [&]()
+            {
+                auto s = var(st[Layout::PcState::fs_s]);
+                auto num_samples = st[Layout::PcState::fs_num_samples];
+                defer_ems = true;
+                load_hot_state();
+                auto audio_base = st[Layout::PcState::fs_audio_base];
+                auto cps = st[Layout::PcState::fs_cps];
+                write(h, unsignedInteger(Layout::HotState::g_cyc_per_sample), cps);
+                ifThen(st[Layout::PcState::fs_block_rem_cyc] > 0u,
+                    [&]
+                    {
+                        auto block = st[Layout::PcState::fs_block_samples];
+                        auto blk_cyc = var(st[Layout::PcState::fs_block_cyc_done]);
+                        auto tgt_cyc = blk_cyc.get() + st[Layout::PcState::fs_block_rem_cyc];
+                        auto orig_p61 = h[Layout::HotState::p_port61];
+                        auto s_done = var(block);
+                        auto finish_blk = var(false);
+                        write(h, unsignedInteger(Layout::HotState::p_io_sync), unsignedInteger(0u));
+                        auto op = fm_r8((h[Layout::HotState::p_sbase + 1u] + h[Layout::HotState::p_ip]) & 0xFFFFFu);
+                        auto port_io = (op & 244u) == 228u;
+                        auto cold_budget = var(select(!is_cpu_hot_eligible(), unsignedInteger(0x400u), unsignedInteger(32u)));
+                        loop((blk_cyc.get() < tgt_cyc) && (cold_budget.get() > 0u),
+                            [&]
+                            {
+                                ifThen(cold_budget.get() > 32u,
+                                    [&]
+                                    {
+                                        auto can_fast = (((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && (((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) == 0u) || ((h[Layout::HotState::p_flags] & F_IF) == 0u));
+                                        ifThen(can_fast,
+                                            [&]
+                                            {
+                                                auto fr = run_fast_burst(tgt_cyc - blk_cyc.get(), cold_budget.get());
+                                                blk_cyc = blk_cyc.get() + fr.x();
+                                                cold_budget = cold_budget.get() - fr.y();
+                                                ifThen(h[Layout::HotState::p_io_sync] >= 2u,
+                                                    [&]
+                                                    {
+                                                        s_done = max(unsignedInteger(1u), min(block, wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                                        finish_blk = true;
+                                                        breakLoop();
+                                                    });
+                                                ifThen((blk_cyc.get() >= tgt_cyc) || (cold_budget.get() == 0u),
+                                                    [&]
+                                                    {
+                                                        finish_blk = blk_cyc.get() >= tgt_cyc;
+                                                        breakLoop();
+                                                    });
+                                            });
+                                    });
+                                cold_budget = cold_budget.get() - 1u;
+                                write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
+                                auto step_c = cpu_step();
+                                blk_cyc = blk_cyc.get() + step_c;
+                                write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
+                                ifThen(h[Layout::HotState::p_disk_cmd_req] != 0u,
+                                    [&]
+                                    {
+                                        auto cmd = h[Layout::HotState::p_disk_cmd_req] & 255u;
+                                        write(h, unsignedInteger(Layout::HotState::p_disk_cmd_req), unsignedInteger(0u));
+                                        disk_exec_cmd(cmd);
+                                    });
+                                ifThen(h[Layout::HotState::p_reset_req] != 0u,
+                                    [&]
+                                    {
+                                        write(h, unsignedInteger(Layout::HotState::p_reset_req), unsignedInteger(0u));
+                                        pc_reset();
+                                        load_hot_state();
+                                        s_done = max(unsignedInteger(1u), min(block, wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        finish_blk = true;
+                                        breakLoop();
+                                    });
+                                ifThen((h[Layout::HotState::p_halted] != 0u) && (pic_pending_irq() < 0),
+                                    [&]
+                                    {
+                                        finish_blk = true;
+                                        breakLoop();
+                                    });
+                                ifThen(h[Layout::HotState::p_io_sync] >= 2u,
+                                    [&]
+                                    {
+                                        s_done = max(unsignedInteger(1u), min(block, wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        finish_blk = true;
+                                        breakLoop();
+                                    });
+                                ifThen((block > 1u) && ((h[Layout::HotState::p_port61] != orig_p61) || (h[Layout::HotState::p_io_sync] != 0u)),
+                                    [&]
+                                    {
+                                        s_done = max(unsignedInteger(1u), min(block, wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        finish_blk = true;
+                                        breakLoop();
+                                    });
+                                ifThen(blk_cyc.get() >= tgt_cyc,
+                                    [&]
+                                    {
+                                        finish_blk = true;
+                                        breakLoop();
+                                    });
+                                ifThen(remap[0u] != 0u,
+                                    [&]
+                                    {
+                                        breakLoop();
+                                    });
+                                ifThen(((!port_io || (cold_budget.get() <= 24u)) && is_cpu_hot_eligible()) && !is_next_op_known_cold(),
+                                    [&]
+                                    {
+                                        breakLoop();
+                                    });
+                            });
+                        ifThen(finish_blk.get() || (blk_cyc.get() >= tgt_cyc),
+                            [&]
+                            {
+                                {
+                                    auto k = var(0u);
+                                    forLoop(k.get() < s_done.get(),
+                                        [&]
+                                        {
+                                            k = k.get() + 1u;
+                                        },
+                                        [&]
+                                        {
+                                            auto sample_ = pit_step_sample(wgslBool(false));
+                                            auto out_idx = (audio_base + s.get()) + k.get();
+                                            ifThen(out_idx < 0x1000u,
+                                                [&]
+                                                {
+                                                    write(audio_out, out_idx, sample_);
+                                                });
+                                        });
+                                }
+                                s = s.get() + s_done.get();
+                                auto bm0 = h[Layout::HotState::p_vga_beam];
+                                write(h, unsignedInteger(Layout::HotState::p_vga_beam), (bm0 + s_done.get()) % 0x320u);
+                                auto crossed = (s_done.get() >= 50u) || ((bm0 >= 0x2EEu) != (h[Layout::HotState::p_vga_beam] >= 0x2EEu));
+                                write(st, Layout::PcState::fs_block_rem_cyc, unsignedInteger(0u));
+                                write(st, Layout::PcState::fs_block_samples, unsignedInteger(0u));
+                                write(st, Layout::PcState::fs_block_cyc_done, unsignedInteger(0u));
+                                s = do_io_sync_skip(s.get(), num_samples, audio_base, wgslBool(false), crossed);
+                            },
+                            [&]
+                            {
+                                write(st, Layout::PcState::fs_block_samples, block);
+                                write(st, Layout::PcState::fs_block_cyc_done, blk_cyc.get());
+                                write(st, Layout::PcState::fs_block_rem_cyc, tgt_cyc - blk_cyc.get());
+                            });
+                    },
+                    [&]
+                    {
+                        auto loop_guard = var(0x400u);
+                        loop((s.get() < num_samples) && (loop_guard.get() > 0u),
+                            [&]
+                            {
+                                loop_guard = loop_guard.get() - 1u;
+                                auto rem = num_samples - s.get();
+                                auto bitbang = (h[Layout::HotState::p_port61] & 3u) == 2u;
+                                auto spk_tone = (h[Layout::HotState::p_port61] & 3u) == 3u;
+                                auto has_io_q = ((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head]));
+                                auto block = var(1u);
+                                ifThen((!bitbang && !has_io_q) && (h[Layout::HotState::p_pit_c0] > 26u),
+                                    [&]
+                                    {
+                                        auto safe_pit = (h[Layout::HotState::p_pit_c0] - 1u) / 25u;
+                                        auto max_blk = select(spk_tone, unsignedInteger(8u), unsignedInteger(32u));
+                                        block = min(rem, max(unsignedInteger(1u), min(max_blk, safe_pit)));
+                                    });
+                                ifThen((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head]),
+                                    [&]
+                                    {
+                                        kbd_pump();
+                                    });
+                                ifThen(h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head],
+                                    [&]
+                                    {
+                                        uart_pump();
+                                    });
+                                ifThen((h[Layout::HotState::p_halted] != 0u) && (pic_pending_irq() < 0),
+                                    [&]
+                                    {
+                                        {
+                                            auto k = var(0u);
+                                            forLoop(k.get() < block.get(),
+                                                [&]
+                                                {
+                                                    k = k.get() + 1u;
+                                                },
+                                                [&]
+                                                {
+                                                    auto sample_ = pit_step_sample(wgslBool(false));
+                                                    auto out_idx = (audio_base + s.get()) + k.get();
+                                                    ifThen(out_idx < 0x1000u,
+                                                        [&]
+                                                        {
+                                                            write(audio_out, out_idx, sample_);
+                                                        });
+                                                });
+                                        }
+                                        s = s.get() + block.get();
+                                        write(h, unsignedInteger(Layout::HotState::p_vga_beam), (h[Layout::HotState::p_vga_beam] + block.get()) % 0x320u);
+                                        continueLoop();
+                                    });
+                                defer_ems = !bitbang;
+                                ifThen(bitbang,
+                                    [&]
+                                    {
+                                        write(h, unsignedInteger(Layout::HotState::g_sample_cyc), unsignedInteger(0u));
+                                        write(h, unsignedInteger(Layout::HotState::g_spk_accum), asUInt(constant(0.0f)));
+                                        write(h, unsignedInteger(Layout::HotState::g_spk_last_cyc), unsignedInteger(0u));
+                                        write(h, unsignedInteger(Layout::HotState::p_spk_last_level), asUInt(spk_instant_level()));
+                                        auto blk_cyc = var(0u);
+                                        auto safety = var(128u);
+                                        write(h, unsignedInteger(Layout::HotState::p_io_sync), unsignedInteger(0u));
+                                        loop((blk_cyc.get() < cps) && (safety.get() > 0u),
+                                            [&]
+                                            {
+                                                auto can_fast = (((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && (((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) == 0u) || ((h[Layout::HotState::p_flags] & F_IF) == 0u));
+                                                ifThen(can_fast,
+                                                    [&]
+                                                    {
+                                                        auto fr = run_fast_burst(cps - blk_cyc.get(), safety.get());
+                                                        blk_cyc = blk_cyc.get() + fr.x();
+                                                        safety = safety.get() - fr.y();
+                                                        ifThen(((h[Layout::HotState::p_io_sync] >= 2u) || (blk_cyc.get() >= cps)) || (safety.get() == 0u),
+                                                            [&]
+                                                            {
+                                                                breakLoop();
+                                                            });
+                                                    });
+                                                safety = safety.get() - 1u;
+                                                write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
+                                                auto step_c = cpu_step();
+                                                blk_cyc = blk_cyc.get() + step_c;
+                                                write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
+                                                ifThen(h[Layout::HotState::p_disk_cmd_req] != 0u,
+                                                    [&]
+                                                    {
+                                                        auto cmd = h[Layout::HotState::p_disk_cmd_req] & 255u;
+                                                        write(h, unsignedInteger(Layout::HotState::p_disk_cmd_req), unsignedInteger(0u));
+                                                        disk_exec_cmd(cmd);
+                                                    });
+                                                ifThen(h[Layout::HotState::p_reset_req] != 0u,
+                                                    [&]
+                                                    {
+                                                        write(h, unsignedInteger(Layout::HotState::p_reset_req), unsignedInteger(0u));
+                                                        pc_reset();
+                                                        load_hot_state();
+                                                        breakLoop();
+                                                    });
+                                                ifThen(((h[Layout::HotState::p_halted] != 0u) && (pic_pending_irq() < 0)) || (h[Layout::HotState::p_io_sync] >= 2u),
+                                                    [&]
+                                                    {
+                                                        breakLoop();
+                                                    });
+                                            });
+                                        auto sample_ = pit_step_sample(wgslBool(true));
+                                        auto out_idx = audio_base + s.get();
+                                        ifThen(out_idx < 0x1000u,
+                                            [&]
+                                            {
+                                                write(audio_out, out_idx, sample_);
+                                            });
+                                        s = s.get() + 1u;
+                                        write(h, unsignedInteger(Layout::HotState::p_vga_beam), (h[Layout::HotState::p_vga_beam] + 1u) % 0x320u);
+                                        ifThen((h[Layout::HotState::p_port61] & 3u) != 2u,
+                                            [&]
+                                            {
+                                                breakLoop();
+                                            });
+                                        continueLoop();
+                                    });
+                                auto tgt_cyc = block.get() * cps;
+                                auto blk_cyc = var(0u);
+                                auto s_done = var(block.get());
+                                auto finish_blk = var(false);
+                                auto orig_p61 = h[Layout::HotState::p_port61];
+                                write(h, unsignedInteger(Layout::HotState::p_io_sync), unsignedInteger(0u));
+                                auto cold_budget = var(select(has_io_q, unsignedInteger(0x400u), unsignedInteger(32u)));
+                                loop((blk_cyc.get() < tgt_cyc) && (cold_budget.get() > 0u),
+                                    [&]
+                                    {
+                                        ifThen(has_io_q,
+                                            [&]
+                                            {
+                                                auto can_fast = (((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && (((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) == 0u) || ((h[Layout::HotState::p_flags] & F_IF) == 0u));
+                                                ifThen(can_fast,
+                                                    [&]
+                                                    {
+                                                        auto fr = run_fast_burst(tgt_cyc - blk_cyc.get(), cold_budget.get());
+                                                        blk_cyc = blk_cyc.get() + fr.x();
+                                                        cold_budget = cold_budget.get() - fr.y();
+                                                        ifThen(h[Layout::HotState::p_io_sync] >= 2u,
+                                                            [&]
+                                                            {
+                                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                                                finish_blk = true;
+                                                                breakLoop();
+                                                            });
+                                                        ifThen((blk_cyc.get() >= tgt_cyc) || (cold_budget.get() == 0u),
+                                                            [&]
+                                                            {
+                                                                finish_blk = blk_cyc.get() >= tgt_cyc;
+                                                                breakLoop();
+                                                            });
+                                                    });
+                                            });
+                                        cold_budget = cold_budget.get() - 1u;
+                                        write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
+                                        auto step_c = cpu_step();
+                                        blk_cyc = blk_cyc.get() + step_c;
+                                        write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
+                                        ifThen(h[Layout::HotState::p_disk_cmd_req] != 0u,
+                                            [&]
+                                            {
+                                                auto cmd = h[Layout::HotState::p_disk_cmd_req] & 255u;
+                                                write(h, unsignedInteger(Layout::HotState::p_disk_cmd_req), unsignedInteger(0u));
+                                                disk_exec_cmd(cmd);
+                                            });
+                                        ifThen(h[Layout::HotState::p_reset_req] != 0u,
+                                            [&]
+                                            {
+                                                write(h, unsignedInteger(Layout::HotState::p_reset_req), unsignedInteger(0u));
+                                                pc_reset();
+                                                load_hot_state();
+                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                                finish_blk = true;
+                                                breakLoop();
+                                            });
+                                        ifThen((h[Layout::HotState::p_halted] != 0u) && (pic_pending_irq() < 0),
+                                            [&]
+                                            {
+                                                finish_blk = true;
+                                                breakLoop();
+                                            });
+                                        ifThen(h[Layout::HotState::p_io_sync] >= 2u,
+                                            [&]
+                                            {
+                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                                finish_blk = true;
+                                                breakLoop();
+                                            });
+                                        ifThen((block.get() > 1u) && ((h[Layout::HotState::p_port61] != orig_p61) || (h[Layout::HotState::p_io_sync] != 0u)),
+                                            [&]
+                                            {
+                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                                finish_blk = true;
+                                                breakLoop();
+                                            });
+                                        ifThen(blk_cyc.get() >= tgt_cyc,
+                                            [&]
+                                            {
+                                                finish_blk = true;
+                                                breakLoop();
+                                            });
+                                        ifThen(remap[0u] != 0u,
+                                            [&]
+                                            {
+                                                breakLoop();
+                                            });
+                                        ifThen(is_cpu_hot_eligible() && !is_next_op_known_cold(),
+                                            [&]
+                                            {
+                                                breakLoop();
+                                            });
+                                    });
+                                ifThen(finish_blk.get() || (blk_cyc.get() >= tgt_cyc),
+                                    [&]
+                                    {
+                                        {
+                                            auto k = var(0u);
+                                            forLoop(k.get() < s_done.get(),
+                                                [&]
+                                                {
+                                                    k = k.get() + 1u;
+                                                },
+                                                [&]
+                                                {
+                                                    auto sample_ = pit_step_sample(wgslBool(false));
+                                                    auto out_idx = (audio_base + s.get()) + k.get();
+                                                    ifThen(out_idx < 0x1000u,
+                                                        [&]
+                                                        {
+                                                            write(audio_out, out_idx, sample_);
+                                                        });
+                                                });
+                                        }
+                                        s = s.get() + s_done.get();
+                                        auto bm0 = h[Layout::HotState::p_vga_beam];
+                                        write(h, unsignedInteger(Layout::HotState::p_vga_beam), (bm0 + s_done.get()) % 0x320u);
+                                        auto crossed = (s_done.get() >= 50u) || ((bm0 >= 0x2EEu) != (h[Layout::HotState::p_vga_beam] >= 0x2EEu));
+                                        s = do_io_sync_skip(s.get(), num_samples, audio_base, wgslBool(false), crossed);
+                                        auto still_q = ((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head]));
+                                        ifThen(((remap[0u] == 0u) && still_q) && (s.get() < num_samples),
+                                            [&]
+                                            {
+                                                continueLoop();
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        write(st, Layout::PcState::fs_block_samples, block.get());
+                                        write(st, Layout::PcState::fs_block_cyc_done, blk_cyc.get());
+                                        write(st, Layout::PcState::fs_block_rem_cyc, tgt_cyc - blk_cyc.get());
+                                    });
+                                breakLoop();
+                            });
+                    });
+                write(st, Layout::PcState::fs_s, s.get());
+                save_hot_state();
+            });
 
         switch (entry)
         {
             case Entry::Main:
             {
-                // UNTRANSLATED main: ../../shaders/pc_cpu.wgsl:4073: unknown function run_fast_burst
+                ifThen(inp[Layout::InputFrame::reset_request] != 0u,
+                    [&]
+                    {
+                        pc_reset();
+                    });
+                load_hot_state();
+                ifThen(inp[Layout::InputFrame::is_first_dispatch] != 0u,
+                    [&]
+                    {
+                        ingest_host_input();
+                    });
+                write(h, unsignedInteger(Layout::HotState::g_cyc_per_sample), max(inp[Layout::InputFrame::cycles_per_sample], 20u));
+                auto cps = h[Layout::HotState::g_cyc_per_sample];
+                auto num_samples = min(inp[Layout::InputFrame::dispatch_samples], 0x800u);
+                auto audio_base = inp[Layout::InputFrame::audio_offset];
+                auto s = var(0u);
+                loop(s.get() < num_samples,
+                    [&]
+                    {
+                        auto rem = num_samples - s.get();
+                        auto bitbang = (h[Layout::HotState::p_port61] & 3u) == 2u;
+                        auto spk_tone = (h[Layout::HotState::p_port61] & 3u) == 3u;
+                        auto has_io_q = ((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head]));
+                        auto block = var(1u);
+                        ifThen((!bitbang && !has_io_q) && (h[Layout::HotState::p_pit_c0] > 26u),
+                            [&]
+                            {
+                                auto safe_pit = (h[Layout::HotState::p_pit_c0] - 1u) / 25u;
+                                auto max_blk = select(spk_tone, unsignedInteger(8u), unsignedInteger(32u));
+                                block = min(rem, max(unsignedInteger(1u), min(max_blk, safe_pit)));
+                            });
+                        ifThen((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head]),
+                            [&]
+                            {
+                                kbd_pump();
+                            });
+                        ifThen(h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head],
+                            [&]
+                            {
+                                uart_pump();
+                            });
+                        ifThen((h[Layout::HotState::p_halted] != 0u) && (pic_pending_irq() < 0),
+                            [&]
+                            {
+                                {
+                                    auto k = var(0u);
+                                    forLoop(k.get() < block.get(),
+                                        [&]
+                                        {
+                                            k = k.get() + 1u;
+                                        },
+                                        [&]
+                                        {
+                                            auto sample_ = pit_step_sample(wgslBool(false));
+                                            auto out_idx = (audio_base + s.get()) + k.get();
+                                            ifThen(out_idx < 0x1000u,
+                                                [&]
+                                                {
+                                                    write(audio_out, out_idx, sample_);
+                                                });
+                                        });
+                                }
+                                s = s.get() + block.get();
+                                write(h, unsignedInteger(Layout::HotState::p_vga_beam), (h[Layout::HotState::p_vga_beam] + block.get()) % 0x320u);
+                                continueLoop();
+                            });
+                        write(h, unsignedInteger(Layout::HotState::g_sample_cyc), unsignedInteger(0u));
+                        ifThen(bitbang,
+                            [&]
+                            {
+                                write(h, unsignedInteger(Layout::HotState::g_spk_accum), asUInt(constant(0.0f)));
+                                write(h, unsignedInteger(Layout::HotState::g_spk_last_cyc), unsignedInteger(0u));
+                                write(h, unsignedInteger(Layout::HotState::p_spk_last_level), asUInt(spk_instant_level()));
+                            });
+                        auto tgt_cyc = block.get() * cps;
+                        auto blk_cyc = var(0u);
+                        auto s_done = var(block.get());
+                        auto safety = var(block.get() * 128u);
+                        auto orig_p61 = h[Layout::HotState::p_port61];
+                        write(h, unsignedInteger(Layout::HotState::p_io_sync), unsignedInteger(0u));
+                        loop((blk_cyc.get() < tgt_cyc) && (safety.get() > 0u),
+                            [&]
+                            {
+                                auto can_fast = (((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && (((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) == 0u) || ((h[Layout::HotState::p_flags] & F_IF) == 0u));
+                                ifThen(can_fast,
+                                    [&]
+                                    {
+                                        auto fr = run_fast_burst(tgt_cyc - blk_cyc.get(), safety.get());
+                                        blk_cyc = blk_cyc.get() + fr.x();
+                                        safety = safety.get() - fr.y();
+                                        ifThen(h[Layout::HotState::p_io_sync] >= 2u,
+                                            [&]
+                                            {
+                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                                breakLoop();
+                                            });
+                                        ifThen((blk_cyc.get() >= tgt_cyc) || (safety.get() == 0u),
+                                            [&]
+                                            {
+                                                breakLoop();
+                                            });
+                                    });
+                                safety = safety.get() - 1u;
+                                write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
+                                auto step_c = cpu_step();
+                                blk_cyc = blk_cyc.get() + step_c;
+                                write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
+                                ifThen(h[Layout::HotState::p_disk_cmd_req] != 0u,
+                                    [&]
+                                    {
+                                        auto cmd = h[Layout::HotState::p_disk_cmd_req] & 255u;
+                                        write(h, unsignedInteger(Layout::HotState::p_disk_cmd_req), unsignedInteger(0u));
+                                        disk_exec_cmd(cmd);
+                                    });
+                                ifThen(h[Layout::HotState::p_reset_req] != 0u,
+                                    [&]
+                                    {
+                                        write(h, unsignedInteger(Layout::HotState::p_reset_req), unsignedInteger(0u));
+                                        pc_reset();
+                                        load_hot_state();
+                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        breakLoop();
+                                    });
+                                ifThen((h[Layout::HotState::p_halted] != 0u) && (pic_pending_irq() < 0),
+                                    [&]
+                                    {
+                                        breakLoop();
+                                    });
+                                ifThen(h[Layout::HotState::p_io_sync] >= 2u,
+                                    [&]
+                                    {
+                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        breakLoop();
+                                    });
+                                ifThen((block.get() > 1u) && ((h[Layout::HotState::p_port61] != orig_p61) || (h[Layout::HotState::p_io_sync] != 0u)),
+                                    [&]
+                                    {
+                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        breakLoop();
+                                    });
+                            });
+                        ifThen(bitbang,
+                            [&]
+                            {
+                                auto sample_ = pit_step_sample(wgslBool(true));
+                                auto out_idx = audio_base + s.get();
+                                ifThen(out_idx < 0x1000u,
+                                    [&]
+                                    {
+                                        write(audio_out, out_idx, sample_);
+                                    });
+                                s = s.get() + 1u;
+                                write(h, unsignedInteger(Layout::HotState::p_vga_beam), (h[Layout::HotState::p_vga_beam] + 1u) % 0x320u);
+                            },
+                            [&]
+                            {
+                                {
+                                    auto k = var(0u);
+                                    forLoop(k.get() < s_done.get(),
+                                        [&]
+                                        {
+                                            k = k.get() + 1u;
+                                        },
+                                        [&]
+                                        {
+                                            auto sample_ = pit_step_sample(wgslBool(false));
+                                            auto out_idx = (audio_base + s.get()) + k.get();
+                                            ifThen(out_idx < 0x1000u,
+                                                [&]
+                                                {
+                                                    write(audio_out, out_idx, sample_);
+                                                });
+                                        });
+                                }
+                                s = s.get() + s_done.get();
+                                write(h, unsignedInteger(Layout::HotState::p_vga_beam), (h[Layout::HotState::p_vga_beam] + s_done.get()) % 0x320u);
+                            });
+                        ifThen(h[Layout::HotState::p_io_sync] >= 2u,
+                            [&]
+                            {
+                                auto sync_mode = h[Layout::HotState::p_io_sync];
+                                write(h, unsignedInteger(Layout::HotState::p_io_sync), unsignedInteger(0u));
+                                write(h, unsignedInteger(Layout::HotState::p_3da_polls), unsignedInteger(0u));
+                                write(h, unsignedInteger(Layout::HotState::p_idle_polls), unsignedInteger(0u));
+                                ifThen((s.get() < num_samples) && !bitbang,
+                                    [&]
+                                    {
+                                        auto has_q2 = ((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head]));
+                                        ifThen((!has_q2 && (pic_pending_irq() < 0)) && (h[Layout::HotState::p_pit_c0] > 26u),
+                                            [&]
+                                            {
+                                                auto safe_pit = (h[Layout::HotState::p_pit_c0] - 1u) / 25u;
+                                                auto skip = var(min(num_samples - s.get(), safe_pit));
+                                                ifThen(sync_mode == 2u,
+                                                    [&]
+                                                    {
+                                                        auto dist_edge = select(h[Layout::HotState::p_vga_beam] < 0x2EEu, (0x2EEu - h[Layout::HotState::p_vga_beam]), (0x320u - h[Layout::HotState::p_vga_beam]));
+                                                        skip = min(skip.get(), dist_edge);
+                                                    });
+                                                {
+                                                    auto k = var(0u);
+                                                    forLoop(k.get() < skip.get(),
+                                                        [&]
+                                                        {
+                                                            k = k.get() + 1u;
+                                                        },
+                                                        [&]
+                                                        {
+                                                            auto sample_ = pit_step_sample(wgslBool(false));
+                                                            auto out_idx = (audio_base + s.get()) + k.get();
+                                                            ifThen(out_idx < 0x1000u,
+                                                                [&]
+                                                                {
+                                                                    write(audio_out, out_idx, sample_);
+                                                                });
+                                                        });
+                                                }
+                                                s = s.get() + skip.get();
+                                                write(h, unsignedInteger(Layout::HotState::p_vga_beam), (h[Layout::HotState::p_vga_beam] + skip.get()) % 0x320u);
+                                            });
+                                    });
+                            });
+                    });
+                save_hot_state();
                 break;
             }
             case Entry::ColdInit:
@@ -6893,12 +10057,311 @@ struct PcCpu final : ComputeProgram
             }
             case Entry::ColdStep:
             {
-                // UNTRANSLATED cold_step: ../../shaders/pc_cpu.wgsl:4485: unknown function run_cold_step
+                auto run = ((localIndex() == 0u) && (st[Layout::PcState::fs_s] < st[Layout::PcState::fs_num_samples])) && (st[Layout::PcState::fs_state] == 2u);
+                ifThen(run,
+                    [&]
+                    {
+                        run_cold_step();
+                    });
+                auto bank = uint3(workgroupUniformLoad(remap, 0u), workgroupUniformLoad(remap, 1u), workgroupUniformLoad(remap, 2u));
+                ifThen(bank.x() != 0u,
+                    [&]
+                    {
+                        storageBarrier();
+                        copy_ems_frame(bank, localIndex(), unsignedInteger(32u));
+                        storageBarrier();
+                    });
+                ifThen(run,
+                    [&]
+                    {
+                        route_next_step(st[Layout::PcState::fs_s], st[Layout::PcState::fs_num_samples]);
+                    });
                 break;
             }
             case Entry::ColdFinish:
             {
-                // UNTRANSLATED cold_finish: ../../shaders/pc_cpu.wgsl:4802: unknown function run_fast_burst
+                auto s = var(st[Layout::PcState::fs_s]);
+                auto num_samples = st[Layout::PcState::fs_num_samples];
+                ifThen(s.get() >= num_samples,
+                    [&]
+                    {
+                        write(st, Layout::PcState::fs_state, unsignedInteger(0u));
+                        write(st, Layout::PcState::fs_block_rem_cyc, unsignedInteger(0u));
+                        returnEarly();
+                    });
+                load_hot_state();
+                auto audio_base = st[Layout::PcState::fs_audio_base];
+                auto cps = st[Layout::PcState::fs_cps];
+                write(h, unsignedInteger(Layout::HotState::g_cyc_per_sample), cps);
+                ifThen(st[Layout::PcState::fs_block_rem_cyc] > 0u,
+                    [&]
+                    {
+                        auto block = st[Layout::PcState::fs_block_samples];
+                        auto blk_cyc = var(st[Layout::PcState::fs_block_cyc_done]);
+                        auto tgt_cyc = blk_cyc.get() + st[Layout::PcState::fs_block_rem_cyc];
+                        auto s_done = var(block);
+                        auto safety = var(block * 128u);
+                        auto orig_p61 = h[Layout::HotState::p_port61];
+                        write(h, unsignedInteger(Layout::HotState::p_io_sync), unsignedInteger(0u));
+                        write(st, Layout::PcState::fs_block_rem_cyc, unsignedInteger(0u));
+                        write(st, Layout::PcState::fs_block_samples, unsignedInteger(0u));
+                        write(st, Layout::PcState::fs_block_cyc_done, unsignedInteger(0u));
+                        loop((blk_cyc.get() < tgt_cyc) && (safety.get() > 0u),
+                            [&]
+                            {
+                                auto can_fast = (((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && (((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) == 0u) || ((h[Layout::HotState::p_flags] & F_IF) == 0u));
+                                ifThen(can_fast,
+                                    [&]
+                                    {
+                                        auto fr = run_fast_burst(tgt_cyc - blk_cyc.get(), safety.get());
+                                        blk_cyc = blk_cyc.get() + fr.x();
+                                        safety = safety.get() - fr.y();
+                                        ifThen(h[Layout::HotState::p_io_sync] >= 2u,
+                                            [&]
+                                            {
+                                                s_done = max(unsignedInteger(1u), min(block, wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                                breakLoop();
+                                            });
+                                        ifThen((blk_cyc.get() >= tgt_cyc) || (safety.get() == 0u),
+                                            [&]
+                                            {
+                                                breakLoop();
+                                            });
+                                    });
+                                safety = safety.get() - 1u;
+                                write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
+                                auto step_c = cpu_step();
+                                blk_cyc = blk_cyc.get() + step_c;
+                                write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
+                                ifThen(h[Layout::HotState::p_disk_cmd_req] != 0u,
+                                    [&]
+                                    {
+                                        auto cmd = h[Layout::HotState::p_disk_cmd_req] & 255u;
+                                        write(h, unsignedInteger(Layout::HotState::p_disk_cmd_req), unsignedInteger(0u));
+                                        disk_exec_cmd(cmd);
+                                    });
+                                ifThen(h[Layout::HotState::p_reset_req] != 0u,
+                                    [&]
+                                    {
+                                        write(h, unsignedInteger(Layout::HotState::p_reset_req), unsignedInteger(0u));
+                                        pc_reset();
+                                        load_hot_state();
+                                        s_done = max(unsignedInteger(1u), min(block, wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        breakLoop();
+                                    });
+                                ifThen((h[Layout::HotState::p_halted] != 0u) && (pic_pending_irq() < 0),
+                                    [&]
+                                    {
+                                        breakLoop();
+                                    });
+                                ifThen(h[Layout::HotState::p_io_sync] >= 2u,
+                                    [&]
+                                    {
+                                        s_done = max(unsignedInteger(1u), min(block, wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        breakLoop();
+                                    });
+                                ifThen((block > 1u) && ((h[Layout::HotState::p_port61] != orig_p61) || (h[Layout::HotState::p_io_sync] != 0u)),
+                                    [&]
+                                    {
+                                        s_done = max(unsignedInteger(1u), min(block, wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        breakLoop();
+                                    });
+                            });
+                        {
+                            auto k = var(0u);
+                            forLoop(k.get() < s_done.get(),
+                                [&]
+                                {
+                                    k = k.get() + 1u;
+                                },
+                                [&]
+                                {
+                                    auto sample_ = pit_step_sample(wgslBool(false));
+                                    auto out_idx = (audio_base + s.get()) + k.get();
+                                    ifThen(out_idx < 0x1000u,
+                                        [&]
+                                        {
+                                            write(audio_out, out_idx, sample_);
+                                        });
+                                });
+                        }
+                        s = s.get() + s_done.get();
+                        auto bm0 = h[Layout::HotState::p_vga_beam];
+                        write(h, unsignedInteger(Layout::HotState::p_vga_beam), (bm0 + s_done.get()) % 0x320u);
+                        auto crossed = (s_done.get() >= 50u) || ((bm0 >= 0x2EEu) != (h[Layout::HotState::p_vga_beam] >= 0x2EEu));
+                        s = do_io_sync_skip(s.get(), num_samples, audio_base, wgslBool(false), crossed);
+                    });
+                loop(s.get() < num_samples,
+                    [&]
+                    {
+                        auto rem = num_samples - s.get();
+                        auto bitbang = (h[Layout::HotState::p_port61] & 3u) == 2u;
+                        auto spk_tone = (h[Layout::HotState::p_port61] & 3u) == 3u;
+                        auto has_io_q = ((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head])) || (((h[Layout::HotState::p_uart_lsr] & 1u) == 0u) && (h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head]));
+                        auto block = var(1u);
+                        ifThen((!bitbang && !has_io_q) && (h[Layout::HotState::p_pit_c0] > 26u),
+                            [&]
+                            {
+                                auto safe_pit = (h[Layout::HotState::p_pit_c0] - 1u) / 25u;
+                                auto max_blk = select(spk_tone, unsignedInteger(8u), unsignedInteger(32u));
+                                block = min(rem, max(unsignedInteger(1u), min(max_blk, safe_pit)));
+                            });
+                        ifThen((h[Layout::HotState::p_kbd_delay] > 0u) || (h[Layout::HotState::p_kbd_tail] != h[Layout::HotState::p_kbd_head]),
+                            [&]
+                            {
+                                kbd_pump();
+                            });
+                        ifThen(h[Layout::HotState::p_uart_rx_tail] != h[Layout::HotState::p_uart_rx_head],
+                            [&]
+                            {
+                                uart_pump();
+                            });
+                        ifThen((h[Layout::HotState::p_halted] != 0u) && (pic_pending_irq() < 0),
+                            [&]
+                            {
+                                {
+                                    auto k = var(0u);
+                                    forLoop(k.get() < block.get(),
+                                        [&]
+                                        {
+                                            k = k.get() + 1u;
+                                        },
+                                        [&]
+                                        {
+                                            auto sample_ = pit_step_sample(wgslBool(false));
+                                            auto out_idx = (audio_base + s.get()) + k.get();
+                                            ifThen(out_idx < 0x1000u,
+                                                [&]
+                                                {
+                                                    write(audio_out, out_idx, sample_);
+                                                });
+                                        });
+                                }
+                                s = s.get() + block.get();
+                                write(h, unsignedInteger(Layout::HotState::p_vga_beam), (h[Layout::HotState::p_vga_beam] + block.get()) % 0x320u);
+                                continueLoop();
+                            });
+                        write(h, unsignedInteger(Layout::HotState::g_sample_cyc), unsignedInteger(0u));
+                        ifThen(bitbang,
+                            [&]
+                            {
+                                write(h, unsignedInteger(Layout::HotState::g_spk_accum), asUInt(constant(0.0f)));
+                                write(h, unsignedInteger(Layout::HotState::g_spk_last_cyc), unsignedInteger(0u));
+                                write(h, unsignedInteger(Layout::HotState::p_spk_last_level), asUInt(spk_instant_level()));
+                            });
+                        auto tgt_cyc = block.get() * cps;
+                        auto blk_cyc = var(0u);
+                        auto s_done = var(block.get());
+                        auto safety = var(block.get() * 128u);
+                        auto orig_p61 = h[Layout::HotState::p_port61];
+                        write(h, unsignedInteger(Layout::HotState::p_io_sync), unsignedInteger(0u));
+                        loop((blk_cyc.get() < tgt_cyc) && (safety.get() > 0u),
+                            [&]
+                            {
+                                auto can_fast = (((h[Layout::HotState::p_halted] == 0u) && (h[Layout::HotState::p_inhibit_irq] == 0u)) && ((h[Layout::HotState::p_flags] & F_TF) == 0u)) && (((h[Layout::HotState::p_pic_irr] & (~h[Layout::HotState::p_pic_imr] & 255u)) == 0u) || ((h[Layout::HotState::p_flags] & F_IF) == 0u));
+                                ifThen(can_fast,
+                                    [&]
+                                    {
+                                        auto fr = run_fast_burst(tgt_cyc - blk_cyc.get(), safety.get());
+                                        blk_cyc = blk_cyc.get() + fr.x();
+                                        safety = safety.get() - fr.y();
+                                        ifThen(h[Layout::HotState::p_io_sync] >= 2u,
+                                            [&]
+                                            {
+                                                s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                                breakLoop();
+                                            });
+                                        ifThen((blk_cyc.get() >= tgt_cyc) || (safety.get() == 0u),
+                                            [&]
+                                            {
+                                                breakLoop();
+                                            });
+                                    });
+                                safety = safety.get() - 1u;
+                                write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
+                                auto step_c = cpu_step();
+                                blk_cyc = blk_cyc.get() + step_c;
+                                write(h, unsignedInteger(Layout::HotState::g_sample_cyc), blk_cyc.get());
+                                ifThen(h[Layout::HotState::p_disk_cmd_req] != 0u,
+                                    [&]
+                                    {
+                                        auto cmd = h[Layout::HotState::p_disk_cmd_req] & 255u;
+                                        write(h, unsignedInteger(Layout::HotState::p_disk_cmd_req), unsignedInteger(0u));
+                                        disk_exec_cmd(cmd);
+                                    });
+                                ifThen(h[Layout::HotState::p_reset_req] != 0u,
+                                    [&]
+                                    {
+                                        write(h, unsignedInteger(Layout::HotState::p_reset_req), unsignedInteger(0u));
+                                        pc_reset();
+                                        load_hot_state();
+                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        breakLoop();
+                                    });
+                                ifThen((h[Layout::HotState::p_halted] != 0u) && (pic_pending_irq() < 0),
+                                    [&]
+                                    {
+                                        breakLoop();
+                                    });
+                                ifThen(h[Layout::HotState::p_io_sync] >= 2u,
+                                    [&]
+                                    {
+                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        breakLoop();
+                                    });
+                                ifThen((block.get() > 1u) && ((h[Layout::HotState::p_port61] != orig_p61) || (h[Layout::HotState::p_io_sync] != 0u)),
+                                    [&]
+                                    {
+                                        s_done = max(unsignedInteger(1u), min(block.get(), wgslDiv((blk_cyc.get() + cps) - 1u, cps)));
+                                        breakLoop();
+                                    });
+                            });
+                        auto bm0 = h[Layout::HotState::p_vga_beam];
+                        auto adv_s = var(1u);
+                        ifThen(bitbang,
+                            [&]
+                            {
+                                auto sample_ = pit_step_sample(wgslBool(true));
+                                auto out_idx = audio_base + s.get();
+                                ifThen(out_idx < 0x1000u,
+                                    [&]
+                                    {
+                                        write(audio_out, out_idx, sample_);
+                                    });
+                                s = s.get() + 1u;
+                                write(h, unsignedInteger(Layout::HotState::p_vga_beam), (bm0 + 1u) % 0x320u);
+                            },
+                            [&]
+                            {
+                                {
+                                    auto k = var(0u);
+                                    forLoop(k.get() < s_done.get(),
+                                        [&]
+                                        {
+                                            k = k.get() + 1u;
+                                        },
+                                        [&]
+                                        {
+                                            auto sample_ = pit_step_sample(wgslBool(false));
+                                            auto out_idx = (audio_base + s.get()) + k.get();
+                                            ifThen(out_idx < 0x1000u,
+                                                [&]
+                                                {
+                                                    write(audio_out, out_idx, sample_);
+                                                });
+                                        });
+                                }
+                                s = s.get() + s_done.get();
+                                adv_s = s_done.get();
+                                write(h, unsignedInteger(Layout::HotState::p_vga_beam), (bm0 + s_done.get()) % 0x320u);
+                            });
+                        auto crossed = (adv_s.get() >= 50u) || ((bm0 >= 0x2EEu) != (h[Layout::HotState::p_vga_beam] >= 0x2EEu));
+                        s = do_io_sync_skip(s.get(), num_samples, audio_base, bitbang, crossed);
+                    });
+                write(st, Layout::PcState::fs_s, s.get());
+                write(st, Layout::PcState::fs_state, unsignedInteger(0u));
+                write(st, Layout::PcState::fs_block_rem_cyc, unsignedInteger(0u));
+                save_hot_state();
                 break;
             }
         }

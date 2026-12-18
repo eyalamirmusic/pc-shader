@@ -169,11 +169,11 @@ struct VgaRender final : ShaderProgram
                     float2(constant(3.0f), -1.0f),
                     float2(constant(-1.0f), 3.0f)
                 );
-                auto out = var(structZero<VsOut>());
+                auto out_ = var(structZero<VsOut>());
                 auto xy = p[vid];
-                out.set(&VsOut::pos, float4(xy, 0.0f, 1.0f));
-                out.set(&VsOut::uv, float2((xy.x() + 1.0f) * 0.5f, ((1.0f - xy.y()) * 0.5f)));
-                return out.get();
+                out_.set(&VsOut::pos, float4(xy, 0.0f, 1.0f));
+                out_.set(&VsOut::uv, float2((xy.x() + 1.0f) * 0.5f, ((1.0f - xy.y()) * 0.5f)));
+                return out_.get();
             });
 
         auto dac_rgb = function<Float3(UInt)>(
@@ -274,9 +274,9 @@ struct VgaRender final : ShaderProgram
 
         auto fs_main = function<Float4(VsOut)>(
             "fs_main",
-            [&](VsOut in) -> Float4
+            [&](VsOut in_) -> Float4
             {
-                auto uv = var(in.uv);
+                auto uv = var(in_.uv);
                 ifThen((((uv.get().x() < 0.0f) || (uv.get().x() >= 1.0f)) || (uv.get().y() < 0.0f)) || (uv.get().y() >= 1.0f),
                     [&]
                     {
@@ -292,7 +292,7 @@ struct VgaRender final : ShaderProgram
                 ifThen(view_crt_effect == 2u,
                     [&]
                     {
-                        uv = float2(uv.get().x(), in.pos.y() / toFloat(rows));
+                        uv = float2(uv.get().x(), in_.pos.y() / toFloat(rows));
                         ifThen(uv.get().y() >= 1.0f,
                             [&]
                             {
