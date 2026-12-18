@@ -8,7 +8,10 @@
 //
 //   pc-spike [--root DIR] [--packets N] [--samples N] [--cps N]
 //            [--floppy IMG | --spin] [--png OUT.png] [--dump-shaders DIR]
-//            [--overhead N] [--private-hot]
+//            [--overhead N] [--private-hot] [--dump-only]
+//
+// --dump-only exits after writing the --dump-shaders sources, before the
+// native pipeline is built.
 
 #include <PcCpuKernel.h>
 #include <PcReset.h>
@@ -53,6 +56,7 @@ struct Options
     std::string dumpShaders;
     int overheadPackets = 200;
     bool privateHot = false;
+    bool dumpOnly = false;
 };
 
 Options parse(int argc, char* argv[])
@@ -82,6 +86,8 @@ Options parse(int argc, char* argv[])
             options.dumpShaders = next();
         else if (arg == "--private-hot")
             options.privateHot = true;
+        else if (arg == "--dump-only")
+            options.dumpOnly = true;
         else if (arg == "--overhead")
             options.overheadPackets = std::stoi(next());
     }
@@ -279,6 +285,9 @@ int run()
         dumpShaders(options.dumpShaders, cpu.graph(), "pc_cpu");
         dumpShaders(options.dumpShaders, text.graph(), "text_mode");
     }
+
+    if (options.dumpOnly)
+        return 0;
 
     // --- Buffers ---
     auto floppy = std::vector<std::uint8_t>();
