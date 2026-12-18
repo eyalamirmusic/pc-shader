@@ -1,0 +1,290 @@
+#include "PcView.h"
+
+#include <KeyMap.h>
+
+#include <eacp/Core/App/App.h>
+#include <eacp/Graphics/Window/Window.h>
+
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+
+namespace PcShader
+{
+using namespace eacp;
+
+namespace
+{
+double nowMs()
+{
+    using namespace std::chrono;
+    return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
+}
+
+std::uint32_t buttonBit(Graphics::MouseButton button)
+{
+    switch (button)
+    {
+        case Graphics::MouseButton::Left:
+            return MouseButtons::left;
+        case Graphics::MouseButton::Right:
+            return MouseButtons::right;
+        case Graphics::MouseButton::Middle:
+            return MouseButtons::middle;
+        default:
+            return 0;
+    }
+}
+} // namespace
+
+PcView::PcView(Machine& machineToUse, AudioOutput* audioToUse)
+    : machine(machineToUse)
+    , audio(audioToUse)
+{
+    setContinuous(true);
+    setHandlesMouseEvents(true);
+    setGrabsFocusOnMouseDown(true);
+    setAcceptsFileDrops(true);
+
+    shader.setVertices(screenQuad);
+    shader.prepare(sampleCount());
+}
+
+void PcView::update(Threads::FrameTime)
+{
+    syncModifiers();
+    machine.frame(audio && audio->isRunning());
+
+    reportStatus();
+
+    if (smokeFrames >= 0 && ++refreshes >= smokeFrames)
+    {
+        auto& pacer = machine.pacer();
+        std::printf("pc-shader smoke: %d refreshes, %llu packets, %lld samples to audio, "
+                    "core %s, audio %s, %.1f MHz\n",
+                    refreshes,
+                    static_cast<unsigned long long>(machine.packetsSubmitted()),
+                    static_cast<long long>(pacer.submittedSamples()),
+                    machine.core().name().c_str(),
+                    audio && audio->isRunning() ? "running" : "off",
+                    pacer.guestMHz());
+        std::fflush(stdout);
+        smokeFrames = -1;
+        Apps::quit(machine.packetsSubmitted() > 0 ? 0 : 1);
+    }
+}
+
+void PcView::reportStatus()
+{
+    auto t = nowMs();
+
+    if (statusTime == 0)
+        statusTime = t;
+
+    if (t - statusTime < 500)
+        return;
+
+    auto packets = machine.pacer().takeCompletedCount();
+    auto hz = static_cast<int>(packets * 1000.0 / (t - statusTime) + 0.5);
+    statusTime = t;
+
+    char text[160];
+    std::snprintf(text, sizeof(text), "pc-shader - %d Hz, %.1f MHz%s%s", hz,
+                  machine.pacer().guestMHz(),
+                  captured ? " - Ctrl+Alt releases the mouse" : "",
+                  audio && audio->isMuted() ? " - muted" : "");
+    onStatus(text);
+}
+
+void PcView::render(GPU::Frame& frame)
+{
+#if PCSHADER_HAS_KERNELS
+    if (gpuCore)
+    {
+        auto bounds = getLocalBounds();
+        gpuCore->setView({bounds.w * backingScale(), bounds.h * backingScale(), 1u, 0u});
+        auto pass = frame.beginPass({Graphics::Color {0.f, 0.f, 0.f}});
+        gpuCore->drawScreen(pass);
+        return;
+    }
+#endif
+
+    drawFramebuffer(frame);
+}
+
+void PcView::drawFramebuffer(GPU::Frame& frame)
+{
+    auto* fb = machine.core().framebuffer();
+
+    if (fb && fb->version != screenVersion)
+    {
+        if (!screen || screen->width() != fb->width || screen->height() != fb->height)
+        {
+            auto descriptor = GPU::TextureDescriptor {};
+            descriptor.width = fb->width;
+            descriptor.height = fb->height;
+            screen.emplace(GPU::Device::shared().makeTexture(descriptor, fb->rgba.data()));
+            shader.image = *screen;
+        }
+        else
+        {
+            screen->update(fb->rgba.data());
+        }
+
+        screenVersion = fb->version;
+    }
+
+    auto pass = frame.beginPass({Graphics::Color {0.f, 0.f, 0.f}});
+
+    if (screen)
+        pass.draw(shader);
+}
+
+// ---- Keys ------------------------------------------------------------------
+
+void PcView::keyDown(const Graphics::KeyEvent& event)
+{
+    if (auto id = Keys::idForKeyCode(event.keyCode))
+        machine.input().keyDown(*id);
+
+    // Ctrl+Alt gives the mouse back, as a VM does. Both still reach the guest.
+    if (captured && event.modifiers.control && event.modifiers.alt)
+        releaseMouse();
+}
+
+void PcView::keyUp(const Graphics::KeyEvent& event)
+{
+    if (auto id = Keys::idForKeyCode(event.keyCode))
+        machine.input().keyUp(*id);
+}
+
+// macOS reports Shift, Control and Option only as modifier state, never as key
+// events (eacp Keyboard.h), so their changes become key events here; elsewhere
+// they arrive as keys and this changes nothing that keyDown has not.
+void PcView::syncModifiers()
+{
+#if defined(__APPLE__)
+    auto* window = getWindow();
+
+    if (!window)
+        return;
+
+    auto now = window->getModifiers();
+    auto sync = [&](bool was, bool is, const char* code)
+    {
+        if (was == is)
+            return;
+
+        auto id = *Keys::idForCodeName(code);
+
+        if (is)
+            machine.input().keyDown(id);
+        else
+            machine.input().keyUp(id);
+    };
+
+    sync(modifiers.shift, now.shift, "ShiftLeft");
+    sync(modifiers.control, now.control, "ControlLeft");
+    sync(modifiers.alt, now.alt, "AltLeft");
+
+    if (captured && now.control && now.alt && !(modifiers.control && modifiers.alt))
+        releaseMouse();
+
+    modifiers = now;
+#endif
+}
+
+// ---- Mouse -----------------------------------------------------------------
+
+void PcView::mouseDown(const Graphics::MouseEvent& event)
+{
+    focus();
+
+    if (!captured)
+    {
+        // The first click captures; it is not a click in the guest (main.js).
+        if (auto* window = getWindow())
+        {
+            window->setMouseLocked(true);
+            captured = true;
+            machine.input().setPointerLocked(true);
+        }
+        return;
+    }
+
+    machine.input().mouseButton(buttonBit(event.button), true);
+}
+
+void PcView::mouseUp(const Graphics::MouseEvent& event)
+{
+    machine.input().mouseButton(buttonBit(event.button), false);
+}
+
+void PcView::mouseMoved(const Graphics::MouseEvent& event)
+{
+    mouseMotion(event);
+}
+
+void PcView::mouseDragged(const Graphics::MouseEvent& event)
+{
+    mouseMotion(event);
+}
+
+void PcView::mouseMotion(const Graphics::MouseEvent& event)
+{
+    if (captured)
+        machine.input().mouseMoved(event.rawDelta.x, event.rawDelta.y);
+}
+
+void PcView::releaseMouse()
+{
+    if (!captured)
+        return;
+
+    captured = false;
+
+    if (auto* window = getWindow())
+        window->setMouseLocked(false);
+
+    machine.input().setPointerLocked(false);
+    machine.input().releaseAll();
+}
+
+void PcView::focusLost()
+{
+    releaseMouse();
+    machine.input().releaseAll();
+    modifiers = {};
+}
+
+// ---- Disks -----------------------------------------------------------------
+
+bool PcView::fileDragEnter(const Vector<std::string>& files, Graphics::Point)
+{
+    return !files.empty();
+}
+
+void PcView::filesDropped(const Vector<std::string>& files, Graphics::Point)
+{
+    if (!files.empty())
+        mountFile(files[0], DriveTarget::Auto, true);
+}
+
+bool PcView::mountFile(const std::string& path, DriveTarget target, bool restart)
+{
+    auto bytes = readFile(path);
+
+    if (!bytes || bytes->empty())
+    {
+        std::fprintf(stderr, "pc-shader: could not read %s\n", path.c_str());
+        return false;
+    }
+
+    machine.mount(*bytes, target, std::filesystem::path(path).filename().string());
+
+    if (restart)
+        machine.reset();
+
+    return true;
+}
+} // namespace PcShader

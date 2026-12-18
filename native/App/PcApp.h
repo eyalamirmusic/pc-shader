@@ -1,0 +1,57 @@
+#pragma once
+
+// The app: the window, the emulator core, the Machine around it, the audio
+// output and the menus. Built by Apps::run once the event loop is up.
+//
+// Command line:
+//   --smoke [N]   run N display refreshes (default 120), print a line, quit
+//   --no-audio    no audio device; the emulator runs on the wall clock
+
+#include "AudioOutput.h"
+#include "PcView.h"
+
+#include <EmulatorCore.h>
+#include <FakeCore.h>
+#include <Machine.h>
+#include <PcmRing.h>
+
+#include <eacp/Graphics/Menu/Menu.h>
+#include <eacp/Graphics/Window/Window.h>
+
+#include <memory>
+
+namespace PcShader
+{
+struct Options
+{
+    int smokeFrames = -1;
+    bool audio = true;
+
+    static Options fromCommandLine();
+};
+
+class PcApp
+{
+public:
+    PcApp();
+    ~PcApp();
+
+private:
+    void boot();
+    void buildMenus();
+    void chooseDisk(Drive drive);
+    void saveDisk(Drive drive);
+    void pressButton(int material);
+    void degauss();
+
+    Options options = Options::fromCommandLine();
+
+    std::unique_ptr<EmulatorCore> core;
+    PcmRing ring;
+    Machine machine;
+    std::unique_ptr<AudioOutput> audio;
+
+    eacp::Graphics::Window window;
+    PcView view;
+};
+} // namespace PcShader
