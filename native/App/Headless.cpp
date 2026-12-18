@@ -168,6 +168,10 @@ int runHeadless()
         }
 
         machine.frame(false);
+        // Synchronous, as before the GPU core went asynchronous: the frame's
+        // packets complete within it, so the skipped idle time below never
+        // hides GPU work from the Pacer's clock.
+        core->waitIdle();
         ++steps;
 
         if (auto idle = stepMs - (wallMs() - frameStart); idle > 0)
@@ -179,7 +183,7 @@ int runHeadless()
         }
     }
 
-    core->poll();
+    core->waitIdle();
     auto elapsed = (wallMs() - start) / 1000.0;
     auto& pacer = machine.pacer();
     auto samples = static_cast<double>(pacer.submittedSamples());

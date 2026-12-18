@@ -12,6 +12,9 @@
 
 #include "EmulatorCore.h"
 
+#include <deque>
+#include <utility>
+
 namespace PcShader
 {
 class FakeCore final : public EmulatorCore
@@ -27,13 +30,28 @@ public:
     void writeDisk(std::uint32_t byteOffset, std::span<const std::uint8_t> bytes) override;
     std::vector<std::uint8_t> readDisk(std::uint32_t byteOffset, std::uint32_t bytes) override;
     void submit(const PacketRequest& request, PacketDone done) override;
+    void poll() override;
+    void waitIdle() override { complete(heldCompletions.size()); }
     const Framebuffer* framebuffer() const override { return &screen; }
 
     std::uint64_t packets() const { return packetCount; }
 
+    // Deferred completion, as the GPU core's: submit runs the packet but
+    // holds its completion until poll() (up to the poll limit, every held one
+    // by default) or complete(n) (the oldest n), in submission order. For
+    // tests of the asynchronous path; a poll limit of 0 is a stalled GPU.
+    void setDeferred(bool shouldDefer) { deferred = shouldDefer; }
+    void setPollLimit(std::size_t limit) { pollLimit = limit; }
+    void complete(std::size_t count);
+    std::size_t held() const { return heldCompletions.size(); }
+
 private:
     void runChunk(const InputPacket& packet, std::vector<float>& pcm);
     void draw();
+
+    bool deferred = false;
+    std::size_t pollLimit = static_cast<std::size_t>(-1);
+    std::deque<std::pair<PacketDone, PacketResult>> heldCompletions;
 
     std::vector<std::uint8_t> disk;
     std::uint32_t floppyBytes = 0, hddBytes = 0, bootDrive = 0;
