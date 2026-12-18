@@ -136,10 +136,8 @@ void GpuCore::submit(const PacketRequest& request, PacketDone done)
     slot.commands.emplace(device);
     auto& commands = *slot.commands;
 
-    for (auto& chunk: request.chunks)
+    for (auto& packet: request.chunks)
     {
-        auto packet = chunk;
-        kernels->beginPacket(packet);
         gpuBuffers.stageInput(packet);
         recordStaged(slot);
         kernels->encodePacket(commands, packet, request.slots);
@@ -289,15 +287,18 @@ std::optional<GuestStatus> GpuCore::guestStatus()
 
 
     auto layout = kernels->stateLayout();
-    std::uint32_t words[5] {};
-    gpuBuffers[BufferId::State].read(words, sizeof(words), layout.guestReport * 4);
+    auto last = std::max({layout.cs, layout.ip, layout.halted, layout.cyclesLo,
+                          layout.instructionsLo, layout.instructionsHi});
+    auto words = std::vector<std::uint32_t>(last + 1u);
+    gpuBuffers[BufferId::State].read(words.data(), static_cast<std::int64_t>(words.size() * 4), 0);
 
     auto status = GuestStatus {};
-    status.instructions = (std::uint64_t {words[1]} << 32) | words[0];
-    status.cycles = words[2];
-    status.halted = words[3] != 0;
-    status.cs = static_cast<std::uint16_t>(words[4] >> 16);
-    status.ip = static_cast<std::uint16_t>(words[4] & 0xFFFF);
+    status.instructions =
+        (std::uint64_t {words[layout.instructionsHi]} << 32) | words[layout.instructionsLo];
+    status.cycles = words[layout.cyclesLo];
+    status.halted = words[layout.halted] != 0;
+    status.cs = static_cast<std::uint16_t>(words[layout.cs]);
+    status.ip = static_cast<std::uint16_t>(words[layout.ip]);
     return status;
 }
 

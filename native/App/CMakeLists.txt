@@ -34,7 +34,7 @@ target_link_libraries(PcShader PRIVATE
 
 if (PCSHADER_HAS_KERNELS)
     target_link_libraries(PcShader PRIVATE pcshader-kernels)
-    target_sources(PcShader PRIVATE KernelLoader.h KernelLoader.cpp)
+    target_sources(PcShader PRIVATE KernelLoader.h KernelLoader.cpp Replay.h Replay.cpp)
     target_compile_definitions(PcShader PRIVATE PCSHADER_HAS_KERNELS=1)
 else ()
     target_compile_definitions(PcShader PRIVATE PCSHADER_HAS_KERNELS=0)

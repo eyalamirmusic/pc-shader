@@ -249,47 +249,121 @@ struct UopCompile final : ComputeProgram
                     [&]
                     {
                         {
-                            auto cases1 = SwitchCases {};
-                            cases1.add(caseOf(0, [&]
+                            auto clause1 = [&]
                             {
                                 br = 3u;
                                 ir = 6u;
-                            }));
-                            cases1.add(caseOf(1, [&]
+                            };
+                            auto clause2 = [&]
                             {
                                 br = 3u;
                                 ir = 7u;
-                            }));
-                            cases1.add(caseOf(2, [&]
+                            };
+                            auto clause3 = [&]
                             {
                                 br = 5u;
                                 ir = 6u;
                                 seg = 2u;
-                            }));
-                            cases1.add(caseOf(3, [&]
+                            };
+                            auto clause4 = [&]
                             {
                                 br = 5u;
                                 ir = 7u;
                                 seg = 2u;
-                            }));
-                            cases1.add(caseOf(4, [&]
+                            };
+                            auto clause5 = [&]
                             {
                                 br = 6u;
-                            }));
-                            cases1.add(caseOf(5, [&]
+                            };
+                            auto clause6 = [&]
                             {
                                 br = 7u;
-                            }));
-                            cases1.add(caseOf(6, [&]
+                            };
+                            auto clause7 = [&]
                             {
                                 br = 5u;
                                 seg = 2u;
-                            }));
-                            cases1.add(defaultCase([&]
+                            };
+                            auto clause8 = [&]
                             {
                                 br = 3u;
-                            }));
-                            switchOn(rmf, cases1);
+                            };
+                            if (switchTree(7u))
+                            {
+                                auto sel10 = var(rmf);
+                                ifThen(sel10.get() < 4u,
+                                    [&]
+                                    {
+                                        ifThen(sel10.get() < 2u,
+                                            [&]
+                                            {
+                                                ifThen(sel10.get() < 1u,
+                                                    [&]
+                                                    {
+                                                        clause1();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        clause2();
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel10.get() < 3u,
+                                                    [&]
+                                                    {
+                                                        clause3();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        clause4();
+                                                    });
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel10.get() < 6u,
+                                            [&]
+                                            {
+                                                ifThen(sel10.get() < 5u,
+                                                    [&]
+                                                    {
+                                                        clause5();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        clause6();
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel10.get() < 7u,
+                                                    [&]
+                                                    {
+                                                        clause7();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        clause8();
+                                                    });
+                                            });
+                                    });
+                            }
+                            else
+                            {
+                                {
+                                    auto cases9 = SwitchCases {};
+                                    cases9.add(caseOf(0, [&] { clause1(); }));
+                                    cases9.add(caseOf(1, [&] { clause2(); }));
+                                    cases9.add(caseOf(2, [&] { clause3(); }));
+                                    cases9.add(caseOf(3, [&] { clause4(); }));
+                                    cases9.add(caseOf(4, [&] { clause5(); }));
+                                    cases9.add(caseOf(5, [&] { clause6(); }));
+                                    cases9.add(caseOf(6, [&] { clause7(); }));
+                                    cases9.add(defaultCase([&] { clause8(); }));
+                                    switchOn(rmf, cases9);
+                                }
+                            }
                         }
                         ifThen(mf == 1u,
                             [&]
@@ -608,8 +682,7 @@ struct UopCompile final : ComputeProgram
                 auto ux = var(7u);
                 auto uy = var(0u);
                 {
-                    auto cases1 = SwitchCases {};
-                    cases1.add(caseOf({0, 1, 2, 3}, [&]
+                    auto clause1 = [&]
                     {
                         auto sub = var(op.get() & 7u);
                         auto aop = var((op.get() >> 3u) & 7u);
@@ -752,8 +825,8 @@ struct UopCompile final : ComputeProgram
                                             });
                                     });
                             });
-                    }));
-                    cases1.add(caseOf(4, [&]
+                    };
+                    auto clause2 = [&]
                     {
                         auto r = var(op.get() & 7u);
                         auto aop = var(select(op.get() >= 72u, unsignedInteger(5u), unsignedInteger(0u)));
@@ -773,8 +846,8 @@ struct UopCompile final : ComputeProgram
                                 ux = pk_c0(aop.get(), r.get(), r.get(), unsignedInteger(8u), unsignedInteger(1u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), ilen.get(), unsignedInteger(2u));
                                 uy = 1u;
                             });
-                    }));
-                    cases1.add(caseOf(5, [&]
+                    };
+                    auto clause3 = [&]
                     {
                         auto r = var(op.get() & 7u);
                         ifThen(op.get() < 88u,
@@ -866,8 +939,8 @@ struct UopCompile final : ComputeProgram
                                         ux = pk_c3(unsignedInteger(1u), r.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 1u);
                                     });
                             });
-                    }));
-                    cases1.add(caseOf(6, [&]
+                    };
+                    auto clause4 = [&]
                     {
                         ifThen((op.get() == 104u) || (op.get() == 106u),
                             [&]
@@ -877,16 +950,16 @@ struct UopCompile final : ComputeProgram
                                 ux = pk_c3(unsignedInteger(4u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), ilen.get());
                                 uy = imm.get();
                             });
-                    }));
-                    cases1.add(caseOf(7, [&]
+                    };
+                    auto clause5 = [&]
                     {
                         auto ilen = var(pfx.get() + 2u);
                         auto srel = var(sxt8(rd8(p.get() + 1u)));
                         auto delta = (ilen.get() + srel.get()) & 0xFFFFu;
                         ux = pk_c0(unsignedInteger(14u), unsignedInteger(9u), unsignedInteger(8u), unsignedInteger(8u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), op.get() & 15u, ilen.get(), unsignedInteger(0u));
                         uy = delta << 16u;
-                    }));
-                    cases1.add(caseOf(8, [&]
+                    };
+                    auto clause6 = [&]
                     {
                         auto m = var(rd8(p.get() + 1u));
                         auto mf = m.get() >> 6u;
@@ -1189,8 +1262,8 @@ struct UopCompile final : ComputeProgram
                                             });
                                     });
                             });
-                    }));
-                    cases1.add(caseOf(9, [&]
+                    };
+                    auto clause7 = [&]
                     {
                         ifThen(op.get() == 144u,
                             [&]
@@ -1264,8 +1337,8 @@ struct UopCompile final : ComputeProgram
                                             });
                                     });
                             });
-                    }));
-                    cases1.add(caseOf(10, [&]
+                    };
+                    auto clause8 = [&]
                     {
                         ifThen(op.get() <= 163u,
                             [&]
@@ -1335,8 +1408,8 @@ struct UopCompile final : ComputeProgram
                                             });
                                     });
                             });
-                    }));
-                    cases1.add(caseOf(11, [&]
+                    };
+                    auto clause9 = [&]
                     {
                         ifThen(op.get() < 184u,
                             [&]
@@ -1349,8 +1422,8 @@ struct UopCompile final : ComputeProgram
                                 ux = pk_c0(unsignedInteger(8u), op.get() & 7u, unsignedInteger(8u), unsignedInteger(8u), unsignedInteger(1u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), pfx.get() + 3u, unsignedInteger(0u));
                                 uy = rd16(p.get() + 1u);
                             });
-                    }));
-                    cases1.add(caseOf(12, [&]
+                    };
+                    auto clause10 = [&]
                     {
                         ifThen((op.get() == 192u) || (op.get() == 193u),
                             [&]
@@ -1541,8 +1614,8 @@ struct UopCompile final : ComputeProgram
                                             });
                                     });
                             });
-                    }));
-                    cases1.add(caseOf(13, [&]
+                    };
+                    auto clause11 = [&]
                     {
                         ifThen((op.get() >= 208u) && (op.get() <= 211u),
                             [&]
@@ -1656,8 +1729,8 @@ struct UopCompile final : ComputeProgram
                                             });
                                     });
                             });
-                    }));
-                    cases1.add(caseOf(14, [&]
+                    };
+                    auto clause12 = [&]
                     {
                         ifThen(op.get() == 226u,
                             [&]
@@ -1780,8 +1853,8 @@ struct UopCompile final : ComputeProgram
                                             });
                                     });
                             });
-                    }));
-                    cases1.add(caseOf(15, [&]
+                    };
+                    auto clause13 = [&]
                     {
                         ifThen(op.get() == 242u,
                             [&]
@@ -2021,9 +2094,138 @@ struct UopCompile final : ComputeProgram
                                             });
                                     });
                             });
-                    }));
-                    cases1.add(defaultCase([&] {}));
-                    switchOn(op.get() >> 4u, cases1);
+                    };
+                    auto clause14 = [&] {};
+                    if (switchTree(16u))
+                    {
+                        auto sel16 = var(op.get() >> 4u);
+                        ifThen(sel16.get() < 10u,
+                            [&]
+                            {
+                                ifThen(sel16.get() < 6u,
+                                    [&]
+                                    {
+                                        ifThen(sel16.get() < 4u,
+                                            [&]
+                                            {
+                                                clause1();
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel16.get() < 5u,
+                                                    [&]
+                                                    {
+                                                        clause2();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        clause3();
+                                                    });
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel16.get() < 8u,
+                                            [&]
+                                            {
+                                                ifThen(sel16.get() < 7u,
+                                                    [&]
+                                                    {
+                                                        clause4();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        clause5();
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel16.get() < 9u,
+                                                    [&]
+                                                    {
+                                                        clause6();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        clause7();
+                                                    });
+                                            });
+                                    });
+                            },
+                            [&]
+                            {
+                                ifThen(sel16.get() < 13u,
+                                    [&]
+                                    {
+                                        ifThen(sel16.get() < 11u,
+                                            [&]
+                                            {
+                                                clause8();
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel16.get() < 12u,
+                                                    [&]
+                                                    {
+                                                        clause9();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        clause10();
+                                                    });
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel16.get() < 15u,
+                                            [&]
+                                            {
+                                                ifThen(sel16.get() < 14u,
+                                                    [&]
+                                                    {
+                                                        clause11();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        clause12();
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel16.get() < 16u,
+                                                    [&]
+                                                    {
+                                                        clause13();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        clause14();
+                                                    });
+                                            });
+                                    });
+                            });
+                    }
+                    else
+                    {
+                        {
+                            auto cases15 = SwitchCases {};
+                            cases15.add(caseOf({0, 1, 2, 3}, [&] { clause1(); }));
+                            cases15.add(caseOf(4, [&] { clause2(); }));
+                            cases15.add(caseOf(5, [&] { clause3(); }));
+                            cases15.add(caseOf(6, [&] { clause4(); }));
+                            cases15.add(caseOf(7, [&] { clause5(); }));
+                            cases15.add(caseOf(8, [&] { clause6(); }));
+                            cases15.add(caseOf(9, [&] { clause7(); }));
+                            cases15.add(caseOf(10, [&] { clause8(); }));
+                            cases15.add(caseOf(11, [&] { clause9(); }));
+                            cases15.add(caseOf(12, [&] { clause10(); }));
+                            cases15.add(caseOf(13, [&] { clause11(); }));
+                            cases15.add(caseOf(14, [&] { clause12(); }));
+                            cases15.add(caseOf(15, [&] { clause13(); }));
+                            cases15.add(defaultCase([&] { clause14(); }));
+                            switchOn(op.get() >> 4u, cases15);
+                        }
+                    }
                 }
                 auto f_cls = var(ux.get() & 7u);
                 auto fm_orig = var(ux.get() >> 30u);
@@ -2239,8 +2441,7 @@ struct UopCompile final : ComputeProgram
                         returnEarly(cold);
                     });
                 {
-                    auto cases3 = SwitchCases {};
-                    cases3.add(caseOf({0, 5}, [&]
+                    auto clause35 = [&]
                     {
                         auto is8 = select(cls == 5u, unsignedInteger(1u), unsignedInteger(0u));
                         auto aop = (ux >> 3u) & 15u;
@@ -2274,8 +2475,8 @@ struct UopCompile final : ComputeProgram
                                 returnEarly(uint4(pk_rare_ux(aop - 8u, dst, unsignedInteger(0u), unsignedInteger(0u), use_imm, fm, unsignedInteger(0u), unsignedInteger(0u), is8), (uy & 31u), pk_rare_uz(unsignedInteger(0u), clen, min(ic, 15u), cyc), 0u));
                             });
                         returnEarly(cold);
-                    }));
-                    cases3.add(caseOf(1, [&]
+                    };
+                    auto clause36 = [&]
                     {
                         auto aop = (ux >> 3u) & 15u;
                         auto reg = (ux >> 7u) & 15u;
@@ -2297,8 +2498,8 @@ struct UopCompile final : ComputeProgram
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(10u), unsignedInteger(3u), reg, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), seg, ei.get().x(), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(ei.get().y(), clen, unsignedInteger(1u), unsignedInteger(5u)), 0u));
                             });
                         returnEarly(cold);
-                    }));
-                    cases3.add(caseOf(2, [&]
+                    };
+                    auto clause37 = [&]
                     {
                         auto aop = (ux >> 3u) & 15u;
                         auto reg = (ux >> 7u) & 15u;
@@ -2310,15 +2511,14 @@ struct UopCompile final : ComputeProgram
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(8u), unsignedInteger(8u), reg & 3u, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), seg, ei.get().x(), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(ei.get().y(), clen, unsignedInteger(1u), unsignedInteger(4u)), 0u));
                             });
                         returnEarly(cold);
-                    }));
-                    cases3.add(caseOf(3, [&]
+                    };
+                    auto clause38 = [&]
                     {
                         auto sub = (ux >> 3u) & 31u;
                         auto reg = (ux >> 8u) & 7u;
                         auto auxA = (ux >> 11u) & 15u;
                         {
-                            auto cases1 = SwitchCases {};
-                            cases1.add(caseOf(0, [&]
+                            auto clause1 = [&]
                             {
                                 ifThen((((reg != 4u) && ((clen + 3u) <= 15u)) && (((off + clen) + 3u) <= 0xFF0u)) && (rd8(phys + clen) == 232u),
                                     [&]
@@ -2326,8 +2526,8 @@ struct UopCompile final : ComputeProgram
                                         returnEarly(uint4(pk_rare_ux(unsignedInteger(4u), unsignedInteger(3u), reg, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), rd16((phys + clen) + 1u), pk_rare_uz(unsignedInteger(0u), clen + 3u, unsignedInteger(2u), unsignedInteger(10u)), 0u));
                                     });
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(4u), unsignedInteger(0u), reg, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(1u), unsignedInteger(4u)), 0u));
-                            }));
-                            cases1.add(caseOf(2, [&]
+                            };
+                            auto clause2 = [&]
                             {
                                 ifThen((((clen + 3u) <= 15u) && (((off + clen) + 3u) <= 0xFF0u)) && (rd8(phys + clen) == 232u),
                                     [&]
@@ -2335,16 +2535,16 @@ struct UopCompile final : ComputeProgram
                                         returnEarly(uint4(pk_rare_ux(unsignedInteger(4u), unsignedInteger(3u), 10u + (reg & 3u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), rd16((phys + clen) + 1u), pk_rare_uz(unsignedInteger(0u), clen + 3u, unsignedInteger(2u), unsignedInteger(10u)), 0u));
                                     });
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(4u), unsignedInteger(0u), 10u + (reg & 3u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(1u), unsignedInteger(4u)), 0u));
-                            }));
-                            cases1.add(caseOf(4, [&]
+                            };
+                            auto clause3 = [&]
                             {
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(4u), unsignedInteger(0u), unsignedInteger(14u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(1u), unsignedInteger(4u)), 0u));
-                            }));
-                            cases1.add(caseOf(5, [&]
+                            };
+                            auto clause4 = [&]
                             {
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(4u), unsignedInteger(0u), unsignedInteger(15u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(1u), unsignedInteger(4u)), 0u));
-                            }));
-                            cases1.add(caseOf(1, [&]
+                            };
+                            auto clause5 = [&]
                             {
                                 ifThen(reg == 4u,
                                     [&]
@@ -2370,8 +2570,8 @@ struct UopCompile final : ComputeProgram
                                             });
                                     });
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(5u), unsignedInteger(0u), reg, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(1u), unsignedInteger(4u)), 0u));
-                            }));
-                            cases1.add(caseOf(3, [&]
+                            };
+                            auto clause6 = [&]
                             {
                                 auto sr = reg & 3u;
                                 ifThen((sr != 0u) && (sr != 3u),
@@ -2380,21 +2580,21 @@ struct UopCompile final : ComputeProgram
                                         returnEarly(cold);
                                     });
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(5u), unsignedInteger(0u), 10u + sr, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(1u), unsignedInteger(4u)), 0u));
-                            }));
-                            cases1.add(caseOf(6, [&]
+                            };
+                            auto clause7 = [&]
                             {
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(6u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(1u), unsignedInteger(6u)), 0u));
-                            }));
-                            cases1.add(caseOf({7, 8}, [&]
+                            };
+                            auto clause8 = [&]
                             {
                                 auto is_far = select(sub == 8u, unsignedInteger(1u), unsignedInteger(0u));
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(7u), is_far, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(1u), unsignedInteger(6u)), 0u));
-                            }));
-                            cases1.add(caseOf({9, 10}, [&]
+                            };
+                            auto clause9 = [&]
                             {
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(6u), select(sub == 9u, unsignedInteger(1u), unsignedInteger(2u)), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), uy, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(1u), unsignedInteger(8u)), 0u));
-                            }));
-                            cases1.add(caseOf(11, [&]
+                            };
+                            auto clause10 = [&]
                             {
                                 ifThen(auxA >= 3u,
                                     [&]
@@ -2402,8 +2602,8 @@ struct UopCompile final : ComputeProgram
                                         returnEarly(cold);
                                     });
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(13u), auxA, reg, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(1u), unsignedInteger(5u)), 0u));
-                            }));
-                            cases1.add(caseOf(12, [&]
+                            };
+                            auto clause11 = [&]
                             {
                                 ifThen(reg > 3u,
                                     [&]
@@ -2417,8 +2617,8 @@ struct UopCompile final : ComputeProgram
                                         returnEarly(cold);
                                     });
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(13u), reg | 4u, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), (ux >> 19u) & 3u, ei.get().x(), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(ei.get().y(), clen, unsignedInteger(1u), select(reg == 3u, unsignedInteger(10u), unsignedInteger(6u))), 0u));
-                            }));
-                            cases1.add(caseOf(13, [&]
+                            };
+                            auto clause12 = [&]
                             {
                                 auto sr = auxA & 3u;
                                 auto wr = (ux & 0x400000u) != 0u;
@@ -2433,8 +2633,8 @@ struct UopCompile final : ComputeProgram
                                         returnEarly(cold);
                                     });
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(8u), unsignedInteger(4u), reg, select(sr == 3u, unsignedInteger(1u), unsignedInteger(0u)), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(1u), unsignedInteger(3u)), 0u));
-                            }));
-                            cases1.add(caseOf(14, [&]
+                            };
+                            auto clause13 = [&]
                             {
                                 ifThen(auxA == 0u,
                                     [&]
@@ -2512,8 +2712,8 @@ struct UopCompile final : ComputeProgram
                                             });
                                     });
                                 returnEarly(cold);
-                            }));
-                            cases1.add(caseOf(15, [&]
+                            };
+                            auto clause14 = [&]
                             {
                                 auto is8 = (ux >> 21u) & 1u;
                                 ifThen(((is8 == 0u) && (auxA >= 4u)) && (auxA <= 7u),
@@ -2522,8 +2722,8 @@ struct UopCompile final : ComputeProgram
                                         returnEarly(uint4(pk_rare_ux(unsignedInteger(15u), auxA - 4u, reg, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(1u), unsignedInteger(14u)), 0u));
                                     });
                                 returnEarly(cold);
-                            }));
-                            cases1.add(caseOf(16, [&]
+                            };
+                            auto clause15 = [&]
                             {
                                 auto is8 = (ux >> 21u) & 1u;
                                 auto ei = var(ea_to_br_ir(auxA, (ux >> 15u) & 15u));
@@ -2533,8 +2733,8 @@ struct UopCompile final : ComputeProgram
                                         returnEarly(uint4(pk_rare_ux(unsignedInteger(15u), (reg - 4u) | 4u, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), (ux >> 19u) & 3u, ei.get().x(), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(ei.get().y(), clen, unsignedInteger(1u), unsignedInteger(16u)), 0u));
                                     });
                                 returnEarly(cold);
-                            }));
-                            cases1.add(caseOf(17, [&]
+                            };
+                            auto clause16 = [&]
                             {
                                 auto is8 = (ux >> 21u) & 1u;
                                 auto is_imm = (ux & 0x400000u) != 0u;
@@ -2550,8 +2750,8 @@ struct UopCompile final : ComputeProgram
                                         returnEarly(uint4(pk_rare_ux(unsignedInteger(11u), select(auxA == 2u, unsignedInteger(1u), unsignedInteger(2u)), reg, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(1u), unsignedInteger(3u)), 0u));
                                     });
                                 returnEarly(cold);
-                            }));
-                            cases1.add(caseOf(19, [&]
+                            };
+                            auto clause17 = [&]
                             {
                                 auto is8 = (ux >> 21u) & 1u;
                                 auto is_imm = (ux >> 22u) & 1u;
@@ -2563,15 +2763,188 @@ struct UopCompile final : ComputeProgram
                                         returnEarly(uint4(pk_rare_ux(unsignedInteger(11u), sk, unsignedInteger(0u), unsignedInteger(0u), is_imm, unsignedInteger(1u), (ux >> 19u) & 3u, ei.get().x(), is8), uy, pk_rare_uz(ei.get().y(), clen, unsignedInteger(1u), unsignedInteger(6u)), 0u));
                                     });
                                 returnEarly(cold);
-                            }));
-                            cases1.add(defaultCase([&]
+                            };
+                            auto clause18 = [&]
                             {
                                 returnEarly(cold);
-                            }));
-                            switchOn(sub, cases1);
+                            };
+                            if (switchTree(19u))
+                            {
+                                auto sel20 = var(sub);
+                                ifThen(sel20.get() < 11u,
+                                    [&]
+                                    {
+                                        ifThen(sel20.get() < 4u,
+                                            [&]
+                                            {
+                                                ifThen(sel20.get() < 2u,
+                                                    [&]
+                                                    {
+                                                        ifThen(sel20.get() < 1u,
+                                                            [&]
+                                                            {
+                                                                clause1();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause5();
+                                                            });
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel20.get() < 3u,
+                                                            [&]
+                                                            {
+                                                                clause2();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause6();
+                                                            });
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel20.get() < 6u,
+                                                    [&]
+                                                    {
+                                                        ifThen(sel20.get() < 5u,
+                                                            [&]
+                                                            {
+                                                                clause3();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause4();
+                                                            });
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel20.get() < 7u,
+                                                            [&]
+                                                            {
+                                                                clause7();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                ifThen(sel20.get() < 9u,
+                                                                    [&]
+                                                                    {
+                                                                        clause8();
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        clause9();
+                                                                    });
+                                                            });
+                                                    });
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel20.get() < 16u,
+                                            [&]
+                                            {
+                                                ifThen(sel20.get() < 13u,
+                                                    [&]
+                                                    {
+                                                        ifThen(sel20.get() < 12u,
+                                                            [&]
+                                                            {
+                                                                clause10();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause11();
+                                                            });
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel20.get() < 14u,
+                                                            [&]
+                                                            {
+                                                                clause12();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                ifThen(sel20.get() < 15u,
+                                                                    [&]
+                                                                    {
+                                                                        clause13();
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        clause14();
+                                                                    });
+                                                            });
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel20.get() < 18u,
+                                                    [&]
+                                                    {
+                                                        ifThen(sel20.get() < 17u,
+                                                            [&]
+                                                            {
+                                                                clause15();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause16();
+                                                            });
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel20.get() < 19u,
+                                                            [&]
+                                                            {
+                                                                clause18();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                ifThen(sel20.get() < 20u,
+                                                                    [&]
+                                                                    {
+                                                                        clause17();
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        clause18();
+                                                                    });
+                                                            });
+                                                    });
+                                            });
+                                    });
+                            }
+                            else
+                            {
+                                {
+                                    auto cases19 = SwitchCases {};
+                                    cases19.add(caseOf(0, [&] { clause1(); }));
+                                    cases19.add(caseOf(2, [&] { clause2(); }));
+                                    cases19.add(caseOf(4, [&] { clause3(); }));
+                                    cases19.add(caseOf(5, [&] { clause4(); }));
+                                    cases19.add(caseOf(1, [&] { clause5(); }));
+                                    cases19.add(caseOf(3, [&] { clause6(); }));
+                                    cases19.add(caseOf(6, [&] { clause7(); }));
+                                    cases19.add(caseOf({7, 8}, [&] { clause8(); }));
+                                    cases19.add(caseOf({9, 10}, [&] { clause9(); }));
+                                    cases19.add(caseOf(11, [&] { clause10(); }));
+                                    cases19.add(caseOf(12, [&] { clause11(); }));
+                                    cases19.add(caseOf(13, [&] { clause12(); }));
+                                    cases19.add(caseOf(14, [&] { clause13(); }));
+                                    cases19.add(caseOf(15, [&] { clause14(); }));
+                                    cases19.add(caseOf(16, [&] { clause15(); }));
+                                    cases19.add(caseOf(17, [&] { clause16(); }));
+                                    cases19.add(caseOf(19, [&] { clause17(); }));
+                                    cases19.add(defaultCase([&] { clause18(); }));
+                                    switchOn(sub, cases19);
+                                }
+                            }
                         }
-                    }));
-                    cases3.add(caseOf(4, [&]
+                    };
+                    auto clause39 = [&]
                     {
                         auto sub = (ux >> 3u) & 15u;
                         auto seg = (ux >> 19u) & 3u;
@@ -2622,8 +2995,8 @@ struct UopCompile final : ComputeProgram
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(0u), unsignedInteger(10u), seg - 2u, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(1u), unsignedInteger(4u)), 0u));
                             });
                         returnEarly(cold);
-                    }));
-                    cases3.add(caseOf(6, [&]
+                    };
+                    auto clause40 = [&]
                     {
                         auto sub = (ux >> 3u) & 15u;
                         auto rA = (ux >> 7u) & 15u;
@@ -2631,12 +3004,11 @@ struct UopCompile final : ComputeProgram
                         auto flg0 = (ux & 0x8000u) != 0u;
                         auto flg1 = (ux & 0x10000u) != 0u;
                         {
-                            auto cases2 = SwitchCases {};
-                            cases2.add(caseOf(0, [&]
+                            auto clause21 = [&]
                             {
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(4u), unsignedInteger(1u), map_sreg_idx(rA), map_sreg_idx(rB), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(2u), unsignedInteger(8u)), 0u));
-                            }));
-                            cases2.add(caseOf(1, [&]
+                            };
+                            auto clause22 = [&]
                             {
                                 auto mA = var(map_sreg_idx(rA));
                                 auto mB = var(map_sreg_idx(rB));
@@ -2651,17 +3023,17 @@ struct UopCompile final : ComputeProgram
                                         returnEarly(uint4(pk_rare_ux(unsignedInteger(5u), unsignedInteger(2u), mA.get(), mB.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), rd16((phys + clen) + 1u), pk_rare_uz(unsignedInteger(0u), clen + 3u, unsignedInteger(3u), unsignedInteger(14u)), 0u));
                                     });
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(5u), unsignedInteger(1u), mA.get(), mB.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(2u), unsignedInteger(8u)), 0u));
-                            }));
-                            cases2.add(caseOf(2, [&]
+                            };
+                            auto clause23 = [&]
                             {
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(4u), unsignedInteger(2u), rA & 7u, unsignedInteger(0u), select(flg0, unsignedInteger(1u), unsignedInteger(0u)), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, select(flg0, unsignedInteger(3u), unsignedInteger(2u)), select(flg0, unsignedInteger(10u), unsignedInteger(6u))), 0u));
-                            }));
-                            cases2.add(caseOf(3, [&]
+                            };
+                            auto clause24 = [&]
                             {
                                 auto f4 = (select(flg1, unsignedInteger(1u), unsignedInteger(0u)) | 2u) | select(flg0, unsignedInteger(4u), unsignedInteger(0u));
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(7u), f4, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(unsignedInteger(0u), clen, select(flg0, unsignedInteger(3u), unsignedInteger(2u)), select(flg0, unsignedInteger(12u), unsignedInteger(10u))), 0u));
-                            }));
-                            cases2.add(caseOf(4, [&]
+                            };
+                            auto clause25 = [&]
                             {
                                 ifThen(flg0,
                                     [&]
@@ -2697,8 +3069,8 @@ struct UopCompile final : ComputeProgram
                                         returnEarly(cold);
                                     });
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(14u), unsignedInteger(0u), mA.get(), mB.get(), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(2u), unsignedInteger(8u)), 0u));
-                            }));
-                            cases2.add(caseOf(5, [&]
+                            };
+                            auto clause26 = [&]
                             {
                                 ifThen((((!flg0 && ((rA & 7u) == 3u)) && (clen == 4u)) && ((off + 7u) <= 0xFF0u)) && (rd8(phys + 4u) == 38u),
                                     [&]
@@ -2714,12 +3086,12 @@ struct UopCompile final : ComputeProgram
                                             });
                                     });
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(8u), unsignedInteger(6u), rA & 7u, rB & 7u, select(flg0, unsignedInteger(1u), unsignedInteger(0u)), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), (uy & 7u), pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(2u), unsignedInteger(5u)), 0u));
-                            }));
-                            cases2.add(caseOf(6, [&]
+                            };
+                            auto clause27 = [&]
                             {
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(11u), unsignedInteger(0u), rA & 7u, rB & 7u, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(2u), unsignedInteger(6u)), 0u));
-                            }));
-                            cases2.add(caseOf(8, [&]
+                            };
+                            auto clause28 = [&]
                             {
                                 ifThen((((((rA & 7u) != 4u) && ((rB & 7u) != 4u)) && ((clen + 3u) <= 15u)) && (((off + clen) + 3u) <= 0xFF0u)) && (rd8(phys + clen) == 232u),
                                     [&]
@@ -2728,31 +3100,230 @@ struct UopCompile final : ComputeProgram
                                         returnEarly(uint4(pk_rare_ux(unsignedInteger(12u), unsignedInteger(3u), rA & 7u, rB & 7u, unsignedInteger(0u), unsignedInteger(0u), (uy >> 16u) & 3u, unsignedInteger(0u), unsignedInteger(0u)), ((uy & 0xFFFFu) | (rel.get() << 16u)), pk_rare_uz(unsignedInteger(0u), clen + 3u, unsignedInteger(3u), unsignedInteger(12u)), 0u));
                                     });
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(12u), unsignedInteger(0u), rA & 7u, rB & 7u, unsignedInteger(0u), unsignedInteger(0u), (uy >> 16u) & 3u, unsignedInteger(0u), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(2u), unsignedInteger(6u)), 0u));
-                            }));
-                            cases2.add(caseOf(9, [&]
+                            };
+                            auto clause29 = [&]
                             {
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(8u), unsignedInteger(7u), rA & 7u, rB & 7u, unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(2u), unsignedInteger(5u)), 0u));
-                            }));
-                            cases2.add(caseOf(10, [&]
+                            };
+                            auto clause30 = [&]
                             {
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(5u), unsignedInteger(3u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), 0u, pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(1u), unsignedInteger(5u)), 0u));
-                            }));
-                            cases2.add(caseOf(11, [&]
+                            };
+                            auto clause31 = [&]
                             {
                                 returnEarly(uint4(pk_rare_ux(unsignedInteger(4u), unsignedInteger(4u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u), unsignedInteger(0u)), (uy & 0xFFFFu), pk_rare_uz(unsignedInteger(0u), clen, unsignedInteger(1u), unsignedInteger(6u)), 0u));
-                            }));
-                            cases2.add(defaultCase([&]
+                            };
+                            auto clause32 = [&]
                             {
                                 returnEarly(cold);
-                            }));
-                            switchOn(sub, cases2);
+                            };
+                            if (switchTree(11u))
+                            {
+                                auto sel34 = var(sub);
+                                ifThen(sel34.get() < 6u,
+                                    [&]
+                                    {
+                                        ifThen(sel34.get() < 3u,
+                                            [&]
+                                            {
+                                                ifThen(sel34.get() < 1u,
+                                                    [&]
+                                                    {
+                                                        clause21();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel34.get() < 2u,
+                                                            [&]
+                                                            {
+                                                                clause22();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause23();
+                                                            });
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel34.get() < 4u,
+                                                    [&]
+                                                    {
+                                                        clause24();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel34.get() < 5u,
+                                                            [&]
+                                                            {
+                                                                clause25();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause26();
+                                                            });
+                                                    });
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel34.get() < 9u,
+                                            [&]
+                                            {
+                                                ifThen(sel34.get() < 7u,
+                                                    [&]
+                                                    {
+                                                        clause27();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel34.get() < 8u,
+                                                            [&]
+                                                            {
+                                                                clause32();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause28();
+                                                            });
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel34.get() < 11u,
+                                                    [&]
+                                                    {
+                                                        ifThen(sel34.get() < 10u,
+                                                            [&]
+                                                            {
+                                                                clause29();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause30();
+                                                            });
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel34.get() < 12u,
+                                                            [&]
+                                                            {
+                                                                clause31();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause32();
+                                                            });
+                                                    });
+                                            });
+                                    });
+                            }
+                            else
+                            {
+                                {
+                                    auto cases33 = SwitchCases {};
+                                    cases33.add(caseOf(0, [&] { clause21(); }));
+                                    cases33.add(caseOf(1, [&] { clause22(); }));
+                                    cases33.add(caseOf(2, [&] { clause23(); }));
+                                    cases33.add(caseOf(3, [&] { clause24(); }));
+                                    cases33.add(caseOf(4, [&] { clause25(); }));
+                                    cases33.add(caseOf(5, [&] { clause26(); }));
+                                    cases33.add(caseOf(6, [&] { clause27(); }));
+                                    cases33.add(caseOf(8, [&] { clause28(); }));
+                                    cases33.add(caseOf(9, [&] { clause29(); }));
+                                    cases33.add(caseOf(10, [&] { clause30(); }));
+                                    cases33.add(caseOf(11, [&] { clause31(); }));
+                                    cases33.add(defaultCase([&] { clause32(); }));
+                                    switchOn(sub, cases33);
+                                }
+                            }
                         }
-                    }));
-                    cases3.add(defaultCase([&]
+                    };
+                    auto clause41 = [&]
                     {
                         returnEarly(cold);
-                    }));
-                    switchOn(cls, cases3);
+                    };
+                    if (switchTree(7u))
+                    {
+                        auto sel43 = var(cls);
+                        auto clauseNo44 = var(0u);
+                        ifThen(sel43.get() < 4u,
+                            [&]
+                            {
+                                ifThen(sel43.get() < 2u,
+                                    [&]
+                                    {
+                                        ifThen(sel43.get() < 1u,
+                                            [&]
+                                            {
+                                                clauseNo44 = 1u;
+                                            },
+                                            [&]
+                                            {
+                                                clause36();
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel43.get() < 3u,
+                                            [&]
+                                            {
+                                                clause37();
+                                            },
+                                            [&]
+                                            {
+                                                clause38();
+                                            });
+                                    });
+                            },
+                            [&]
+                            {
+                                ifThen(sel43.get() < 6u,
+                                    [&]
+                                    {
+                                        ifThen(sel43.get() < 5u,
+                                            [&]
+                                            {
+                                                clause39();
+                                            },
+                                            [&]
+                                            {
+                                                clauseNo44 = 1u;
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel43.get() < 7u,
+                                            [&]
+                                            {
+                                                clause40();
+                                            },
+                                            [&]
+                                            {
+                                                clause41();
+                                            });
+                                    });
+                            });
+                        ifThen(clauseNo44.get() >= 1u,
+                            [&]
+                            {
+                                clause35();
+                            });
+                    }
+                    else
+                    {
+                        {
+                            auto cases42 = SwitchCases {};
+                            cases42.add(caseOf({0, 5}, [&] { clause35(); }));
+                            cases42.add(caseOf(1, [&] { clause36(); }));
+                            cases42.add(caseOf(2, [&] { clause37(); }));
+                            cases42.add(caseOf(3, [&] { clause38(); }));
+                            cases42.add(caseOf(4, [&] { clause39(); }));
+                            cases42.add(caseOf(6, [&] { clause40(); }));
+                            cases42.add(defaultCase([&] { clause41(); }));
+                            switchOn(cls, cases42);
+                        }
+                    }
                 }
                 return uint4(unsignedInteger(0u), 0u, 0u, 0u); // not reached: every path returned
             });

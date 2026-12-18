@@ -175,10 +175,10 @@ static_assert(sizeof(RenderUniform) == 16);
 
 // ---- PcState words ---------------------------------------------------------
 //
-// The host does not hard-code PcState offsets: the EDSL kernels flatten the
-// state into their own word layout (Kernels/PcLayout.h St::), which is not
-// the WGSL struct's. Whatever the host reads from the state buffer it reads
-// at the offsets the kernels report (Gpu/InterpreterKernels.h StateLayout).
+// The host does not hard-code PcState offsets: the kernels keep the WGSL
+// struct's layout (Kernels/Generated/PcCpu.h Layout::PcState), and whatever
+// the host reads from the state buffer it reads at the offsets they report
+// (Gpu/InterpreterKernels.h StateLayout).
 
 // ---- The buffer set and its bindings (main.js createBindGroup calls) ------
 

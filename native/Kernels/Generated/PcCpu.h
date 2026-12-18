@@ -2884,17 +2884,16 @@ struct PcCpu final : ComputeProgram
                 write(st, Layout::PcState::ems_res_cx, cx.get());
                 write(st, Layout::PcState::ems_res_dx, dx.get());
                 {
-                    auto cases1 = SwitchCases {};
-                    cases1.add(caseOf(64, [&]
+                    auto clause1 = [&]
                     {
                         write(st, Layout::PcState::ems_res_ax, al);
-                    }));
-                    cases1.add(caseOf(65, [&]
+                    };
+                    auto clause2 = [&]
                     {
                         write(st, Layout::PcState::ems_res_ax, al);
                         write(st, Layout::PcState::ems_res_bx, unsignedInteger(0xD000u));
-                    }));
-                    cases1.add(caseOf(66, [&]
+                    };
+                    auto clause3 = [&]
                     {
                         auto free_cnt = var(0u);
                         {
@@ -2916,8 +2915,8 @@ struct PcCpu final : ComputeProgram
                         write(st, Layout::PcState::ems_res_ax, al);
                         write(st, Layout::PcState::ems_res_bx, free_cnt.get());
                         write(st, Layout::PcState::ems_res_dx, unsignedInteger(128u));
-                    }));
-                    cases1.add(caseOf(67, [&]
+                    };
+                    auto clause4 = [&]
                     {
                         ifThen(bx.get() == 0u,
                             [&]
@@ -3014,8 +3013,8 @@ struct PcCpu final : ComputeProgram
                         }
                         write(st, Layout::PcState::ems_res_ax, al);
                         write(st, Layout::PcState::ems_res_dx, hnd.get());
-                    }));
-                    cases1.add(caseOf(68, [&]
+                    };
+                    auto clause5 = [&]
                     {
                         ifThen(al >= 4u,
                             [&]
@@ -3045,8 +3044,8 @@ struct PcCpu final : ComputeProgram
                             });
                         ems_map_slot(al, p.get());
                         write(st, Layout::PcState::ems_res_ax, al);
-                    }));
-                    cases1.add(caseOf(69, [&]
+                    };
+                    auto clause6 = [&]
                     {
                         ifThen(((dx.get() == 0u) || (dx.get() >= 16u)) || (st[dx.get() + Layout::PcState::ems_handle_active] == 0u),
                             [&]
@@ -3091,12 +3090,12 @@ struct PcCpu final : ComputeProgram
                         write(st, dx.get() + Layout::PcState::ems_handle_active, unsignedInteger(0u));
                         write(st, dx.get() + Layout::PcState::ems_saved_valid, unsignedInteger(0u));
                         write(st, Layout::PcState::ems_res_ax, al);
-                    }));
-                    cases1.add(caseOf(70, [&]
+                    };
+                    auto clause7 = [&]
                     {
                         write(st, Layout::PcState::ems_res_ax, unsignedInteger(64u));
-                    }));
-                    cases1.add(caseOf(71, [&]
+                    };
+                    auto clause8 = [&]
                     {
                         ifThen((dx.get() >= 16u) || (st[dx.get() + Layout::PcState::ems_handle_active] == 0u),
                             [&]
@@ -3118,8 +3117,8 @@ struct PcCpu final : ComputeProgram
                         }
                         write(st, dx.get() + Layout::PcState::ems_saved_valid, unsignedInteger(1u));
                         write(st, Layout::PcState::ems_res_ax, al);
-                    }));
-                    cases1.add(caseOf(72, [&]
+                    };
+                    auto clause9 = [&]
                     {
                         ifThen((dx.get() >= 16u) || (st[dx.get() + Layout::PcState::ems_handle_active] == 0u),
                             [&]
@@ -3147,8 +3146,8 @@ struct PcCpu final : ComputeProgram
                         }
                         write(st, dx.get() + Layout::PcState::ems_saved_valid, unsignedInteger(0u));
                         write(st, Layout::PcState::ems_res_ax, al);
-                    }));
-                    cases1.add(caseOf(75, [&]
+                    };
+                    auto clause10 = [&]
                     {
                         auto cnt = var(0u);
                         {
@@ -3169,8 +3168,8 @@ struct PcCpu final : ComputeProgram
                         }
                         write(st, Layout::PcState::ems_res_ax, al);
                         write(st, Layout::PcState::ems_res_bx, cnt.get());
-                    }));
-                    cases1.add(caseOf(76, [&]
+                    };
+                    auto clause11 = [&]
                     {
                         ifThen((dx.get() >= 16u) || (st[dx.get() + Layout::PcState::ems_handle_active] == 0u),
                             [&]
@@ -3197,8 +3196,8 @@ struct PcCpu final : ComputeProgram
                         }
                         write(st, Layout::PcState::ems_res_ax, al);
                         write(st, Layout::PcState::ems_res_bx, cnt.get());
-                    }));
-                    cases1.add(caseOf(77, [&]
+                    };
+                    auto clause12 = [&]
                     {
                         auto es_base = var(h[Layout::HotState::p_sbase]);
                         auto di = var(h[Layout::HotState::p_regs + 7u]);
@@ -3241,8 +3240,8 @@ struct PcCpu final : ComputeProgram
                         }
                         write(st, Layout::PcState::ems_res_ax, al);
                         write(st, Layout::PcState::ems_res_bx, hcnt.get());
-                    }));
-                    cases1.add(caseOf(80, [&]
+                    };
+                    auto clause13 = [&]
                     {
                         ifThen((dx.get() >= 16u) || (st[dx.get() + Layout::PcState::ems_handle_active] == 0u),
                             [&]
@@ -3307,8 +3306,8 @@ struct PcCpu final : ComputeProgram
                                 });
                         }
                         write(st, Layout::PcState::ems_res_ax, al);
-                    }));
-                    cases1.add(caseOf(83, [&]
+                    };
+                    auto clause14 = [&]
                     {
                         ifThen((dx.get() >= 16u) || (st[dx.get() + Layout::PcState::ems_handle_active] == 0u),
                             [&]
@@ -3347,8 +3346,8 @@ struct PcCpu final : ComputeProgram
                                         write(st, Layout::PcState::ems_res_ax, 0x8F00u | al);
                                     });
                             });
-                    }));
-                    cases1.add(caseOf(84, [&]
+                    };
+                    auto clause15 = [&]
                     {
                         ifThen(al == 2u,
                             [&]
@@ -3401,8 +3400,8 @@ struct PcCpu final : ComputeProgram
                                         write(st, Layout::PcState::ems_res_ax, 0x8F00u | al);
                                     });
                             });
-                    }));
-                    cases1.add(caseOf(88, [&]
+                    };
+                    auto clause16 = [&]
                     {
                         ifThen(al == 0u,
                             [&]
@@ -3438,12 +3437,208 @@ struct PcCpu final : ComputeProgram
                                         write(st, Layout::PcState::ems_res_ax, 0x8F00u | al);
                                     });
                             });
-                    }));
-                    cases1.add(defaultCase([&]
+                    };
+                    auto clause17 = [&]
                     {
                         write(st, Layout::PcState::ems_res_ax, 0x8400u | al);
-                    }));
-                    switchOn(fn_code, cases1);
+                    };
+                    if (switchTree(16u))
+                    {
+                        auto sel19 = var(fn_code);
+                        ifThen(sel19.get() < 75u,
+                            [&]
+                            {
+                                ifThen(sel19.get() < 68u,
+                                    [&]
+                                    {
+                                        ifThen(sel19.get() < 65u,
+                                            [&]
+                                            {
+                                                ifThen(sel19.get() < 64u,
+                                                    [&]
+                                                    {
+                                                        clause17();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        clause1();
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel19.get() < 66u,
+                                                    [&]
+                                                    {
+                                                        clause2();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel19.get() < 67u,
+                                                            [&]
+                                                            {
+                                                                clause3();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause4();
+                                                            });
+                                                    });
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel19.get() < 71u,
+                                            [&]
+                                            {
+                                                ifThen(sel19.get() < 69u,
+                                                    [&]
+                                                    {
+                                                        clause5();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel19.get() < 70u,
+                                                            [&]
+                                                            {
+                                                                clause6();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause7();
+                                                            });
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel19.get() < 72u,
+                                                    [&]
+                                                    {
+                                                        clause8();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel19.get() < 73u,
+                                                            [&]
+                                                            {
+                                                                clause9();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause17();
+                                                            });
+                                                    });
+                                            });
+                                    });
+                            },
+                            [&]
+                            {
+                                ifThen(sel19.get() < 81u,
+                                    [&]
+                                    {
+                                        ifThen(sel19.get() < 77u,
+                                            [&]
+                                            {
+                                                ifThen(sel19.get() < 76u,
+                                                    [&]
+                                                    {
+                                                        clause10();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        clause11();
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel19.get() < 78u,
+                                                    [&]
+                                                    {
+                                                        clause12();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel19.get() < 80u,
+                                                            [&]
+                                                            {
+                                                                clause17();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause13();
+                                                            });
+                                                    });
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel19.get() < 85u,
+                                            [&]
+                                            {
+                                                ifThen(sel19.get() < 83u,
+                                                    [&]
+                                                    {
+                                                        clause17();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel19.get() < 84u,
+                                                            [&]
+                                                            {
+                                                                clause14();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause15();
+                                                            });
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel19.get() < 88u,
+                                                    [&]
+                                                    {
+                                                        clause17();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel19.get() < 89u,
+                                                            [&]
+                                                            {
+                                                                clause16();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause17();
+                                                            });
+                                                    });
+                                            });
+                                    });
+                            });
+                    }
+                    else
+                    {
+                        {
+                            auto cases18 = SwitchCases {};
+                            cases18.add(caseOf(64, [&] { clause1(); }));
+                            cases18.add(caseOf(65, [&] { clause2(); }));
+                            cases18.add(caseOf(66, [&] { clause3(); }));
+                            cases18.add(caseOf(67, [&] { clause4(); }));
+                            cases18.add(caseOf(68, [&] { clause5(); }));
+                            cases18.add(caseOf(69, [&] { clause6(); }));
+                            cases18.add(caseOf(70, [&] { clause7(); }));
+                            cases18.add(caseOf(71, [&] { clause8(); }));
+                            cases18.add(caseOf(72, [&] { clause9(); }));
+                            cases18.add(caseOf(75, [&] { clause10(); }));
+                            cases18.add(caseOf(76, [&] { clause11(); }));
+                            cases18.add(caseOf(77, [&] { clause12(); }));
+                            cases18.add(caseOf(80, [&] { clause13(); }));
+                            cases18.add(caseOf(83, [&] { clause14(); }));
+                            cases18.add(caseOf(84, [&] { clause15(); }));
+                            cases18.add(caseOf(88, [&] { clause16(); }));
+                            cases18.add(defaultCase([&] { clause17(); }));
+                            switchOn(fn_code, cases18);
+                        }
+                    }
                 }
             });
 
@@ -3776,34 +3971,33 @@ struct PcCpu final : ComputeProgram
                 auto off = var(0u);
                 auto def_seg = var(3u);
                 {
-                    auto cases1 = SwitchCases {};
-                    cases1.add(caseOf(0, [&]
+                    auto clause1 = [&]
                     {
                         off = h[Layout::HotState::p_regs + 3u] + h[Layout::HotState::p_regs + 6u];
-                    }));
-                    cases1.add(caseOf(1, [&]
+                    };
+                    auto clause2 = [&]
                     {
                         off = h[Layout::HotState::p_regs + 3u] + h[Layout::HotState::p_regs + 7u];
-                    }));
-                    cases1.add(caseOf(2, [&]
+                    };
+                    auto clause3 = [&]
                     {
                         off = h[Layout::HotState::p_regs + 5u] + h[Layout::HotState::p_regs + 6u];
                         def_seg = 2u;
-                    }));
-                    cases1.add(caseOf(3, [&]
+                    };
+                    auto clause4 = [&]
                     {
                         off = h[Layout::HotState::p_regs + 5u] + h[Layout::HotState::p_regs + 7u];
                         def_seg = 2u;
-                    }));
-                    cases1.add(caseOf(4, [&]
+                    };
+                    auto clause5 = [&]
                     {
                         off = h[Layout::HotState::p_regs + 6u];
-                    }));
-                    cases1.add(caseOf(5, [&]
+                    };
+                    auto clause6 = [&]
                     {
                         off = h[Layout::HotState::p_regs + 7u];
-                    }));
-                    cases1.add(caseOf(6, [&]
+                    };
+                    auto clause7 = [&]
                     {
                         ifThen(h[Layout::HotState::g_mod] == 0u,
                             [&]
@@ -3815,12 +4009,87 @@ struct PcCpu final : ComputeProgram
                                 off = h[Layout::HotState::p_regs + 5u];
                                 def_seg = 2u;
                             });
-                    }));
-                    cases1.add(defaultCase([&]
+                    };
+                    auto clause8 = [&]
                     {
                         off = h[Layout::HotState::p_regs + 3u];
-                    }));
-                    switchOn(h[Layout::HotState::g_rm], cases1);
+                    };
+                    if (switchTree(7u))
+                    {
+                        auto sel10 = var(h[Layout::HotState::g_rm]);
+                        ifThen(sel10.get() < 4u,
+                            [&]
+                            {
+                                ifThen(sel10.get() < 2u,
+                                    [&]
+                                    {
+                                        ifThen(sel10.get() < 1u,
+                                            [&]
+                                            {
+                                                clause1();
+                                            },
+                                            [&]
+                                            {
+                                                clause2();
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel10.get() < 3u,
+                                            [&]
+                                            {
+                                                clause3();
+                                            },
+                                            [&]
+                                            {
+                                                clause4();
+                                            });
+                                    });
+                            },
+                            [&]
+                            {
+                                ifThen(sel10.get() < 6u,
+                                    [&]
+                                    {
+                                        ifThen(sel10.get() < 5u,
+                                            [&]
+                                            {
+                                                clause5();
+                                            },
+                                            [&]
+                                            {
+                                                clause6();
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel10.get() < 7u,
+                                            [&]
+                                            {
+                                                clause7();
+                                            },
+                                            [&]
+                                            {
+                                                clause8();
+                                            });
+                                    });
+                            });
+                    }
+                    else
+                    {
+                        {
+                            auto cases9 = SwitchCases {};
+                            cases9.add(caseOf(0, [&] { clause1(); }));
+                            cases9.add(caseOf(1, [&] { clause2(); }));
+                            cases9.add(caseOf(2, [&] { clause3(); }));
+                            cases9.add(caseOf(3, [&] { clause4(); }));
+                            cases9.add(caseOf(4, [&] { clause5(); }));
+                            cases9.add(caseOf(5, [&] { clause6(); }));
+                            cases9.add(caseOf(6, [&] { clause7(); }));
+                            cases9.add(defaultCase([&] { clause8(); }));
+                            switchOn(h[Layout::HotState::g_rm], cases9);
+                        }
+                    }
                 }
                 ifThen(h[Layout::HotState::g_mod] == 1u,
                     [&]
@@ -3908,51 +4177,138 @@ struct PcCpu final : ComputeProgram
                 auto of_f = var(false);
                 auto af = var(false);
                 {
-                    auto cases1 = SwitchCases {};
-                    cases1.add(caseOf(0, [&]
+                    auto clause1 = [&]
                     {
                         auto full = a + b;
                         res = full & mask;
                         cf = full > mask;
                         of_f = (((a ^ res.get()) & (b ^ res.get())) & sign) != 0u;
                         af = (((a ^ b) ^ res.get()) & 16u) != 0u;
-                    }));
-                    cases1.add(caseOf(1, [&]
+                    };
+                    auto clause2 = [&]
                     {
                         res = a | b;
-                    }));
-                    cases1.add(caseOf(2, [&]
+                    };
+                    auto clause3 = [&]
                     {
                         auto full = (a + b) + cf_in.get();
                         res = full & mask;
                         cf = full > mask;
                         of_f = (((a ^ res.get()) & (b ^ res.get())) & sign) != 0u;
                         af = (((a ^ b) ^ res.get()) & 16u) != 0u;
-                    }));
-                    cases1.add(caseOf(3, [&]
+                    };
+                    auto clause4 = [&]
                     {
                         auto full = (toInt(a) - toInt(b)) - toInt(cf_in.get());
                         res = toUInt(full) & mask;
                         cf = full < 0;
                         of_f = (((a ^ b) & (a ^ res.get())) & sign) != 0u;
                         af = (((a ^ b) ^ res.get()) & 16u) != 0u;
-                    }));
-                    cases1.add(caseOf(4, [&]
+                    };
+                    auto clause5 = [&]
                     {
                         res = a & b;
-                    }));
-                    cases1.add(caseOf({5, 7}, [&]
+                    };
+                    auto clause6 = [&]
                     {
                         res = (a - b) & mask;
                         cf = a < b;
                         of_f = (((a ^ b) & (a ^ res.get())) & sign) != 0u;
                         af = (((a ^ b) ^ res.get()) & 16u) != 0u;
-                    }));
-                    cases1.add(defaultCase([&]
+                    };
+                    auto clause7 = [&]
                     {
                         res = a ^ b;
-                    }));
-                    switchOn(op, cases1);
+                    };
+                    if (switchTree(7u))
+                    {
+                        auto sel9 = var(op);
+                        auto clauseNo10 = var(0u);
+                        ifThen(sel9.get() < 4u,
+                            [&]
+                            {
+                                ifThen(sel9.get() < 2u,
+                                    [&]
+                                    {
+                                        ifThen(sel9.get() < 1u,
+                                            [&]
+                                            {
+                                                clause1();
+                                            },
+                                            [&]
+                                            {
+                                                clause2();
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel9.get() < 3u,
+                                            [&]
+                                            {
+                                                clause3();
+                                            },
+                                            [&]
+                                            {
+                                                clause4();
+                                            });
+                                    });
+                            },
+                            [&]
+                            {
+                                ifThen(sel9.get() < 6u,
+                                    [&]
+                                    {
+                                        ifThen(sel9.get() < 5u,
+                                            [&]
+                                            {
+                                                clause5();
+                                            },
+                                            [&]
+                                            {
+                                                clauseNo10 = 1u;
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel9.get() < 7u,
+                                            [&]
+                                            {
+                                                clause7();
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel9.get() < 8u,
+                                                    [&]
+                                                    {
+                                                        clauseNo10 = 1u;
+                                                    },
+                                                    [&]
+                                                    {
+                                                        clause7();
+                                                    });
+                                            });
+                                    });
+                            });
+                        ifThen(clauseNo10.get() >= 1u,
+                            [&]
+                            {
+                                clause6();
+                            });
+                    }
+                    else
+                    {
+                        {
+                            auto cases8 = SwitchCases {};
+                            cases8.add(caseOf(0, [&] { clause1(); }));
+                            cases8.add(caseOf(1, [&] { clause2(); }));
+                            cases8.add(caseOf(2, [&] { clause3(); }));
+                            cases8.add(caseOf(3, [&] { clause4(); }));
+                            cases8.add(caseOf(4, [&] { clause5(); }));
+                            cases8.add(caseOf({5, 7}, [&] { clause6(); }));
+                            cases8.add(defaultCase([&] { clause7(); }));
+                            switchOn(op, cases8);
+                        }
+                    }
                 }
                 auto f = var(h[Layout::HotState::p_flags] & 0xFFFFF72Au);
                 f = (((((f.get() | select((res.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(res.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(res.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf.get(), unsignedInteger(F_CF), unsignedInteger(0u))) | select(of_f.get(), unsignedInteger(F_OF), unsignedInteger(0u))) | select(af.get(), unsignedInteger(F_AF), unsignedInteger(0u));
@@ -3976,8 +4332,7 @@ struct PcCpu final : ComputeProgram
                     });
                 auto cf = var(h[Layout::HotState::p_flags] & F_CF);
                 {
-                    auto cases1 = SwitchCases {};
-                    cases1.add(caseOf(0, [&]
+                    auto clause1 = [&]
                     {
                         auto r = cnt & (bits - 1u);
                         ifThen(r != 0u,
@@ -3987,8 +4342,8 @@ struct PcCpu final : ComputeProgram
                             });
                         cf = v.get() & 1u;
                         write(h, unsignedInteger(Layout::HotState::p_flags), ((h[Layout::HotState::p_flags] & 0xFFFFF7FEu) | select(cf.get() != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select(((wgslShr(v.get(), bits - 1u) ^ cf.get()) & 1u) != 0u, unsignedInteger(F_OF), unsignedInteger(0u)));
-                    }));
-                    cases1.add(caseOf(1, [&]
+                    };
+                    auto clause2 = [&]
                     {
                         auto r = cnt & (bits - 1u);
                         ifThen(r != 0u,
@@ -3998,8 +4353,8 @@ struct PcCpu final : ComputeProgram
                             });
                         cf = wgslShr(v.get(), bits - 1u) & 1u;
                         write(h, unsignedInteger(Layout::HotState::p_flags), ((h[Layout::HotState::p_flags] & 0xFFFFF7FEu) | select(cf.get() != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select(((wgslShr(v.get(), bits - 1u) ^ wgslShr(v.get(), bits - 2u)) & 1u) != 0u, unsignedInteger(F_OF), unsignedInteger(0u)));
-                    }));
-                    cases1.add(caseOf(2, [&]
+                    };
+                    auto clause3 = [&]
                     {
                         auto rcnt = wgslMod(cnt, bits + 1u);
                         {
@@ -4017,8 +4372,8 @@ struct PcCpu final : ComputeProgram
                                 });
                         }
                         write(h, unsignedInteger(Layout::HotState::p_flags), ((h[Layout::HotState::p_flags] & 0xFFFFF7FEu) | select(cf.get() != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select(((wgslShr(v.get(), bits - 1u) ^ cf.get()) & 1u) != 0u, unsignedInteger(F_OF), unsignedInteger(0u)));
-                    }));
-                    cases1.add(caseOf(3, [&]
+                    };
+                    auto clause4 = [&]
                     {
                         auto rcnt = wgslMod(cnt, bits + 1u);
                         auto orig_msb = var(wgslShr(v.get(), bits - 1u) & 1u);
@@ -4038,8 +4393,8 @@ struct PcCpu final : ComputeProgram
                                 });
                         }
                         write(h, unsignedInteger(Layout::HotState::p_flags), ((h[Layout::HotState::p_flags] & 0xFFFFF7FEu) | select(cf.get() != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select((orig_msb.get() ^ orig_cf.get()) != 0u, unsignedInteger(F_OF), unsignedInteger(0u)));
-                    }));
-                    cases1.add(caseOf({4, 6}, [&]
+                    };
+                    auto clause5 = [&]
                     {
                         ifThen(cnt > bits,
                             [&]
@@ -4055,8 +4410,8 @@ struct PcCpu final : ComputeProgram
                         auto f = var(h[Layout::HotState::p_flags] & 0xFFFFF72Au);
                         f = ((((f.get() | select((v.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(v.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(v.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf.get() != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select(((wgslShr(v.get(), bits - 1u) ^ cf.get()) & 1u) != 0u, unsignedInteger(F_OF), unsignedInteger(0u));
                         write(h, unsignedInteger(Layout::HotState::p_flags), f.get());
-                    }));
-                    cases1.add(caseOf(5, [&]
+                    };
+                    auto clause6 = [&]
                     {
                         auto orig_msb = var((v.get() & sign) != 0u);
                         ifThen(cnt > bits,
@@ -4073,8 +4428,8 @@ struct PcCpu final : ComputeProgram
                         auto f = var(h[Layout::HotState::p_flags] & 0xFFFFF72Au);
                         f = ((((f.get() | select((v.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(v.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(v.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf.get() != 0u, unsignedInteger(F_CF), unsignedInteger(0u))) | select(orig_msb.get(), unsignedInteger(F_OF), unsignedInteger(0u));
                         write(h, unsignedInteger(Layout::HotState::p_flags), f.get());
-                    }));
-                    cases1.add(defaultCase([&]
+                    };
+                    auto clause7 = [&]
                     {
                         auto sv = var(select(is16, sext16_i32(v.get()), sext8_i32(v.get())));
                         ifThen(cnt >= bits,
@@ -4091,8 +4446,88 @@ struct PcCpu final : ComputeProgram
                         auto f = var(h[Layout::HotState::p_flags] & 0xFFFFF72Au);
                         f = (((f.get() | select((v.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(v.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(v.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf.get() != 0u, unsignedInteger(F_CF), unsignedInteger(0u));
                         write(h, unsignedInteger(Layout::HotState::p_flags), f.get());
-                    }));
-                    switchOn(op, cases1);
+                    };
+                    if (switchTree(7u))
+                    {
+                        auto sel9 = var(op);
+                        auto clauseNo10 = var(0u);
+                        ifThen(sel9.get() < 4u,
+                            [&]
+                            {
+                                ifThen(sel9.get() < 2u,
+                                    [&]
+                                    {
+                                        ifThen(sel9.get() < 1u,
+                                            [&]
+                                            {
+                                                clause1();
+                                            },
+                                            [&]
+                                            {
+                                                clause2();
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel9.get() < 3u,
+                                            [&]
+                                            {
+                                                clause3();
+                                            },
+                                            [&]
+                                            {
+                                                clause4();
+                                            });
+                                    });
+                            },
+                            [&]
+                            {
+                                ifThen(sel9.get() < 6u,
+                                    [&]
+                                    {
+                                        ifThen(sel9.get() < 5u,
+                                            [&]
+                                            {
+                                                clauseNo10 = 1u;
+                                            },
+                                            [&]
+                                            {
+                                                clause6();
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel9.get() < 7u,
+                                            [&]
+                                            {
+                                                clauseNo10 = 1u;
+                                            },
+                                            [&]
+                                            {
+                                                clause7();
+                                            });
+                                    });
+                            });
+                        ifThen(clauseNo10.get() >= 1u,
+                            [&]
+                            {
+                                clause5();
+                            });
+                    }
+                    else
+                    {
+                        {
+                            auto cases8 = SwitchCases {};
+                            cases8.add(caseOf(0, [&] { clause1(); }));
+                            cases8.add(caseOf(1, [&] { clause2(); }));
+                            cases8.add(caseOf(2, [&] { clause3(); }));
+                            cases8.add(caseOf(3, [&] { clause4(); }));
+                            cases8.add(caseOf({4, 6}, [&] { clause5(); }));
+                            cases8.add(caseOf(5, [&] { clause6(); }));
+                            cases8.add(defaultCase([&] { clause7(); }));
+                            switchOn(op, cases8);
+                        }
+                    }
                 }
                 return v.get();
             });
@@ -4109,40 +4544,114 @@ struct PcCpu final : ComputeProgram
                 auto pf = (f.get() & F_PF) != 0u;
                 auto res = var(false);
                 {
-                    auto cases1 = SwitchCases {};
-                    cases1.add(caseOf(0, [&]
+                    auto clause1 = [&]
                     {
                         res = of_f;
-                    }));
-                    cases1.add(caseOf(1, [&]
+                    };
+                    auto clause2 = [&]
                     {
                         res = cf;
-                    }));
-                    cases1.add(caseOf(2, [&]
+                    };
+                    auto clause3 = [&]
                     {
                         res = zf;
-                    }));
-                    cases1.add(caseOf(3, [&]
+                    };
+                    auto clause4 = [&]
                     {
                         res = cf || zf;
-                    }));
-                    cases1.add(caseOf(4, [&]
+                    };
+                    auto clause5 = [&]
                     {
                         res = sf;
-                    }));
-                    cases1.add(caseOf(5, [&]
+                    };
+                    auto clause6 = [&]
                     {
                         res = pf;
-                    }));
-                    cases1.add(caseOf(6, [&]
+                    };
+                    auto clause7 = [&]
                     {
                         res = sf != of_f;
-                    }));
-                    cases1.add(defaultCase([&]
+                    };
+                    auto clause8 = [&]
                     {
                         res = zf || (sf != of_f);
-                    }));
-                    switchOn((cc >> 1u) & 7u, cases1);
+                    };
+                    if (switchTree(7u))
+                    {
+                        auto sel10 = var((cc >> 1u) & 7u);
+                        ifThen(sel10.get() < 4u,
+                            [&]
+                            {
+                                ifThen(sel10.get() < 2u,
+                                    [&]
+                                    {
+                                        ifThen(sel10.get() < 1u,
+                                            [&]
+                                            {
+                                                clause1();
+                                            },
+                                            [&]
+                                            {
+                                                clause2();
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel10.get() < 3u,
+                                            [&]
+                                            {
+                                                clause3();
+                                            },
+                                            [&]
+                                            {
+                                                clause4();
+                                            });
+                                    });
+                            },
+                            [&]
+                            {
+                                ifThen(sel10.get() < 6u,
+                                    [&]
+                                    {
+                                        ifThen(sel10.get() < 5u,
+                                            [&]
+                                            {
+                                                clause5();
+                                            },
+                                            [&]
+                                            {
+                                                clause6();
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel10.get() < 7u,
+                                            [&]
+                                            {
+                                                clause7();
+                                            },
+                                            [&]
+                                            {
+                                                clause8();
+                                            });
+                                    });
+                            });
+                    }
+                    else
+                    {
+                        {
+                            auto cases9 = SwitchCases {};
+                            cases9.add(caseOf(0, [&] { clause1(); }));
+                            cases9.add(caseOf(1, [&] { clause2(); }));
+                            cases9.add(caseOf(2, [&] { clause3(); }));
+                            cases9.add(caseOf(3, [&] { clause4(); }));
+                            cases9.add(caseOf(4, [&] { clause5(); }));
+                            cases9.add(caseOf(5, [&] { clause6(); }));
+                            cases9.add(caseOf(6, [&] { clause7(); }));
+                            cases9.add(defaultCase([&] { clause8(); }));
+                            switchOn((cc >> 1u) & 7u, cases9);
+                        }
+                    }
                 }
                 return select((cc & 1u) != 0u, !res.get(), res.get());
             });
@@ -4412,37 +4921,36 @@ struct PcCpu final : ComputeProgram
                                                                             [&]
                                                                             {
                                                                                 {
-                                                                                    auto cases4 = SwitchCases {};
-                                                                                    cases4.add(caseOf(6, [&]
+                                                                                    auto clause29 = [&]
                                                                                     {
                                                                                         push16(h[Layout::HotState::p_sregs]);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(7, [&]
+                                                                                    };
+                                                                                    auto clause30 = [&]
                                                                                     {
                                                                                         set_sreg(unsignedInteger(0u), pop16());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(14, [&]
+                                                                                    };
+                                                                                    auto clause31 = [&]
                                                                                     {
                                                                                         push16(h[Layout::HotState::p_sregs + 1u]);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(22, [&]
+                                                                                    };
+                                                                                    auto clause32 = [&]
                                                                                     {
                                                                                         push16(h[Layout::HotState::p_sregs + 2u]);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(23, [&]
+                                                                                    };
+                                                                                    auto clause33 = [&]
                                                                                     {
                                                                                         set_sreg(unsignedInteger(2u), pop16());
                                                                                         write(h, unsignedInteger(Layout::HotState::p_inhibit_irq), unsignedInteger(1u));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(30, [&]
+                                                                                    };
+                                                                                    auto clause34 = [&]
                                                                                     {
                                                                                         push16(h[Layout::HotState::p_sregs + 3u]);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(31, [&]
+                                                                                    };
+                                                                                    auto clause35 = [&]
                                                                                     {
                                                                                         set_sreg(unsignedInteger(3u), pop16());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(39, [&]
+                                                                                    };
+                                                                                    auto clause36 = [&]
                                                                                     {
                                                                                         auto old_al = var(get_r8(unsignedInteger(0u)));
                                                                                         auto old_cf = var((h[Layout::HotState::p_flags] & F_CF) != 0u);
@@ -4469,8 +4977,8 @@ struct PcCpu final : ComputeProgram
                                                                                         set_r8(unsignedInteger(0u), al.get());
                                                                                         set_szp(al.get(), wgslBool(false));
                                                                                         set_flag_bit(unsignedInteger(F_CF), cf.get());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(47, [&]
+                                                                                    };
+                                                                                    auto clause37 = [&]
                                                                                     {
                                                                                         auto old_al = var(get_r8(unsignedInteger(0u)));
                                                                                         auto old_cf = var((h[Layout::HotState::p_flags] & F_CF) != 0u);
@@ -4497,8 +5005,8 @@ struct PcCpu final : ComputeProgram
                                                                                         set_r8(unsignedInteger(0u), al.get());
                                                                                         set_szp(al.get(), wgslBool(false));
                                                                                         set_flag_bit(unsignedInteger(F_CF), cf.get());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(55, [&]
+                                                                                    };
+                                                                                    auto clause38 = [&]
                                                                                     {
                                                                                         auto al = var(get_r8(unsignedInteger(0u)));
                                                                                         auto ah = var(get_r8(unsignedInteger(4u)));
@@ -4515,8 +5023,8 @@ struct PcCpu final : ComputeProgram
                                                                                             });
                                                                                         set_r8(unsignedInteger(0u), al.get() & 15u);
                                                                                         set_r8(unsignedInteger(4u), ah.get());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(63, [&]
+                                                                                    };
+                                                                                    auto clause39 = [&]
                                                                                     {
                                                                                         auto al = var(get_r8(unsignedInteger(0u)));
                                                                                         auto ah = var(get_r8(unsignedInteger(4u)));
@@ -4533,8 +5041,8 @@ struct PcCpu final : ComputeProgram
                                                                                             });
                                                                                         set_r8(unsignedInteger(0u), al.get() & 15u);
                                                                                         set_r8(unsignedInteger(4u), ah.get());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(96, [&]
+                                                                                    };
+                                                                                    auto clause40 = [&]
                                                                                     {
                                                                                         auto sp = var(h[Layout::HotState::p_regs + 4u]);
                                                                                         push16(h[Layout::HotState::p_regs]);
@@ -4546,8 +5054,8 @@ struct PcCpu final : ComputeProgram
                                                                                         push16(h[Layout::HotState::p_regs + 6u]);
                                                                                         push16(h[Layout::HotState::p_regs + 7u]);
                                                                                         cyc = 12u;
-                                                                                    }));
-                                                                                    cases4.add(caseOf(97, [&]
+                                                                                    };
+                                                                                    auto clause41 = [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 7u), pop16());
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 6u), pop16());
@@ -4558,8 +5066,8 @@ struct PcCpu final : ComputeProgram
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 1u), pop16());
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs), pop16());
                                                                                         cyc = 12u;
-                                                                                    }));
-                                                                                    cases4.add(caseOf(98, [&]
+                                                                                    };
+                                                                                    auto clause42 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         auto idx = var(sext16_i32(h[h[Layout::HotState::g_reg] + Layout::HotState::p_regs]));
@@ -4571,16 +5079,16 @@ struct PcCpu final : ComputeProgram
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                 do_int(unsignedInteger(5u));
                                                                                             });
-                                                                                    }));
-                                                                                    cases4.add(caseOf(104, [&]
+                                                                                    };
+                                                                                    auto clause43 = [&]
                                                                                     {
                                                                                         push16(fetch16());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(106, [&]
+                                                                                    };
+                                                                                    auto clause44 = [&]
                                                                                     {
                                                                                         push16(sext8(fetch8()));
-                                                                                    }));
-                                                                                    cases4.add(caseOf({105, 107}, [&]
+                                                                                    };
+                                                                                    auto clause45 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         auto src = var(sext16_i32(read_rm16()));
@@ -4599,8 +5107,8 @@ struct PcCpu final : ComputeProgram
                                                                                         write(h, h[Layout::HotState::g_reg] + Layout::HotState::p_regs, res16);
                                                                                         set_flag_bit(unsignedInteger(0x801u), prod.get() != sext16_i32(res16));
                                                                                         cyc = 10u;
-                                                                                    }));
-                                                                                    cases4.add(caseOf({108, 109, 110, 111}, [&]
+                                                                                    };
+                                                                                    auto clause46 = [&]
                                                                                     {
                                                                                         auto is16 = var((op.get() & 1u) != 0u);
                                                                                         auto is_out = var(op.get() >= 110u);
@@ -4650,8 +5158,8 @@ struct PcCpu final : ComputeProgram
                                                                                                     });
                                                                                             });
                                                                                         cyc = 6u;
-                                                                                    }));
-                                                                                    cases4.add(caseOf({128, 130}, [&]
+                                                                                    };
+                                                                                    auto clause47 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         auto imm = var(fetch8());
@@ -4661,8 +5169,8 @@ struct PcCpu final : ComputeProgram
                                                                                             {
                                                                                                 write_rm8(r.get());
                                                                                             });
-                                                                                    }));
-                                                                                    cases4.add(caseOf(129, [&]
+                                                                                    };
+                                                                                    auto clause48 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         auto imm = var(fetch16());
@@ -4672,8 +5180,8 @@ struct PcCpu final : ComputeProgram
                                                                                             {
                                                                                                 write_rm16(r.get());
                                                                                             });
-                                                                                    }));
-                                                                                    cases4.add(caseOf(131, [&]
+                                                                                    };
+                                                                                    auto clause49 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         auto imm = var(sext8(fetch8()));
@@ -4683,64 +5191,64 @@ struct PcCpu final : ComputeProgram
                                                                                             {
                                                                                                 write_rm16(r.get());
                                                                                             });
-                                                                                    }));
-                                                                                    cases4.add(caseOf(132, [&]
+                                                                                    };
+                                                                                    auto clause50 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         auto _r = var(alu_op(unsignedInteger(4u), read_rm8(), get_r8(h[Layout::HotState::g_reg]), wgslBool(false)));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(133, [&]
+                                                                                    };
+                                                                                    auto clause51 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         auto _r = var(alu_op(unsignedInteger(4u), read_rm16(), h[h[Layout::HotState::g_reg] + Layout::HotState::p_regs], wgslBool(true)));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(134, [&]
+                                                                                    };
+                                                                                    auto clause52 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         auto a = var(read_rm8());
                                                                                         auto b = var(get_r8(h[Layout::HotState::g_reg]));
                                                                                         write_rm8(b.get());
                                                                                         set_r8(h[Layout::HotState::g_reg], a.get());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(135, [&]
+                                                                                    };
+                                                                                    auto clause53 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         auto a = var(read_rm16());
                                                                                         auto b = var(h[h[Layout::HotState::g_reg] + Layout::HotState::p_regs]);
                                                                                         write_rm16(b.get());
                                                                                         write(h, h[Layout::HotState::g_reg] + Layout::HotState::p_regs, a.get());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(136, [&]
+                                                                                    };
+                                                                                    auto clause54 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         write_rm8(get_r8(h[Layout::HotState::g_reg]));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(137, [&]
+                                                                                    };
+                                                                                    auto clause55 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         write_rm16(h[h[Layout::HotState::g_reg] + Layout::HotState::p_regs]);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(138, [&]
+                                                                                    };
+                                                                                    auto clause56 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         set_r8(h[Layout::HotState::g_reg], read_rm8());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(139, [&]
+                                                                                    };
+                                                                                    auto clause57 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         write(h, h[Layout::HotState::g_reg] + Layout::HotState::p_regs, read_rm16());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(140, [&]
+                                                                                    };
+                                                                                    auto clause58 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         write_rm16(h[(h[Layout::HotState::g_reg] & 3u) + Layout::HotState::p_sregs]);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(141, [&]
+                                                                                    };
+                                                                                    auto clause59 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         write(h, h[Layout::HotState::g_reg] + Layout::HotState::p_regs, h[Layout::HotState::g_ea_off]);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(142, [&]
+                                                                                    };
+                                                                                    auto clause60 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         auto sr = var(h[Layout::HotState::g_reg] & 3u);
@@ -4750,21 +5258,21 @@ struct PcCpu final : ComputeProgram
                                                                                             {
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_inhibit_irq), unsignedInteger(1u));
                                                                                             });
-                                                                                    }));
-                                                                                    cases4.add(caseOf(143, [&]
+                                                                                    };
+                                                                                    auto clause61 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         write_rm16(pop16());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(152, [&]
+                                                                                    };
+                                                                                    auto clause62 = [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs), sext8(h[Layout::HotState::p_regs] & 255u));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(153, [&]
+                                                                                    };
+                                                                                    auto clause63 = [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 2u), select((h[Layout::HotState::p_regs] & 0x8000u) != 0u, unsignedInteger(0xFFFFu), unsignedInteger(0u)));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(154, [&]
+                                                                                    };
+                                                                                    auto clause64 = [&]
                                                                                     {
                                                                                         auto new_ip = var(fetch16());
                                                                                         auto new_cs = var(fetch16());
@@ -4773,50 +5281,50 @@ struct PcCpu final : ComputeProgram
                                                                                         set_sreg(unsignedInteger(1u), new_cs.get());
                                                                                         write(h, unsignedInteger(Layout::HotState::p_ip), new_ip.get());
                                                                                         cyc = 10u;
-                                                                                    }));
-                                                                                    cases4.add(caseOf(155, [&] {}));
-                                                                                    cases4.add(caseOf(156, [&]
+                                                                                    };
+                                                                                    auto clause65 = [&] {};
+                                                                                    auto clause66 = [&]
                                                                                     {
                                                                                         push16(h[Layout::HotState::p_flags] | FLAGS_FIXED_ON);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(157, [&]
+                                                                                    };
+                                                                                    auto clause67 = [&]
                                                                                     {
                                                                                         set_flags(pop16());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(158, [&]
+                                                                                    };
+                                                                                    auto clause68 = [&]
                                                                                     {
                                                                                         auto ah = var((h[Layout::HotState::p_regs] >> 8u) & 255u);
                                                                                         write(h, unsignedInteger(Layout::HotState::p_flags), ((h[Layout::HotState::p_flags] & 0xFF00u) | (ah.get() & 213u)) | 2u);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(159, [&]
+                                                                                    };
+                                                                                    auto clause69 = [&]
                                                                                     {
                                                                                         set_r8(unsignedInteger(4u), (h[Layout::HotState::p_flags] & 213u) | 2u);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(160, [&]
+                                                                                    };
+                                                                                    auto clause70 = [&]
                                                                                     {
                                                                                         auto off = var(fetch16());
                                                                                         auto base = var(select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]));
                                                                                         set_r8(unsignedInteger(0u), mem_r8(base.get(), off.get()));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(161, [&]
+                                                                                    };
+                                                                                    auto clause71 = [&]
                                                                                     {
                                                                                         auto off = var(fetch16());
                                                                                         auto base = var(select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]));
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs), mem_r16(base.get(), off.get()));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(162, [&]
+                                                                                    };
+                                                                                    auto clause72 = [&]
                                                                                     {
                                                                                         auto off = var(fetch16());
                                                                                         auto base = var(select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]));
                                                                                         mem_w8(base.get(), off.get(), h[Layout::HotState::p_regs] & 255u);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(163, [&]
+                                                                                    };
+                                                                                    auto clause73 = [&]
                                                                                     {
                                                                                         auto off = var(fetch16());
                                                                                         auto base = var(select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]));
                                                                                         mem_w16(base.get(), off.get(), h[Layout::HotState::p_regs]);
-                                                                                    }));
-                                                                                    cases4.add(caseOf({164, 165}, [&]
+                                                                                    };
+                                                                                    auto clause74 = [&]
                                                                                     {
                                                                                         auto is16 = var(op.get() == 165u);
                                                                                         auto step = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
@@ -4879,8 +5387,8 @@ struct PcCpu final : ComputeProgram
                                                                                                         cyc = batch.get() * 3u;
                                                                                                     });
                                                                                             });
-                                                                                    }));
-                                                                                    cases4.add(caseOf({166, 167}, [&]
+                                                                                    };
+                                                                                    auto clause75 = [&]
                                                                                     {
                                                                                         auto is16 = var(op.get() == 167u);
                                                                                         auto step = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
@@ -4948,16 +5456,16 @@ struct PcCpu final : ComputeProgram
                                                                                                     });
                                                                                                 cyc = ran.get() * 4u;
                                                                                             });
-                                                                                    }));
-                                                                                    cases4.add(caseOf(168, [&]
+                                                                                    };
+                                                                                    auto clause76 = [&]
                                                                                     {
                                                                                         auto _r = var(alu_op(unsignedInteger(4u), h[Layout::HotState::p_regs] & 255u, fetch8(), wgslBool(false)));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(169, [&]
+                                                                                    };
+                                                                                    auto clause77 = [&]
                                                                                     {
                                                                                         auto _r = var(alu_op(unsignedInteger(4u), h[Layout::HotState::p_regs], fetch16(), wgslBool(true)));
-                                                                                    }));
-                                                                                    cases4.add(caseOf({170, 171}, [&]
+                                                                                    };
+                                                                                    auto clause78 = [&]
                                                                                     {
                                                                                         auto is16 = var(op.get() == 171u);
                                                                                         auto step = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
@@ -5016,8 +5524,8 @@ struct PcCpu final : ComputeProgram
                                                                                                         cyc = batch.get() * 3u;
                                                                                                     });
                                                                                             });
-                                                                                    }));
-                                                                                    cases4.add(caseOf({172, 173}, [&]
+                                                                                    };
+                                                                                    auto clause79 = [&]
                                                                                     {
                                                                                         auto is16 = var(op.get() == 173u);
                                                                                         auto step = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
@@ -5047,8 +5555,8 @@ struct PcCpu final : ComputeProgram
                                                                                                             });
                                                                                                     });
                                                                                             });
-                                                                                    }));
-                                                                                    cases4.add(caseOf({174, 175}, [&]
+                                                                                    };
+                                                                                    auto clause80 = [&]
                                                                                     {
                                                                                         auto is16 = var(op.get() == 175u);
                                                                                         auto step = select(is16.get(), unsignedInteger(2u), unsignedInteger(1u));
@@ -5113,72 +5621,72 @@ struct PcCpu final : ComputeProgram
                                                                                                     });
                                                                                                 cyc = ran.get() * 4u;
                                                                                             });
-                                                                                    }));
-                                                                                    cases4.add(caseOf(192, [&]
+                                                                                    };
+                                                                                    auto clause81 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         auto c = var(fetch8());
                                                                                         write_rm8(shift_op(h[Layout::HotState::g_reg], read_rm8(), c.get(), wgslBool(false)));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(193, [&]
+                                                                                    };
+                                                                                    auto clause82 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         auto c = var(fetch8());
                                                                                         write_rm16(shift_op(h[Layout::HotState::g_reg], read_rm16(), c.get(), wgslBool(true)));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(208, [&]
+                                                                                    };
+                                                                                    auto clause83 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         write_rm8(shift_op(h[Layout::HotState::g_reg], read_rm8(), unsignedInteger(1u), wgslBool(false)));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(209, [&]
+                                                                                    };
+                                                                                    auto clause84 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         write_rm16(shift_op(h[Layout::HotState::g_reg], read_rm16(), unsignedInteger(1u), wgslBool(true)));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(210, [&]
+                                                                                    };
+                                                                                    auto clause85 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         write_rm8(shift_op(h[Layout::HotState::g_reg], read_rm8(), h[Layout::HotState::p_regs + 1u] & 255u, wgslBool(false)));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(211, [&]
+                                                                                    };
+                                                                                    auto clause86 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         write_rm16(shift_op(h[Layout::HotState::g_reg], read_rm16(), h[Layout::HotState::p_regs + 1u] & 255u, wgslBool(true)));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(194, [&]
+                                                                                    };
+                                                                                    auto clause87 = [&]
                                                                                     {
                                                                                         auto n = var(fetch16());
                                                                                         write(h, unsignedInteger(Layout::HotState::p_ip), pop16());
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (h[Layout::HotState::p_regs + 4u] + n.get()) & 0xFFFFu);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(195, [&]
+                                                                                    };
+                                                                                    auto clause88 = [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_ip), pop16());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(196, [&]
+                                                                                    };
+                                                                                    auto clause89 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         write(h, h[Layout::HotState::g_reg] + Layout::HotState::p_regs, mem_r16(h[Layout::HotState::g_ea_base], h[Layout::HotState::g_ea_off]));
                                                                                         set_sreg(unsignedInteger(0u), mem_r16(h[Layout::HotState::g_ea_base], (h[Layout::HotState::g_ea_off] + 2u) & 0xFFFFu));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(197, [&]
+                                                                                    };
+                                                                                    auto clause90 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         write(h, h[Layout::HotState::g_reg] + Layout::HotState::p_regs, mem_r16(h[Layout::HotState::g_ea_base], h[Layout::HotState::g_ea_off]));
                                                                                         set_sreg(unsignedInteger(3u), mem_r16(h[Layout::HotState::g_ea_base], (h[Layout::HotState::g_ea_off] + 2u) & 0xFFFFu));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(198, [&]
+                                                                                    };
+                                                                                    auto clause91 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         write_rm8(fetch8());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(199, [&]
+                                                                                    };
+                                                                                    auto clause92 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         write_rm16(fetch16());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(200, [&]
+                                                                                    };
+                                                                                    auto clause93 = [&]
                                                                                     {
                                                                                         auto alloc = var(fetch16());
                                                                                         auto level = var(fetch8() & 31u);
@@ -5204,49 +5712,49 @@ struct PcCpu final : ComputeProgram
                                                                                             });
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 5u), frame_ptr.get());
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (h[Layout::HotState::p_regs + 4u] - alloc.get()) & 0xFFFFu);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(201, [&]
+                                                                                    };
+                                                                                    auto clause94 = [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 4u), h[Layout::HotState::p_regs + 5u]);
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 5u), pop16());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(202, [&]
+                                                                                    };
+                                                                                    auto clause95 = [&]
                                                                                     {
                                                                                         auto n = var(fetch16());
                                                                                         write(h, unsignedInteger(Layout::HotState::p_ip), pop16());
                                                                                         set_sreg(unsignedInteger(1u), pop16());
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs + 4u), (h[Layout::HotState::p_regs + 4u] + n.get()) & 0xFFFFu);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(203, [&]
+                                                                                    };
+                                                                                    auto clause96 = [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_ip), pop16());
                                                                                         set_sreg(unsignedInteger(1u), pop16());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(204, [&]
+                                                                                    };
+                                                                                    auto clause97 = [&]
                                                                                     {
                                                                                         do_int(unsignedInteger(3u));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(205, [&]
+                                                                                    };
+                                                                                    auto clause98 = [&]
                                                                                     {
                                                                                         do_int(fetch8());
                                                                                         cyc = 16u;
-                                                                                    }));
-                                                                                    cases4.add(caseOf(206, [&]
+                                                                                    };
+                                                                                    auto clause99 = [&]
                                                                                     {
                                                                                         ifThen((h[Layout::HotState::p_flags] & F_OF) != 0u,
                                                                                             [&]
                                                                                             {
                                                                                                 do_int(unsignedInteger(4u));
                                                                                             });
-                                                                                    }));
-                                                                                    cases4.add(caseOf(207, [&]
+                                                                                    };
+                                                                                    auto clause100 = [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_ip), pop16());
                                                                                         set_sreg(unsignedInteger(1u), pop16());
                                                                                         set_flags(pop16());
                                                                                         cyc = 10u;
-                                                                                    }));
-                                                                                    cases4.add(caseOf(212, [&]
+                                                                                    };
+                                                                                    auto clause101 = [&]
                                                                                     {
                                                                                         auto base = var(fetch8());
                                                                                         ifThen(base.get() == 0u,
@@ -5263,28 +5771,28 @@ struct PcCpu final : ComputeProgram
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_regs), (q << 8u) | rem);
                                                                                                 set_szp(rem, wgslBool(false));
                                                                                             });
-                                                                                    }));
-                                                                                    cases4.add(caseOf(213, [&]
+                                                                                    };
+                                                                                    auto clause102 = [&]
                                                                                     {
                                                                                         auto base = var(fetch8());
                                                                                         auto res = var(((((h[Layout::HotState::p_regs] >> 8u) & 255u) * base.get()) + (h[Layout::HotState::p_regs] & 255u)) & 255u);
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs), res.get());
                                                                                         set_szp(res.get(), wgslBool(false));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(214, [&]
+                                                                                    };
+                                                                                    auto clause103 = [&]
                                                                                     {
                                                                                         set_r8(unsignedInteger(0u), select((h[Layout::HotState::p_flags] & F_CF) != 0u, unsignedInteger(255u), unsignedInteger(0u)));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(215, [&]
+                                                                                    };
+                                                                                    auto clause104 = [&]
                                                                                     {
                                                                                         auto base = var(select(toInt(h[Layout::HotState::g_seg_ovr]) >= 0, h[toUInt(toInt(h[Layout::HotState::g_seg_ovr])) + Layout::HotState::p_sbase], h[Layout::HotState::p_sbase + 3u]));
                                                                                         set_r8(unsignedInteger(0u), mem_r8(base.get(), (h[Layout::HotState::p_regs + 3u] + (h[Layout::HotState::p_regs] & 255u)) & 0xFFFFu));
-                                                                                    }));
-                                                                                    cases4.add(caseOf({216, 217, 218, 219, 220, 221, 222, 223}, [&]
+                                                                                    };
+                                                                                    auto clause105 = [&]
                                                                                     {
                                                                                         decode_modrm();
-                                                                                    }));
-                                                                                    cases4.add(caseOf(224, [&]
+                                                                                    };
+                                                                                    auto clause106 = [&]
                                                                                     {
                                                                                         auto rel = var(sext8(fetch8()));
                                                                                         auto cx = var((h[Layout::HotState::p_regs + 1u] - 1u) & 0xFFFFu);
@@ -5294,8 +5802,8 @@ struct PcCpu final : ComputeProgram
                                                                                             {
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel.get()) & 0xFFFFu);
                                                                                             });
-                                                                                    }));
-                                                                                    cases4.add(caseOf(225, [&]
+                                                                                    };
+                                                                                    auto clause107 = [&]
                                                                                     {
                                                                                         auto rel = var(sext8(fetch8()));
                                                                                         auto cx = var((h[Layout::HotState::p_regs + 1u] - 1u) & 0xFFFFu);
@@ -5305,8 +5813,8 @@ struct PcCpu final : ComputeProgram
                                                                                             {
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel.get()) & 0xFFFFu);
                                                                                             });
-                                                                                    }));
-                                                                                    cases4.add(caseOf(226, [&]
+                                                                                    };
+                                                                                    auto clause108 = [&]
                                                                                     {
                                                                                         auto rel = var(sext8(fetch8()));
                                                                                         auto cx = var((h[Layout::HotState::p_regs + 1u] - 1u) & 0xFFFFu);
@@ -5316,8 +5824,8 @@ struct PcCpu final : ComputeProgram
                                                                                             {
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel.get()) & 0xFFFFu);
                                                                                             });
-                                                                                    }));
-                                                                                    cases4.add(caseOf(227, [&]
+                                                                                    };
+                                                                                    auto clause109 = [&]
                                                                                     {
                                                                                         auto rel = var(sext8(fetch8()));
                                                                                         ifThen(h[Layout::HotState::p_regs + 1u] == 0u,
@@ -5325,131 +5833,130 @@ struct PcCpu final : ComputeProgram
                                                                                             {
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel.get()) & 0xFFFFu);
                                                                                             });
-                                                                                    }));
-                                                                                    cases4.add(caseOf(228, [&]
+                                                                                    };
+                                                                                    auto clause110 = [&]
                                                                                     {
                                                                                         set_r8(unsignedInteger(0u), io_in8(fetch8()));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(229, [&]
+                                                                                    };
+                                                                                    auto clause111 = [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs), io_in16(fetch8()));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(230, [&]
+                                                                                    };
+                                                                                    auto clause112 = [&]
                                                                                     {
                                                                                         io_out8(fetch8(), h[Layout::HotState::p_regs] & 255u);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(231, [&]
+                                                                                    };
+                                                                                    auto clause113 = [&]
                                                                                     {
                                                                                         io_out16(fetch8(), h[Layout::HotState::p_regs]);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(236, [&]
+                                                                                    };
+                                                                                    auto clause114 = [&]
                                                                                     {
                                                                                         set_r8(unsignedInteger(0u), io_in8(h[Layout::HotState::p_regs + 2u]));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(237, [&]
+                                                                                    };
+                                                                                    auto clause115 = [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_regs), io_in16(h[Layout::HotState::p_regs + 2u]));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(238, [&]
+                                                                                    };
+                                                                                    auto clause116 = [&]
                                                                                     {
                                                                                         io_out8(h[Layout::HotState::p_regs + 2u], h[Layout::HotState::p_regs] & 255u);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(239, [&]
+                                                                                    };
+                                                                                    auto clause117 = [&]
                                                                                     {
                                                                                         io_out16(h[Layout::HotState::p_regs + 2u], h[Layout::HotState::p_regs]);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(232, [&]
+                                                                                    };
+                                                                                    auto clause118 = [&]
                                                                                     {
                                                                                         auto rel = var(fetch16());
                                                                                         push16(h[Layout::HotState::p_ip]);
                                                                                         write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel.get()) & 0xFFFFu);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(233, [&]
+                                                                                    };
+                                                                                    auto clause119 = [&]
                                                                                     {
                                                                                         auto rel = var(fetch16());
                                                                                         write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel.get()) & 0xFFFFu);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(234, [&]
+                                                                                    };
+                                                                                    auto clause120 = [&]
                                                                                     {
                                                                                         auto nip = var(fetch16());
                                                                                         auto ncs = var(fetch16());
                                                                                         write(h, unsignedInteger(Layout::HotState::p_ip), nip.get());
                                                                                         set_sreg(unsignedInteger(1u), ncs.get());
-                                                                                    }));
-                                                                                    cases4.add(caseOf(235, [&]
+                                                                                    };
+                                                                                    auto clause121 = [&]
                                                                                     {
                                                                                         auto rel = var(sext8(fetch8()));
                                                                                         write(h, unsignedInteger(Layout::HotState::p_ip), (h[Layout::HotState::p_ip] + rel.get()) & 0xFFFFu);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(244, [&]
+                                                                                    };
+                                                                                    auto clause122 = [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_halted), unsignedInteger(1u));
                                                                                         cyc = 16u;
-                                                                                    }));
-                                                                                    cases4.add(caseOf(245, [&]
+                                                                                    };
+                                                                                    auto clause123 = [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_flags), h[Layout::HotState::p_flags] ^ F_CF);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(248, [&]
+                                                                                    };
+                                                                                    auto clause124 = [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_flags), h[Layout::HotState::p_flags] & 0xFFFFFFFEu);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(249, [&]
+                                                                                    };
+                                                                                    auto clause125 = [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_flags), h[Layout::HotState::p_flags] | F_CF);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(250, [&]
+                                                                                    };
+                                                                                    auto clause126 = [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_flags), h[Layout::HotState::p_flags] & 0xFFFFFDFFu);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(251, [&]
+                                                                                    };
+                                                                                    auto clause127 = [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_flags), h[Layout::HotState::p_flags] | F_IF);
                                                                                         write(h, unsignedInteger(Layout::HotState::p_inhibit_irq), unsignedInteger(1u));
-                                                                                    }));
-                                                                                    cases4.add(caseOf(252, [&]
+                                                                                    };
+                                                                                    auto clause128 = [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_flags), h[Layout::HotState::p_flags] & 0xFFFFFBFFu);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(253, [&]
+                                                                                    };
+                                                                                    auto clause129 = [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_flags), h[Layout::HotState::p_flags] | F_DF);
-                                                                                    }));
-                                                                                    cases4.add(caseOf(246, [&]
+                                                                                    };
+                                                                                    auto clause130 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         auto v = var(read_rm8());
                                                                                         {
-                                                                                            auto cases1 = SwitchCases {};
-                                                                                            cases1.add(caseOf({0, 1}, [&]
+                                                                                            auto clause1 = [&]
                                                                                             {
                                                                                                 auto _r = var(alu_op(unsignedInteger(4u), v.get(), fetch8(), wgslBool(false)));
-                                                                                            }));
-                                                                                            cases1.add(caseOf(2, [&]
+                                                                                            };
+                                                                                            auto clause2 = [&]
                                                                                             {
                                                                                                 write_rm8(~v.get() & 255u);
-                                                                                            }));
-                                                                                            cases1.add(caseOf(3, [&]
+                                                                                            };
+                                                                                            auto clause3 = [&]
                                                                                             {
                                                                                                 auto r = var(alu_op(unsignedInteger(5u), unsignedInteger(0u), v.get(), wgslBool(false)));
                                                                                                 write_rm8(r.get());
                                                                                                 set_flag_bit(unsignedInteger(F_CF), v.get() != 0u);
-                                                                                            }));
-                                                                                            cases1.add(caseOf(4, [&]
+                                                                                            };
+                                                                                            auto clause4 = [&]
                                                                                             {
                                                                                                 auto prod = var((h[Layout::HotState::p_regs] & 255u) * v.get());
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_regs), prod.get() & 0xFFFFu);
                                                                                                 set_flag_bit(unsignedInteger(0x801u), (prod.get() & 0xFF00u) != 0u);
                                                                                                 cyc = 12u;
-                                                                                            }));
-                                                                                            cases1.add(caseOf(5, [&]
+                                                                                            };
+                                                                                            auto clause5 = [&]
                                                                                             {
                                                                                                 auto prod = var(sext8_i32(h[Layout::HotState::p_regs] & 255u) * sext8_i32(v.get()));
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_regs), toUInt(prod.get()) & 0xFFFFu);
                                                                                                 set_flag_bit(unsignedInteger(0x801u), prod.get() != sext8_i32(toUInt(prod.get())));
                                                                                                 cyc = 12u;
-                                                                                            }));
-                                                                                            cases1.add(caseOf(6, [&]
+                                                                                            };
+                                                                                            auto clause6 = [&]
                                                                                             {
                                                                                                 ifThen(v.get() == 0u,
                                                                                                     [&]
@@ -5473,8 +5980,8 @@ struct PcCpu final : ComputeProgram
                                                                                                             });
                                                                                                     });
                                                                                                 cyc = 16u;
-                                                                                            }));
-                                                                                            cases1.add(defaultCase([&]
+                                                                                            };
+                                                                                            auto clause7 = [&]
                                                                                             {
                                                                                                 auto d = var(sext8_i32(v.get()));
                                                                                                 ifThen(d.get() == 0,
@@ -5500,31 +6007,96 @@ struct PcCpu final : ComputeProgram
                                                                                                             });
                                                                                                     });
                                                                                                 cyc = 16u;
-                                                                                            }));
-                                                                                            switchOn(h[Layout::HotState::g_reg], cases1);
+                                                                                            };
+                                                                                            if (switchTree(7u))
+                                                                                            {
+                                                                                                auto sel9 = var(h[Layout::HotState::g_reg]);
+                                                                                                ifThen(sel9.get() < 4u,
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        ifThen(sel9.get() < 2u,
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                clause1();
+                                                                                                            },
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(sel9.get() < 3u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause2();
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause3();
+                                                                                                                    });
+                                                                                                            });
+                                                                                                    },
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        ifThen(sel9.get() < 6u,
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(sel9.get() < 5u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause4();
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause5();
+                                                                                                                    });
+                                                                                                            },
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(sel9.get() < 7u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause6();
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause7();
+                                                                                                                    });
+                                                                                                            });
+                                                                                                    });
+                                                                                            }
+                                                                                            else
+                                                                                            {
+                                                                                                {
+                                                                                                    auto cases8 = SwitchCases {};
+                                                                                                    cases8.add(caseOf({0, 1}, [&] { clause1(); }));
+                                                                                                    cases8.add(caseOf(2, [&] { clause2(); }));
+                                                                                                    cases8.add(caseOf(3, [&] { clause3(); }));
+                                                                                                    cases8.add(caseOf(4, [&] { clause4(); }));
+                                                                                                    cases8.add(caseOf(5, [&] { clause5(); }));
+                                                                                                    cases8.add(caseOf(6, [&] { clause6(); }));
+                                                                                                    cases8.add(defaultCase([&] { clause7(); }));
+                                                                                                    switchOn(h[Layout::HotState::g_reg], cases8);
+                                                                                                }
+                                                                                            }
                                                                                         }
-                                                                                    }));
-                                                                                    cases4.add(caseOf(247, [&]
+                                                                                    };
+                                                                                    auto clause131 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         auto v = var(read_rm16());
                                                                                         {
-                                                                                            auto cases2 = SwitchCases {};
-                                                                                            cases2.add(caseOf({0, 1}, [&]
+                                                                                            auto clause10 = [&]
                                                                                             {
                                                                                                 auto _r = var(alu_op(unsignedInteger(4u), v.get(), fetch16(), wgslBool(true)));
-                                                                                            }));
-                                                                                            cases2.add(caseOf(2, [&]
+                                                                                            };
+                                                                                            auto clause11 = [&]
                                                                                             {
                                                                                                 write_rm16(~v.get() & 0xFFFFu);
-                                                                                            }));
-                                                                                            cases2.add(caseOf(3, [&]
+                                                                                            };
+                                                                                            auto clause12 = [&]
                                                                                             {
                                                                                                 auto r = var(alu_op(unsignedInteger(5u), unsignedInteger(0u), v.get(), wgslBool(true)));
                                                                                                 write_rm16(r.get());
                                                                                                 set_flag_bit(unsignedInteger(F_CF), v.get() != 0u);
-                                                                                            }));
-                                                                                            cases2.add(caseOf(4, [&]
+                                                                                            };
+                                                                                            auto clause13 = [&]
                                                                                             {
                                                                                                 auto prod = var(h[Layout::HotState::p_regs] * v.get());
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_regs), prod.get() & 0xFFFFu);
@@ -5532,8 +6104,8 @@ struct PcCpu final : ComputeProgram
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_regs + 2u), hi);
                                                                                                 set_flag_bit(unsignedInteger(0x801u), hi != 0u);
                                                                                                 cyc = 16u;
-                                                                                            }));
-                                                                                            cases2.add(caseOf(5, [&]
+                                                                                            };
+                                                                                            auto clause14 = [&]
                                                                                             {
                                                                                                 auto prod = var(sext16_i32(h[Layout::HotState::p_regs]) * sext16_i32(v.get()));
                                                                                                 auto uprod = toUInt(prod.get());
@@ -5541,8 +6113,8 @@ struct PcCpu final : ComputeProgram
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_regs + 2u), (uprod >> 16u) & 0xFFFFu);
                                                                                                 set_flag_bit(unsignedInteger(0x801u), prod.get() != sext16_i32(uprod));
                                                                                                 cyc = 16u;
-                                                                                            }));
-                                                                                            cases2.add(caseOf(6, [&]
+                                                                                            };
+                                                                                            auto clause15 = [&]
                                                                                             {
                                                                                                 ifThen(v.get() == 0u,
                                                                                                     [&]
@@ -5567,8 +6139,8 @@ struct PcCpu final : ComputeProgram
                                                                                                             });
                                                                                                     });
                                                                                                 cyc = 20u;
-                                                                                            }));
-                                                                                            cases2.add(defaultCase([&]
+                                                                                            };
+                                                                                            auto clause16 = [&]
                                                                                             {
                                                                                                 auto d = var(sext16_i32(v.get()));
                                                                                                 auto num = var(toInt((h[Layout::HotState::p_regs + 2u] << 16u) | h[Layout::HotState::p_regs]));
@@ -5595,11 +6167,77 @@ struct PcCpu final : ComputeProgram
                                                                                                             });
                                                                                                     });
                                                                                                 cyc = 20u;
-                                                                                            }));
-                                                                                            switchOn(h[Layout::HotState::g_reg], cases2);
+                                                                                            };
+                                                                                            if (switchTree(7u))
+                                                                                            {
+                                                                                                auto sel18 = var(h[Layout::HotState::g_reg]);
+                                                                                                ifThen(sel18.get() < 4u,
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        ifThen(sel18.get() < 2u,
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                clause10();
+                                                                                                            },
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(sel18.get() < 3u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause11();
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause12();
+                                                                                                                    });
+                                                                                                            });
+                                                                                                    },
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        ifThen(sel18.get() < 6u,
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(sel18.get() < 5u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause13();
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause14();
+                                                                                                                    });
+                                                                                                            },
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(sel18.get() < 7u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause15();
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause16();
+                                                                                                                    });
+                                                                                                            });
+                                                                                                    });
+                                                                                            }
+                                                                                            else
+                                                                                            {
+                                                                                                {
+                                                                                                    auto cases17 = SwitchCases {};
+                                                                                                    cases17.add(caseOf({0, 1}, [&] { clause10(); }));
+                                                                                                    cases17.add(caseOf(2, [&] { clause11(); }));
+                                                                                                    cases17.add(caseOf(3, [&] { clause12(); }));
+                                                                                                    cases17.add(caseOf(4, [&] { clause13(); }));
+                                                                                                    cases17.add(caseOf(5, [&] { clause14(); }));
+                                                                                                    cases17.add(caseOf(6, [&] { clause15(); }));
+                                                                                                    cases17.add(defaultCase([&] { clause16(); }));
+                                                                                                    switchOn(h[Layout::HotState::g_reg], cases17);
+                                                                                                }
+                                                                                            }
                                                                                         }
-                                                                                    }));
-                                                                                    cases4.add(caseOf(254, [&]
+                                                                                    };
+                                                                                    auto clause132 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         auto saved_cf = var(h[Layout::HotState::p_flags] & F_CF);
@@ -5618,31 +6256,30 @@ struct PcCpu final : ComputeProgram
                                                                                                         write(h, unsignedInteger(Layout::HotState::p_flags), (h[Layout::HotState::p_flags] & 0xFFFFFFFEu) | saved_cf.get());
                                                                                                     });
                                                                                             });
-                                                                                    }));
-                                                                                    cases4.add(caseOf(255, [&]
+                                                                                    };
+                                                                                    auto clause133 = [&]
                                                                                     {
                                                                                         decode_modrm();
                                                                                         {
-                                                                                            auto cases3 = SwitchCases {};
-                                                                                            cases3.add(caseOf(0, [&]
+                                                                                            auto clause19 = [&]
                                                                                             {
                                                                                                 auto saved_cf = var(h[Layout::HotState::p_flags] & F_CF);
                                                                                                 write_rm16(alu_op(unsignedInteger(0u), read_rm16(), unsignedInteger(1u), wgslBool(true)));
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_flags), (h[Layout::HotState::p_flags] & 0xFFFFFFFEu) | saved_cf.get());
-                                                                                            }));
-                                                                                            cases3.add(caseOf(1, [&]
+                                                                                            };
+                                                                                            auto clause20 = [&]
                                                                                             {
                                                                                                 auto saved_cf = var(h[Layout::HotState::p_flags] & F_CF);
                                                                                                 write_rm16(alu_op(unsignedInteger(5u), read_rm16(), unsignedInteger(1u), wgslBool(true)));
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_flags), (h[Layout::HotState::p_flags] & 0xFFFFFFFEu) | saved_cf.get());
-                                                                                            }));
-                                                                                            cases3.add(caseOf(2, [&]
+                                                                                            };
+                                                                                            auto clause21 = [&]
                                                                                             {
                                                                                                 auto call_dst = var(read_rm16());
                                                                                                 push16(h[Layout::HotState::p_ip]);
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_ip), call_dst.get());
-                                                                                            }));
-                                                                                            cases3.add(caseOf(3, [&]
+                                                                                            };
+                                                                                            auto clause22 = [&]
                                                                                             {
                                                                                                 auto nip = var(mem_r16(h[Layout::HotState::g_ea_base], h[Layout::HotState::g_ea_off]));
                                                                                                 auto ncs = var(mem_r16(h[Layout::HotState::g_ea_base], (h[Layout::HotState::g_ea_off] + 2u) & 0xFFFFu));
@@ -5650,27 +6287,102 @@ struct PcCpu final : ComputeProgram
                                                                                                 push16(h[Layout::HotState::p_ip]);
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_ip), nip.get());
                                                                                                 set_sreg(unsignedInteger(1u), ncs.get());
-                                                                                            }));
-                                                                                            cases3.add(caseOf(4, [&]
+                                                                                            };
+                                                                                            auto clause23 = [&]
                                                                                             {
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_ip), read_rm16());
-                                                                                            }));
-                                                                                            cases3.add(caseOf(5, [&]
+                                                                                            };
+                                                                                            auto clause24 = [&]
                                                                                             {
                                                                                                 auto nip = var(mem_r16(h[Layout::HotState::g_ea_base], h[Layout::HotState::g_ea_off]));
                                                                                                 auto ncs = var(mem_r16(h[Layout::HotState::g_ea_base], (h[Layout::HotState::g_ea_off] + 2u) & 0xFFFFu));
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_ip), nip.get());
                                                                                                 set_sreg(unsignedInteger(1u), ncs.get());
-                                                                                            }));
-                                                                                            cases3.add(caseOf({6, 7}, [&]
+                                                                                            };
+                                                                                            auto clause25 = [&]
                                                                                             {
                                                                                                 push16(read_rm16());
-                                                                                            }));
-                                                                                            cases3.add(defaultCase([&] {}));
-                                                                                            switchOn(h[Layout::HotState::g_reg], cases3);
+                                                                                            };
+                                                                                            auto clause26 = [&] {};
+                                                                                            if (switchTree(8u))
+                                                                                            {
+                                                                                                auto sel28 = var(h[Layout::HotState::g_reg]);
+                                                                                                ifThen(sel28.get() < 4u,
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        ifThen(sel28.get() < 2u,
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(sel28.get() < 1u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause19();
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause20();
+                                                                                                                    });
+                                                                                                            },
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(sel28.get() < 3u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause21();
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause22();
+                                                                                                                    });
+                                                                                                            });
+                                                                                                    },
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        ifThen(sel28.get() < 6u,
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(sel28.get() < 5u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause23();
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause24();
+                                                                                                                    });
+                                                                                                            },
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(sel28.get() < 8u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause25();
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        clause26();
+                                                                                                                    });
+                                                                                                            });
+                                                                                                    });
+                                                                                            }
+                                                                                            else
+                                                                                            {
+                                                                                                {
+                                                                                                    auto cases27 = SwitchCases {};
+                                                                                                    cases27.add(caseOf(0, [&] { clause19(); }));
+                                                                                                    cases27.add(caseOf(1, [&] { clause20(); }));
+                                                                                                    cases27.add(caseOf(2, [&] { clause21(); }));
+                                                                                                    cases27.add(caseOf(3, [&] { clause22(); }));
+                                                                                                    cases27.add(caseOf(4, [&] { clause23(); }));
+                                                                                                    cases27.add(caseOf(5, [&] { clause24(); }));
+                                                                                                    cases27.add(caseOf({6, 7}, [&] { clause25(); }));
+                                                                                                    cases27.add(defaultCase([&] { clause26(); }));
+                                                                                                    switchOn(h[Layout::HotState::g_reg], cases27);
+                                                                                                }
+                                                                                            }
                                                                                         }
-                                                                                    }));
-                                                                                    cases4.add(caseOf(15, [&]
+                                                                                    };
+                                                                                    auto clause134 = [&]
                                                                                     {
                                                                                         auto op2 = var(fetch8());
                                                                                         ifThen(op2.get() == 1u,
@@ -5693,13 +6405,1121 @@ struct PcCpu final : ComputeProgram
                                                                                                 write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                                 do_int(unsignedInteger(6u));
                                                                                             });
-                                                                                    }));
-                                                                                    cases4.add(defaultCase([&]
+                                                                                    };
+                                                                                    auto clause135 = [&]
                                                                                     {
                                                                                         write(h, unsignedInteger(Layout::HotState::p_ip), op_ip.get());
                                                                                         do_int(unsignedInteger(6u));
-                                                                                    }));
-                                                                                    switchOn(op.get(), cases4);
+                                                                                    };
+                                                                                    if (switchTree(123u))
+                                                                                    {
+                                                                                        auto sel137 = var(op.get());
+                                                                                        auto clauseNo138 = var(0u);
+                                                                                        ifThen(sel137.get() < 166u,
+                                                                                            [&]
+                                                                                            {
+                                                                                                ifThen(sel137.get() < 112u,
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        ifThen(sel137.get() < 47u,
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(sel137.get() < 22u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(sel137.get() < 8u,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 6u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        clause135();
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 7u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause29();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause30();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 15u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 14u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause135();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause31();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 16u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause134();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause135();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            });
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(sel137.get() < 31u,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 24u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 23u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause32();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause33();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 30u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause135();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause34();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 39u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 32u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause35();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause135();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 40u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause36();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause135();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            });
+                                                                                                                    });
+                                                                                                            },
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(sel137.get() < 97u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(sel137.get() < 56u,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 48u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        clause37();
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 55u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause135();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause38();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 64u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 63u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause135();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause39();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 96u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause135();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause40();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            });
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(sel137.get() < 105u,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 99u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 98u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause41();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause42();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 104u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause135();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause43();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 107u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 106u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clauseNo138 = 1u;
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause44();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 108u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clauseNo138 = 1u;
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause46();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            });
+                                                                                                                    });
+                                                                                                            });
+                                                                                                    },
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        ifThen(sel137.get() < 142u,
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(sel137.get() < 134u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(sel137.get() < 130u,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 128u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        clause135();
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 129u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clauseNo138 = 2u;
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause48();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 132u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 131u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clauseNo138 = 2u;
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause49();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 133u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause50();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause51();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            });
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(sel137.get() < 138u,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 136u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 135u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause52();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause53();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 137u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause54();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause55();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 140u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 139u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause56();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause57();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 141u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause58();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause59();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            });
+                                                                                                                    });
+                                                                                                            },
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(sel137.get() < 157u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(sel137.get() < 153u,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 144u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 143u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause60();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause61();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 152u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause135();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause62();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 155u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 154u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause63();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause64();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 156u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause65();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause66();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            });
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(sel137.get() < 161u,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 159u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 158u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause67();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause68();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 160u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause69();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause70();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 163u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 162u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause71();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause72();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 164u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause73();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause74();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            });
+                                                                                                                    });
+                                                                                                            });
+                                                                                                    });
+                                                                                            },
+                                                                                            [&]
+                                                                                            {
+                                                                                                ifThen(sel137.get() < 216u,
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        ifThen(sel137.get() < 200u,
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(sel137.get() < 192u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(sel137.get() < 170u,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 168u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        clause75();
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 169u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause76();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause77();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 174u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 172u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause78();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause79();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 176u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause80();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause135();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            });
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(sel137.get() < 196u,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 194u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 193u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause81();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause82();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 195u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause87();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause88();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 198u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 197u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause89();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause90();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 199u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause91();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause92();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            });
+                                                                                                                    });
+                                                                                                            },
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(sel137.get() < 208u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(sel137.get() < 204u,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 202u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 201u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause93();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause94();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 203u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause95();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause96();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 206u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 205u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause97();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause98();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 207u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause99();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause100();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            });
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(sel137.get() < 212u,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 210u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 209u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause83();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause84();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 211u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause85();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause86();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 214u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 213u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause101();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause102();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 215u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause103();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause104();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            });
+                                                                                                                    });
+                                                                                                            });
+                                                                                                    },
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        ifThen(sel137.get() < 238u,
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(sel137.get() < 230u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(sel137.get() < 226u,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 224u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        clause105();
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 225u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause106();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause107();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 228u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 227u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause108();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause109();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 229u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause110();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause111();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            });
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(sel137.get() < 234u,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 232u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 231u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause112();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause113();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 233u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause118();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause119();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 236u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 235u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause120();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause121();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 237u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause114();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause115();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            });
+                                                                                                                    });
+                                                                                                            },
+                                                                                                            [&]
+                                                                                                            {
+                                                                                                                ifThen(sel137.get() < 249u,
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(sel137.get() < 245u,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 240u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 239u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause116();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause117();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 244u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause135();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause122();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 247u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 246u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause123();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause130();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 248u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause131();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause124();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            });
+                                                                                                                    },
+                                                                                                                    [&]
+                                                                                                                    {
+                                                                                                                        ifThen(sel137.get() < 253u,
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 251u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 250u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause125();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause126();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 252u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause127();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause128();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            },
+                                                                                                                            [&]
+                                                                                                                            {
+                                                                                                                                ifThen(sel137.get() < 255u,
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 254u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause129();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause132();
+                                                                                                                                            });
+                                                                                                                                    },
+                                                                                                                                    [&]
+                                                                                                                                    {
+                                                                                                                                        ifThen(sel137.get() < 256u,
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause133();
+                                                                                                                                            },
+                                                                                                                                            [&]
+                                                                                                                                            {
+                                                                                                                                                clause135();
+                                                                                                                                            });
+                                                                                                                                    });
+                                                                                                                            });
+                                                                                                                    });
+                                                                                                            });
+                                                                                                    });
+                                                                                            });
+                                                                                        ifThen(clauseNo138.get() >= 1u,
+                                                                                            [&]
+                                                                                            {
+                                                                                                ifThen(clauseNo138.get() < 2u,
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        clause45();
+                                                                                                    },
+                                                                                                    [&]
+                                                                                                    {
+                                                                                                        clause47();
+                                                                                                    });
+                                                                                            });
+                                                                                    }
+                                                                                    else
+                                                                                    {
+                                                                                        {
+                                                                                            auto cases136 = SwitchCases {};
+                                                                                            cases136.add(caseOf(6, [&] { clause29(); }));
+                                                                                            cases136.add(caseOf(7, [&] { clause30(); }));
+                                                                                            cases136.add(caseOf(14, [&] { clause31(); }));
+                                                                                            cases136.add(caseOf(22, [&] { clause32(); }));
+                                                                                            cases136.add(caseOf(23, [&] { clause33(); }));
+                                                                                            cases136.add(caseOf(30, [&] { clause34(); }));
+                                                                                            cases136.add(caseOf(31, [&] { clause35(); }));
+                                                                                            cases136.add(caseOf(39, [&] { clause36(); }));
+                                                                                            cases136.add(caseOf(47, [&] { clause37(); }));
+                                                                                            cases136.add(caseOf(55, [&] { clause38(); }));
+                                                                                            cases136.add(caseOf(63, [&] { clause39(); }));
+                                                                                            cases136.add(caseOf(96, [&] { clause40(); }));
+                                                                                            cases136.add(caseOf(97, [&] { clause41(); }));
+                                                                                            cases136.add(caseOf(98, [&] { clause42(); }));
+                                                                                            cases136.add(caseOf(104, [&] { clause43(); }));
+                                                                                            cases136.add(caseOf(106, [&] { clause44(); }));
+                                                                                            cases136.add(caseOf({105, 107}, [&] { clause45(); }));
+                                                                                            cases136.add(caseOf({108, 109, 110, 111}, [&] { clause46(); }));
+                                                                                            cases136.add(caseOf({128, 130}, [&] { clause47(); }));
+                                                                                            cases136.add(caseOf(129, [&] { clause48(); }));
+                                                                                            cases136.add(caseOf(131, [&] { clause49(); }));
+                                                                                            cases136.add(caseOf(132, [&] { clause50(); }));
+                                                                                            cases136.add(caseOf(133, [&] { clause51(); }));
+                                                                                            cases136.add(caseOf(134, [&] { clause52(); }));
+                                                                                            cases136.add(caseOf(135, [&] { clause53(); }));
+                                                                                            cases136.add(caseOf(136, [&] { clause54(); }));
+                                                                                            cases136.add(caseOf(137, [&] { clause55(); }));
+                                                                                            cases136.add(caseOf(138, [&] { clause56(); }));
+                                                                                            cases136.add(caseOf(139, [&] { clause57(); }));
+                                                                                            cases136.add(caseOf(140, [&] { clause58(); }));
+                                                                                            cases136.add(caseOf(141, [&] { clause59(); }));
+                                                                                            cases136.add(caseOf(142, [&] { clause60(); }));
+                                                                                            cases136.add(caseOf(143, [&] { clause61(); }));
+                                                                                            cases136.add(caseOf(152, [&] { clause62(); }));
+                                                                                            cases136.add(caseOf(153, [&] { clause63(); }));
+                                                                                            cases136.add(caseOf(154, [&] { clause64(); }));
+                                                                                            cases136.add(caseOf(155, [&] { clause65(); }));
+                                                                                            cases136.add(caseOf(156, [&] { clause66(); }));
+                                                                                            cases136.add(caseOf(157, [&] { clause67(); }));
+                                                                                            cases136.add(caseOf(158, [&] { clause68(); }));
+                                                                                            cases136.add(caseOf(159, [&] { clause69(); }));
+                                                                                            cases136.add(caseOf(160, [&] { clause70(); }));
+                                                                                            cases136.add(caseOf(161, [&] { clause71(); }));
+                                                                                            cases136.add(caseOf(162, [&] { clause72(); }));
+                                                                                            cases136.add(caseOf(163, [&] { clause73(); }));
+                                                                                            cases136.add(caseOf({164, 165}, [&] { clause74(); }));
+                                                                                            cases136.add(caseOf({166, 167}, [&] { clause75(); }));
+                                                                                            cases136.add(caseOf(168, [&] { clause76(); }));
+                                                                                            cases136.add(caseOf(169, [&] { clause77(); }));
+                                                                                            cases136.add(caseOf({170, 171}, [&] { clause78(); }));
+                                                                                            cases136.add(caseOf({172, 173}, [&] { clause79(); }));
+                                                                                            cases136.add(caseOf({174, 175}, [&] { clause80(); }));
+                                                                                            cases136.add(caseOf(192, [&] { clause81(); }));
+                                                                                            cases136.add(caseOf(193, [&] { clause82(); }));
+                                                                                            cases136.add(caseOf(208, [&] { clause83(); }));
+                                                                                            cases136.add(caseOf(209, [&] { clause84(); }));
+                                                                                            cases136.add(caseOf(210, [&] { clause85(); }));
+                                                                                            cases136.add(caseOf(211, [&] { clause86(); }));
+                                                                                            cases136.add(caseOf(194, [&] { clause87(); }));
+                                                                                            cases136.add(caseOf(195, [&] { clause88(); }));
+                                                                                            cases136.add(caseOf(196, [&] { clause89(); }));
+                                                                                            cases136.add(caseOf(197, [&] { clause90(); }));
+                                                                                            cases136.add(caseOf(198, [&] { clause91(); }));
+                                                                                            cases136.add(caseOf(199, [&] { clause92(); }));
+                                                                                            cases136.add(caseOf(200, [&] { clause93(); }));
+                                                                                            cases136.add(caseOf(201, [&] { clause94(); }));
+                                                                                            cases136.add(caseOf(202, [&] { clause95(); }));
+                                                                                            cases136.add(caseOf(203, [&] { clause96(); }));
+                                                                                            cases136.add(caseOf(204, [&] { clause97(); }));
+                                                                                            cases136.add(caseOf(205, [&] { clause98(); }));
+                                                                                            cases136.add(caseOf(206, [&] { clause99(); }));
+                                                                                            cases136.add(caseOf(207, [&] { clause100(); }));
+                                                                                            cases136.add(caseOf(212, [&] { clause101(); }));
+                                                                                            cases136.add(caseOf(213, [&] { clause102(); }));
+                                                                                            cases136.add(caseOf(214, [&] { clause103(); }));
+                                                                                            cases136.add(caseOf(215, [&] { clause104(); }));
+                                                                                            cases136.add(caseOf({216, 217, 218, 219, 220, 221, 222, 223}, [&] { clause105(); }));
+                                                                                            cases136.add(caseOf(224, [&] { clause106(); }));
+                                                                                            cases136.add(caseOf(225, [&] { clause107(); }));
+                                                                                            cases136.add(caseOf(226, [&] { clause108(); }));
+                                                                                            cases136.add(caseOf(227, [&] { clause109(); }));
+                                                                                            cases136.add(caseOf(228, [&] { clause110(); }));
+                                                                                            cases136.add(caseOf(229, [&] { clause111(); }));
+                                                                                            cases136.add(caseOf(230, [&] { clause112(); }));
+                                                                                            cases136.add(caseOf(231, [&] { clause113(); }));
+                                                                                            cases136.add(caseOf(236, [&] { clause114(); }));
+                                                                                            cases136.add(caseOf(237, [&] { clause115(); }));
+                                                                                            cases136.add(caseOf(238, [&] { clause116(); }));
+                                                                                            cases136.add(caseOf(239, [&] { clause117(); }));
+                                                                                            cases136.add(caseOf(232, [&] { clause118(); }));
+                                                                                            cases136.add(caseOf(233, [&] { clause119(); }));
+                                                                                            cases136.add(caseOf(234, [&] { clause120(); }));
+                                                                                            cases136.add(caseOf(235, [&] { clause121(); }));
+                                                                                            cases136.add(caseOf(244, [&] { clause122(); }));
+                                                                                            cases136.add(caseOf(245, [&] { clause123(); }));
+                                                                                            cases136.add(caseOf(248, [&] { clause124(); }));
+                                                                                            cases136.add(caseOf(249, [&] { clause125(); }));
+                                                                                            cases136.add(caseOf(250, [&] { clause126(); }));
+                                                                                            cases136.add(caseOf(251, [&] { clause127(); }));
+                                                                                            cases136.add(caseOf(252, [&] { clause128(); }));
+                                                                                            cases136.add(caseOf(253, [&] { clause129(); }));
+                                                                                            cases136.add(caseOf(246, [&] { clause130(); }));
+                                                                                            cases136.add(caseOf(247, [&] { clause131(); }));
+                                                                                            cases136.add(caseOf(254, [&] { clause132(); }));
+                                                                                            cases136.add(caseOf(255, [&] { clause133(); }));
+                                                                                            cases136.add(caseOf(15, [&] { clause134(); }));
+                                                                                            cases136.add(defaultCase([&] { clause135(); }));
+                                                                                            switchOn(op.get(), cases136);
+                                                                                        }
+                                                                                    }
                                                                                 }
                                                                             });
                                                                     });
@@ -5977,23 +7797,101 @@ struct PcCpu final : ComputeProgram
                 write(st, Layout::PcState::floppy_sectors, inp[Layout::InputFrame::floppy_bytes] / 0x200u);
                 write(st, Layout::PcState::floppy_heads, unsignedInteger(2u));
                 write(st, Layout::PcState::floppy_cyls, select(st[Layout::PcState::floppy_sectors] == 0x2D0u, unsignedInteger(40u), unsignedInteger(80u)));
-                switchOn(st[Layout::PcState::floppy_sectors],
-                    caseOf({720, 1440}, [&]
+                {
+                    auto clause1 = [&]
                     {
                         write(st, Layout::PcState::floppy_spt, unsignedInteger(9u));
-                    }),
-                    caseOf(2400, [&]
+                    };
+                    auto clause2 = [&]
                     {
                         write(st, Layout::PcState::floppy_spt, unsignedInteger(15u));
-                    }),
-                    caseOf(5760, [&]
+                    };
+                    auto clause3 = [&]
                     {
                         write(st, Layout::PcState::floppy_spt, unsignedInteger(36u));
-                    }),
-                    defaultCase([&]
+                    };
+                    auto clause4 = [&]
                     {
                         write(st, Layout::PcState::floppy_spt, unsignedInteger(18u));
-                    }));
+                    };
+                    if (switchTree(4u))
+                    {
+                        auto sel5 = var(st[Layout::PcState::floppy_sectors]);
+                        ifThen(sel5.get() < 1441u,
+                            [&]
+                            {
+                                ifThen(sel5.get() < 721u,
+                                    [&]
+                                    {
+                                        ifThen(sel5.get() < 720u,
+                                            [&]
+                                            {
+                                                clause4();
+                                            },
+                                            [&]
+                                            {
+                                                clause1();
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel5.get() < 1440u,
+                                            [&]
+                                            {
+                                                clause4();
+                                            },
+                                            [&]
+                                            {
+                                                clause1();
+                                            });
+                                    });
+                            },
+                            [&]
+                            {
+                                ifThen(sel5.get() < 2401u,
+                                    [&]
+                                    {
+                                        ifThen(sel5.get() < 2400u,
+                                            [&]
+                                            {
+                                                clause4();
+                                            },
+                                            [&]
+                                            {
+                                                clause2();
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel5.get() < 5760u,
+                                            [&]
+                                            {
+                                                clause4();
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel5.get() < 5761u,
+                                                    [&]
+                                                    {
+                                                        clause3();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        clause4();
+                                                    });
+                                            });
+                                    });
+                            });
+                    }
+                    else
+                    {
+                        switchOn(st[Layout::PcState::floppy_sectors],
+                            caseOf({720, 1440}, [&] { clause1(); }),
+                            caseOf(2400, [&] { clause2(); }),
+                            caseOf(5760, [&] { clause3(); }),
+                            defaultCase([&] { clause4(); }));
+                    }
+                }
                 write(st, Layout::PcState::hdd_sectors, inp[Layout::InputFrame::hdd_bytes] / 0x200u);
                 write(st, Layout::PcState::hdd_spt, unsignedInteger(63u));
                 write(st, Layout::PcState::hdd_heads, unsignedInteger(16u));
@@ -6090,51 +7988,138 @@ struct PcCpu final : ComputeProgram
                 auto of_f = var(false);
                 auto af = var(false);
                 {
-                    auto cases1 = SwitchCases {};
-                    cases1.add(caseOf(0, [&]
+                    auto clause1 = [&]
                     {
                         auto full = a + b;
                         res = full & mask;
                         cf = full > mask;
                         of_f = (((a ^ res.get()) & (b ^ res.get())) & sign) != 0u;
                         af = (((a ^ b) ^ res.get()) & 16u) != 0u;
-                    }));
-                    cases1.add(caseOf(1, [&]
+                    };
+                    auto clause2 = [&]
                     {
                         res = a | b;
-                    }));
-                    cases1.add(caseOf(2, [&]
+                    };
+                    auto clause3 = [&]
                     {
                         auto full = (a + b) + cf_in;
                         res = full & mask;
                         cf = full > mask;
                         of_f = (((a ^ res.get()) & (b ^ res.get())) & sign) != 0u;
                         af = (((a ^ b) ^ res.get()) & 16u) != 0u;
-                    }));
-                    cases1.add(caseOf(3, [&]
+                    };
+                    auto clause4 = [&]
                     {
                         auto full = (toInt(a) - toInt(b)) - toInt(cf_in);
                         res = toUInt(full) & mask;
                         cf = full < 0;
                         of_f = (((a ^ b) & (a ^ res.get())) & sign) != 0u;
                         af = (((a ^ b) ^ res.get()) & 16u) != 0u;
-                    }));
-                    cases1.add(caseOf(4, [&]
+                    };
+                    auto clause5 = [&]
                     {
                         res = a & b;
-                    }));
-                    cases1.add(caseOf({5, 7}, [&]
+                    };
+                    auto clause6 = [&]
                     {
                         res = (a - b) & mask;
                         cf = a < b;
                         of_f = (((a ^ b) & (a ^ res.get())) & sign) != 0u;
                         af = (((a ^ b) ^ res.get()) & 16u) != 0u;
-                    }));
-                    cases1.add(defaultCase([&]
+                    };
+                    auto clause7 = [&]
                     {
                         res = a ^ b;
-                    }));
-                    switchOn(alu, cases1);
+                    };
+                    if (switchTree(7u))
+                    {
+                        auto sel9 = var(alu);
+                        auto clauseNo10 = var(0u);
+                        ifThen(sel9.get() < 4u,
+                            [&]
+                            {
+                                ifThen(sel9.get() < 2u,
+                                    [&]
+                                    {
+                                        ifThen(sel9.get() < 1u,
+                                            [&]
+                                            {
+                                                clause1();
+                                            },
+                                            [&]
+                                            {
+                                                clause2();
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel9.get() < 3u,
+                                            [&]
+                                            {
+                                                clause3();
+                                            },
+                                            [&]
+                                            {
+                                                clause4();
+                                            });
+                                    });
+                            },
+                            [&]
+                            {
+                                ifThen(sel9.get() < 6u,
+                                    [&]
+                                    {
+                                        ifThen(sel9.get() < 5u,
+                                            [&]
+                                            {
+                                                clause5();
+                                            },
+                                            [&]
+                                            {
+                                                clauseNo10 = 1u;
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel9.get() < 7u,
+                                            [&]
+                                            {
+                                                clause7();
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel9.get() < 8u,
+                                                    [&]
+                                                    {
+                                                        clauseNo10 = 1u;
+                                                    },
+                                                    [&]
+                                                    {
+                                                        clause7();
+                                                    });
+                                            });
+                                    });
+                            });
+                        ifThen(clauseNo10.get() >= 1u,
+                            [&]
+                            {
+                                clause6();
+                            });
+                    }
+                    else
+                    {
+                        {
+                            auto cases8 = SwitchCases {};
+                            cases8.add(caseOf(0, [&] { clause1(); }));
+                            cases8.add(caseOf(1, [&] { clause2(); }));
+                            cases8.add(caseOf(2, [&] { clause3(); }));
+                            cases8.add(caseOf(3, [&] { clause4(); }));
+                            cases8.add(caseOf(4, [&] { clause5(); }));
+                            cases8.add(caseOf({5, 7}, [&] { clause6(); }));
+                            cases8.add(defaultCase([&] { clause7(); }));
+                            switchOn(alu, cases8);
+                        }
+                    }
                 }
                 auto f = var(((((((flags_in & 0xFFFFF72Au) | select((res.get() & sign) != 0u, unsignedInteger(F_SF), unsignedInteger(0u))) | select(res.get() == 0u, unsignedInteger(F_ZF), unsignedInteger(0u))) | select((countOneBits(res.get() & 255u) & 1u) == 0u, unsignedInteger(F_PF), unsignedInteger(0u))) | select(cf.get(), unsignedInteger(F_CF), unsignedInteger(0u))) | select(of_f.get(), unsignedInteger(F_OF), unsignedInteger(0u))) | select(af.get(), unsignedInteger(F_AF), unsignedInteger(0u)));
                 return uint2(res.get(), f.get());
@@ -6151,40 +8136,114 @@ struct PcCpu final : ComputeProgram
                 auto pf = (f & F_PF) != 0u;
                 auto res = var(false);
                 {
-                    auto cases1 = SwitchCases {};
-                    cases1.add(caseOf(0, [&]
+                    auto clause1 = [&]
                     {
                         res = of_f;
-                    }));
-                    cases1.add(caseOf(1, [&]
+                    };
+                    auto clause2 = [&]
                     {
                         res = cf;
-                    }));
-                    cases1.add(caseOf(2, [&]
+                    };
+                    auto clause3 = [&]
                     {
                         res = zf;
-                    }));
-                    cases1.add(caseOf(3, [&]
+                    };
+                    auto clause4 = [&]
                     {
                         res = cf || zf;
-                    }));
-                    cases1.add(caseOf(4, [&]
+                    };
+                    auto clause5 = [&]
                     {
                         res = sf;
-                    }));
-                    cases1.add(caseOf(5, [&]
+                    };
+                    auto clause6 = [&]
                     {
                         res = pf;
-                    }));
-                    cases1.add(caseOf(6, [&]
+                    };
+                    auto clause7 = [&]
                     {
                         res = sf != of_f;
-                    }));
-                    cases1.add(defaultCase([&]
+                    };
+                    auto clause8 = [&]
                     {
                         res = zf || (sf != of_f);
-                    }));
-                    switchOn((cc >> 1u) & 7u, cases1);
+                    };
+                    if (switchTree(7u))
+                    {
+                        auto sel10 = var((cc >> 1u) & 7u);
+                        ifThen(sel10.get() < 4u,
+                            [&]
+                            {
+                                ifThen(sel10.get() < 2u,
+                                    [&]
+                                    {
+                                        ifThen(sel10.get() < 1u,
+                                            [&]
+                                            {
+                                                clause1();
+                                            },
+                                            [&]
+                                            {
+                                                clause2();
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel10.get() < 3u,
+                                            [&]
+                                            {
+                                                clause3();
+                                            },
+                                            [&]
+                                            {
+                                                clause4();
+                                            });
+                                    });
+                            },
+                            [&]
+                            {
+                                ifThen(sel10.get() < 6u,
+                                    [&]
+                                    {
+                                        ifThen(sel10.get() < 5u,
+                                            [&]
+                                            {
+                                                clause5();
+                                            },
+                                            [&]
+                                            {
+                                                clause6();
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel10.get() < 7u,
+                                            [&]
+                                            {
+                                                clause7();
+                                            },
+                                            [&]
+                                            {
+                                                clause8();
+                                            });
+                                    });
+                            });
+                    }
+                    else
+                    {
+                        {
+                            auto cases9 = SwitchCases {};
+                            cases9.add(caseOf(0, [&] { clause1(); }));
+                            cases9.add(caseOf(1, [&] { clause2(); }));
+                            cases9.add(caseOf(2, [&] { clause3(); }));
+                            cases9.add(caseOf(3, [&] { clause4(); }));
+                            cases9.add(caseOf(4, [&] { clause5(); }));
+                            cases9.add(caseOf(5, [&] { clause6(); }));
+                            cases9.add(caseOf(6, [&] { clause7(); }));
+                            cases9.add(defaultCase([&] { clause8(); }));
+                            switchOn((cc >> 1u) & 7u, cases9);
+                        }
+                    }
                 }
                 return select((cc & 1u) != 0u, !res.get(), res.get());
             });
@@ -6306,43 +8365,117 @@ struct PcCpu final : ComputeProgram
                 auto off = var(0u);
                 auto base = var(ds_b);
                 {
-                    auto cases1 = SwitchCases {};
-                    cases1.add(caseOf(0, [&]
+                    auto clause1 = [&]
                     {
                         off = h[Layout::HotState::p_regs + 3u] + h[Layout::HotState::p_regs + 6u];
-                    }));
-                    cases1.add(caseOf(1, [&]
+                    };
+                    auto clause2 = [&]
                     {
                         off = h[Layout::HotState::p_regs + 3u] + h[Layout::HotState::p_regs + 7u];
-                    }));
-                    cases1.add(caseOf(2, [&]
+                    };
+                    auto clause3 = [&]
                     {
                         off = h[Layout::HotState::p_regs + 5u] + h[Layout::HotState::p_regs + 6u];
                         base = ss_b;
-                    }));
-                    cases1.add(caseOf(3, [&]
+                    };
+                    auto clause4 = [&]
                     {
                         off = h[Layout::HotState::p_regs + 5u] + h[Layout::HotState::p_regs + 7u];
                         base = ss_b;
-                    }));
-                    cases1.add(caseOf(4, [&]
+                    };
+                    auto clause5 = [&]
                     {
                         off = h[Layout::HotState::p_regs + 6u];
-                    }));
-                    cases1.add(caseOf(5, [&]
+                    };
+                    auto clause6 = [&]
                     {
                         off = h[Layout::HotState::p_regs + 7u];
-                    }));
-                    cases1.add(caseOf(6, [&]
+                    };
+                    auto clause7 = [&]
                     {
                         off = h[Layout::HotState::p_regs + 5u];
                         base = ss_b;
-                    }));
-                    cases1.add(defaultCase([&]
+                    };
+                    auto clause8 = [&]
                     {
                         off = h[Layout::HotState::p_regs + 3u];
-                    }));
-                    switchOn(rm_f, cases1);
+                    };
+                    if (switchTree(7u))
+                    {
+                        auto sel10 = var(rm_f);
+                        ifThen(sel10.get() < 4u,
+                            [&]
+                            {
+                                ifThen(sel10.get() < 2u,
+                                    [&]
+                                    {
+                                        ifThen(sel10.get() < 1u,
+                                            [&]
+                                            {
+                                                clause1();
+                                            },
+                                            [&]
+                                            {
+                                                clause2();
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel10.get() < 3u,
+                                            [&]
+                                            {
+                                                clause3();
+                                            },
+                                            [&]
+                                            {
+                                                clause4();
+                                            });
+                                    });
+                            },
+                            [&]
+                            {
+                                ifThen(sel10.get() < 6u,
+                                    [&]
+                                    {
+                                        ifThen(sel10.get() < 5u,
+                                            [&]
+                                            {
+                                                clause5();
+                                            },
+                                            [&]
+                                            {
+                                                clause6();
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel10.get() < 7u,
+                                            [&]
+                                            {
+                                                clause7();
+                                            },
+                                            [&]
+                                            {
+                                                clause8();
+                                            });
+                                    });
+                            });
+                    }
+                    else
+                    {
+                        {
+                            auto cases9 = SwitchCases {};
+                            cases9.add(caseOf(0, [&] { clause1(); }));
+                            cases9.add(caseOf(1, [&] { clause2(); }));
+                            cases9.add(caseOf(2, [&] { clause3(); }));
+                            cases9.add(caseOf(3, [&] { clause4(); }));
+                            cases9.add(caseOf(4, [&] { clause5(); }));
+                            cases9.add(caseOf(5, [&] { clause6(); }));
+                            cases9.add(caseOf(6, [&] { clause7(); }));
+                            cases9.add(defaultCase([&] { clause8(); }));
+                            switchOn(rm_f, cases9);
+                        }
+                    }
                 }
                 ifThen(seg_ovr >= 0,
                     [&]
@@ -6451,8 +8584,7 @@ struct PcCpu final : ComputeProgram
                         auto wb_kind = var(0u);
                         auto wb_dst = var(0u);
                         {
-                            auto cases1 = SwitchCases {};
-                            cases1.add(caseOf({0, 1, 2, 3}, [&]
+                            auto clause1 = [&]
                             {
                                 auto wgsl2edsl_brk1 = var(false);
                                 auto sub = var(op.get() & 7u);
@@ -6647,8 +8779,8 @@ struct PcCpu final : ComputeProgram
                                                     });
                                             });
                                     });
-                            }));
-                            cases1.add(caseOf(4, [&]
+                            };
+                            auto clause2 = [&]
                             {
                                 auto idx = var(op.get() & 7u);
                                 alu_op_c = select(op.get() >= 72u, unsignedInteger(5u), unsignedInteger(0u));
@@ -6659,8 +8791,8 @@ struct PcCpu final : ComputeProgram
                                 wb_dst = idx.get();
                                 ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
                                 fcyc = fcyc.get() + 2u;
-                            }));
-                            cases1.add(caseOf(5, [&]
+                            };
+                            auto clause3 = [&]
                             {
                                 auto wgsl2edsl_brk2 = var(false);
                                 auto idx = var(op.get() & 7u);
@@ -6705,8 +8837,8 @@ struct PcCpu final : ComputeProgram
                                         ip = ((ip.get() + pfx_len.get()) + 1u) & 0xFFFFu;
                                         fcyc = fcyc.get() + 4u;
                                     });
-                            }));
-                            cases1.add(caseOf(7, [&]
+                            };
+                            auto clause4 = [&]
                             {
                                 auto b = var((ib.get() >> 8u) & 255u);
                                 ip = ((ip.get() + pfx_len.get()) + 2u) & 0xFFFFu;
@@ -6737,8 +8869,8 @@ struct PcCpu final : ComputeProgram
                                     {
                                         fcyc = fcyc.get() + 3u;
                                     });
-                            }));
-                            cases1.add(caseOf(8, [&]
+                            };
+                            auto clause5 = [&]
                             {
                                 auto wgsl2edsl_brk3 = var(false);
                                 auto m = var((ib.get() >> 8u) & 255u);
@@ -7123,8 +9255,8 @@ struct PcCpu final : ComputeProgram
                                                     });
                                             });
                                     });
-                            }));
-                            cases1.add(caseOf(9, [&]
+                            };
+                            auto clause6 = [&]
                             {
                                 auto wgsl2edsl_brk4 = var(false);
                                 ifThen(op.get() <= 151u,
@@ -7195,8 +9327,8 @@ struct PcCpu final : ComputeProgram
                                                     });
                                             });
                                     });
-                            }));
-                            cases1.add(caseOf(10, [&]
+                            };
+                            auto clause7 = [&]
                             {
                                 auto wgsl2edsl_brk5 = var(false);
                                 ifThen(op.get() <= 163u,
@@ -7467,8 +9599,8 @@ struct PcCpu final : ComputeProgram
                                                     });
                                             });
                                     });
-                            }));
-                            cases1.add(caseOf(11, [&]
+                            };
+                            auto clause8 = [&]
                             {
                                 ifThen(op.get() < 184u,
                                     [&]
@@ -7482,8 +9614,8 @@ struct PcCpu final : ComputeProgram
                                         ip = ((ip.get() + pfx_len.get()) + 3u) & 0xFFFFu;
                                     });
                                 fcyc = fcyc.get() + 2u;
-                            }));
-                            cases1.add(caseOf(12, [&]
+                            };
+                            auto clause9 = [&]
                             {
                                 auto wgsl2edsl_brk6 = var(false);
                                 ifThen((op.get() == 194u) || (op.get() == 195u),
@@ -7782,8 +9914,8 @@ struct PcCpu final : ComputeProgram
                                                     });
                                             });
                                     });
-                            }));
-                            cases1.add(caseOf(13, [&]
+                            };
+                            auto clause10 = [&]
                             {
                                 auto wgsl2edsl_brk7 = var(false);
                                 ifThen((op.get() >= 208u) && (op.get() <= 211u),
@@ -7941,8 +10073,8 @@ struct PcCpu final : ComputeProgram
                                     {
                                         cold = true;
                                     });
-                            }));
-                            cases1.add(caseOf(14, [&]
+                            };
+                            auto clause11 = [&]
                             {
                                 auto wgsl2edsl_brk8 = var(false);
                                 ifThen(op.get() <= 227u,
@@ -8020,8 +10152,8 @@ struct PcCpu final : ComputeProgram
                                                     });
                                             });
                                     });
-                            }));
-                            cases1.add(caseOf(15, [&]
+                            };
+                            auto clause12 = [&]
                             {
                                 auto wgsl2edsl_brk9 = var(false);
                                 ifThen((op.get() == 248u) || (op.get() == 249u),
@@ -8772,12 +10904,140 @@ struct PcCpu final : ComputeProgram
                                                     });
                                             });
                                     });
-                            }));
-                            cases1.add(defaultCase([&]
+                            };
+                            auto clause13 = [&]
                             {
                                 cold = true;
-                            }));
-                            switchOn(op.get() >> 4u, cases1);
+                            };
+                            if (switchTree(15u))
+                            {
+                                auto sel15 = var(op.get() >> 4u);
+                                ifThen(sel15.get() < 10u,
+                                    [&]
+                                    {
+                                        ifThen(sel15.get() < 6u,
+                                            [&]
+                                            {
+                                                ifThen(sel15.get() < 4u,
+                                                    [&]
+                                                    {
+                                                        clause1();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel15.get() < 5u,
+                                                            [&]
+                                                            {
+                                                                clause2();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause3();
+                                                            });
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel15.get() < 8u,
+                                                    [&]
+                                                    {
+                                                        ifThen(sel15.get() < 7u,
+                                                            [&]
+                                                            {
+                                                                clause13();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause4();
+                                                            });
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel15.get() < 9u,
+                                                            [&]
+                                                            {
+                                                                clause5();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause6();
+                                                            });
+                                                    });
+                                            });
+                                    },
+                                    [&]
+                                    {
+                                        ifThen(sel15.get() < 13u,
+                                            [&]
+                                            {
+                                                ifThen(sel15.get() < 11u,
+                                                    [&]
+                                                    {
+                                                        clause7();
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel15.get() < 12u,
+                                                            [&]
+                                                            {
+                                                                clause8();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause9();
+                                                            });
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel15.get() < 15u,
+                                                    [&]
+                                                    {
+                                                        ifThen(sel15.get() < 14u,
+                                                            [&]
+                                                            {
+                                                                clause10();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause11();
+                                                            });
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel15.get() < 16u,
+                                                            [&]
+                                                            {
+                                                                clause12();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause13();
+                                                            });
+                                                    });
+                                            });
+                                    });
+                            }
+                            else
+                            {
+                                {
+                                    auto cases14 = SwitchCases {};
+                                    cases14.add(caseOf({0, 1, 2, 3}, [&] { clause1(); }));
+                                    cases14.add(caseOf(4, [&] { clause2(); }));
+                                    cases14.add(caseOf(5, [&] { clause3(); }));
+                                    cases14.add(caseOf(7, [&] { clause4(); }));
+                                    cases14.add(caseOf(8, [&] { clause5(); }));
+                                    cases14.add(caseOf(9, [&] { clause6(); }));
+                                    cases14.add(caseOf(10, [&] { clause7(); }));
+                                    cases14.add(caseOf(11, [&] { clause8(); }));
+                                    cases14.add(caseOf(12, [&] { clause9(); }));
+                                    cases14.add(caseOf(13, [&] { clause10(); }));
+                                    cases14.add(caseOf(14, [&] { clause11(); }));
+                                    cases14.add(caseOf(15, [&] { clause12(); }));
+                                    cases14.add(defaultCase([&] { clause13(); }));
+                                    switchOn(op.get() >> 4u, cases14);
+                                }
+                            }
                         }
                         ifThen(cold.get(),
                             [&]
@@ -8811,36 +11071,117 @@ struct PcCpu final : ComputeProgram
                                     });
                                 auto res = var(0u);
                                 {
-                                    auto cases2 = SwitchCases {};
-                                    cases2.add(caseOf(0, [&]
+                                    auto clause16 = [&]
                                     {
                                         res = (alu_a.get() + alu_b.get()) & mask;
-                                    }));
-                                    cases2.add(caseOf(1, [&]
+                                    };
+                                    auto clause17 = [&]
                                     {
                                         res = (alu_a.get() | alu_b.get()) & mask;
-                                    }));
-                                    cases2.add(caseOf(2, [&]
+                                    };
+                                    auto clause18 = [&]
                                     {
                                         res = ((alu_a.get() + alu_b.get()) + cf_in.get()) & mask;
-                                    }));
-                                    cases2.add(caseOf(3, [&]
+                                    };
+                                    auto clause19 = [&]
                                     {
                                         res = ((alu_a.get() - alu_b.get()) - cf_in.get()) & mask;
-                                    }));
-                                    cases2.add(caseOf(4, [&]
+                                    };
+                                    auto clause20 = [&]
                                     {
                                         res = (alu_a.get() & alu_b.get()) & mask;
-                                    }));
-                                    cases2.add(caseOf({5, 7}, [&]
+                                    };
+                                    auto clause21 = [&]
                                     {
                                         res = (alu_a.get() - alu_b.get()) & mask;
-                                    }));
-                                    cases2.add(defaultCase([&]
+                                    };
+                                    auto clause22 = [&]
                                     {
                                         res = (alu_a.get() ^ alu_b.get()) & mask;
-                                    }));
-                                    switchOn(alu_op_c.get(), cases2);
+                                    };
+                                    if (switchTree(7u))
+                                    {
+                                        auto sel24 = var(alu_op_c.get());
+                                        ifThen(sel24.get() < 4u,
+                                            [&]
+                                            {
+                                                ifThen(sel24.get() < 2u,
+                                                    [&]
+                                                    {
+                                                        ifThen(sel24.get() < 1u,
+                                                            [&]
+                                                            {
+                                                                clause16();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause17();
+                                                            });
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel24.get() < 3u,
+                                                            [&]
+                                                            {
+                                                                clause18();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause19();
+                                                            });
+                                                    });
+                                            },
+                                            [&]
+                                            {
+                                                ifThen(sel24.get() < 6u,
+                                                    [&]
+                                                    {
+                                                        ifThen(sel24.get() < 5u,
+                                                            [&]
+                                                            {
+                                                                clause20();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                clause21();
+                                                            });
+                                                    },
+                                                    [&]
+                                                    {
+                                                        ifThen(sel24.get() < 7u,
+                                                            [&]
+                                                            {
+                                                                clause22();
+                                                            },
+                                                            [&]
+                                                            {
+                                                                ifThen(sel24.get() < 8u,
+                                                                    [&]
+                                                                    {
+                                                                        clause21();
+                                                                    },
+                                                                    [&]
+                                                                    {
+                                                                        clause22();
+                                                                    });
+                                                            });
+                                                    });
+                                            });
+                                    }
+                                    else
+                                    {
+                                        {
+                                            auto cases23 = SwitchCases {};
+                                            cases23.add(caseOf(0, [&] { clause16(); }));
+                                            cases23.add(caseOf(1, [&] { clause17(); }));
+                                            cases23.add(caseOf(2, [&] { clause18(); }));
+                                            cases23.add(caseOf(3, [&] { clause19(); }));
+                                            cases23.add(caseOf(4, [&] { clause20(); }));
+                                            cases23.add(caseOf({5, 7}, [&] { clause21(); }));
+                                            cases23.add(defaultCase([&] { clause22(); }));
+                                            switchOn(alu_op_c.get(), cases23);
+                                        }
+                                    }
                                 }
                                 lf_kind = do_alu.get();
                                 lf_op = alu_op_c.get();
