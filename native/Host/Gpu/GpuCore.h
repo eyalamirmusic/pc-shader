@@ -38,7 +38,11 @@ public:
     std::string textScreen();
 
     // The render uniform; written before the frame's pass opens.
-    void setView(const RenderUniform& view) { gpuBuffers.writeViewUniform(view); }
+    void setView(const RenderUniform& view)
+    {
+        gpuBuffers.writeViewUniform(view);
+        kernels->setView(view);
+    }
 
     // The format and sample count of the target drawScreen draws into.
     void setDisplayTarget(eacp::GPU::TextureFormat format, int sampleCount)

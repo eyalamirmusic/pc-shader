@@ -18,7 +18,9 @@
 // once P packets have run (default N / 2), through the same input queue and
 // packet ingest as the keyboard; --reset-at P presses Reset after P packets;
 // --text prints the guest's text screen at the
-// end (GPU core).
+// end (GPU core). --vga-snapshot PATH saves the guest's screen as vga_render
+// draws it for the monitor (640 x 480, opaque) and --crt-snapshot PATH the
+// monitor scene around it (1280 x 960), both as PNGs at the end (GPU core).
 
 namespace PcShader
 {
