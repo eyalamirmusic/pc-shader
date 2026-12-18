@@ -82,6 +82,11 @@ if (PCSHADER_BUILD_TESTS)
     enable_testing()
     add_subdirectory(Host/Tests)
 
+    # The end-to-end suite (verify_gpu.mjs's checks) on the real GPU core.
+    if (PCSHADER_HAS_KERNELS AND EACP_HAS_GPU)
+        add_subdirectory(Tests/E2E)
+    endif ()
+
     # The golden replays (test/replay_native.mjs): the BIOS run is short and
     # runs by default; the DOS one (402 packets) is labelled `long`.
     find_program(PCSHADER_NODE node)
