@@ -256,9 +256,16 @@ void PcCpuKernel::definePacket(const UInt& thread)
                                  // the request is dropped.
                                  setHot(Hot::resetReq, 0u);
 
-                                 ifThen(hot(Hot::halted) != 0u
-                                            && picPendingIrq() == noIrq,
-                                        [&] { breakLoop(); });
+                                 // Nested, not `&&`: a call that touches
+                                 // module state is recorded as a statement
+                                 // ahead of the condition, so `&&` would run
+                                 // pic_pending_irq after every instruction.
+                                 ifThen(hot(Hot::halted) != 0u,
+                                        [&]
+                                        {
+                                            ifThen(picPendingIrq() == noIrq,
+                                                   [&] { breakLoop(); });
+                                        });
                                  ifThen(hot(Hot::ioSync) >= 2u,
                                         [&]
                                         {
