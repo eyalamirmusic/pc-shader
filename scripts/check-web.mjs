@@ -213,7 +213,18 @@ try {
 } catch (err) {
   console.error(`check-web: ${err.message}`);
 } finally {
-  if (chrome) chrome.kill('SIGTERM');
+  // Browser.close takes Chrome's helpers down with it; a signal to the main
+  // process alone can leave its renderers running.
+  if (chrome) {
+    try {
+      const { webSocketDebuggerUrl } = await waitForJson(`http://127.0.0.1:${cdpPort}/json/version`, 2000);
+      const browser = new Cdp(webSocketDebuggerUrl);
+      await Promise.race([browser.send('Browser.close'), sleep(2000)]);
+    } catch {}
+    const exited = new Promise((resolve) => chrome.once('exit', resolve));
+    if (chrome.exitCode === null) await Promise.race([exited, sleep(3000)]);
+    if (chrome.exitCode === null) chrome.kill('SIGKILL');
+  }
   server.kill('SIGTERM');
   await sleep(500);
   fs.rmSync(profile, { recursive: true, force: true });
