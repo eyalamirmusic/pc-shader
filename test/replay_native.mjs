@@ -2,6 +2,7 @@
 // it produced with the goldens, by the pass criteria in test/golden/README.md.
 //
 //   node test/replay_native.mjs --app <PcShader executable> [--scenario bios|dos] [--keep DIR]
+//                               [--dxc-args "<DXC arguments>"]   (Windows)
 //
 // Interpreter runs only. Checked: every packet's PcState words 0..18 and 20-byte report,
 // every PCM sample (bit-exact, or max |delta| <= 1e-6 with a warning), and at each
@@ -46,8 +47,10 @@ fs.writeFileSync(inputsPath, gunzip(run.inputs));
 const checkpoints = run.checkpoints;
 const started = Date.now();
 try {
+  const dxcArgs = option('dxc-args');
   execFileSync(app, ['--headless', '--replay', inputsPath, '--replay-out', out,
-    '--replay-checkpoints', checkpoints.map(c => c.packet).join(',')], { stdio: 'inherit' });
+    '--replay-checkpoints', checkpoints.map(c => c.packet).join(','),
+    ...(dxcArgs ? ['--dxc-args', dxcArgs] : [])], { stdio: 'inherit' });
 } catch (e) {
   console.error(`the app failed: ${e.message}`);
   process.exit(1);

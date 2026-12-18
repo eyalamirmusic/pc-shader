@@ -137,9 +137,20 @@ int runReplay()
                 checkpoints.insert(static_cast<std::size_t>(std::atoi(item.c_str())));
     }
 
+    // DXC on Windows (FXC cannot build these kernels in reasonable time),
+    // with --dxc-args "<args>" in place of eacp's default -O1.
     if (Platform::isWindows())
     {
         GPU::Dxc::enableFromOnlineResource();
+
+        if (auto args = stringArg("--dxc-args"); !args.empty())
+        {
+            auto options = GPU::Dxc::getOptions();
+            options.arguments = {};
+            options.arguments.add(args);
+            GPU::Dxc::setOptions(options);
+        }
+
         GPU::Dxc::load();
     }
 

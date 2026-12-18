@@ -1,7 +1,7 @@
 #pragma once
 
 // `PcShader --headless --replay INPUTS --replay-out DIR [--replay-checkpoints
-// P1,P2,...]`: replays a recorded packet stream through the GPU core, as
+// P1,P2,...] [--dxc-args ARGS]`: replays a recorded packet stream through the GPU core, as
 // test/golden/README.md "Replaying a run" describes, and writes what each
 // packet produced for test/replay_native.mjs to compare with the goldens.
 //
