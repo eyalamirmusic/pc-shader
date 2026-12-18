@@ -83,6 +83,24 @@ bool hasArg(const char* name)
     return std::find(args.begin(), args.end(), name) != args.end();
 }
 
+std::string stringArg(const char* name)
+{
+    auto& args = eacp::Apps::commandLineArgs();
+
+    for (std::size_t i = 1; i + 1 < args.size(); ++i)
+        if (args[i] == name)
+            return args[i + 1];
+
+    return {};
+}
+
+// --shot PATH: the screen at the end of the scenario, as a PNG.
+void maybeShot(Harness& pc)
+{
+    if (auto path = stringArg("--shot"); !path.empty())
+        pc.saveShot(path);
+}
+
 double numberArg(const char* name, double fallback)
 {
     auto& args = eacp::Apps::commandLineArgs();
@@ -256,6 +274,7 @@ int breakout(Harness& pc)
     pc.setMouseAbs(0.38, 0.8, 0);
     auto bouncing = frame(15);
     pc.setSpeed(340);
+    maybeShot(pc);
 
     std::printf("  Ball rows: ready %d, launched %d, rising %d, bouncing %d\n", ready, launched, rising, bouncing);
     check(complete && ready > launched && launched > rising && bouncing > rising,
@@ -423,6 +442,7 @@ int wolf(Harness& pc)
     if (!menu)
     {
         std::printf("%s", pc.textScreen().c_str());
+        maybeShot(pc);
         check(false, "Wolfenstein 3D main menu within the " + std::to_string(int(budgetMs / 1000)) + " s budget");
         return 1;
     }
@@ -492,7 +512,11 @@ int wolf(Harness& pc)
     for (auto p: pages)
         std::printf(" %u", p);
 
-    std::printf(" ], underruns: %u, packets traced: %zu }\n", underruns, trace.size());
+    std::printf(" ], underruns: %u, packets traced: %zu, last page %u }\n",
+                underruns,
+                trace.size(),
+                trace.empty() ? 0u : trace.back().page);
+    maybeShot(pc);
 
     check(complete, "Complete frame trace");
     check(pc.audioRunning() && pages.size() == 3 && pages.contains(0), "Game and audio set up (three pages, 0 among them)");

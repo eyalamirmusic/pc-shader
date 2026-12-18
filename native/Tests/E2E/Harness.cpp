@@ -4,6 +4,7 @@
 #include <Layouts.h>
 
 #include <eacp/GPU/GPU.h>
+#include <eacp/Graphics/Image/Image.h>
 
 #include <algorithm>
 #include <chrono>
@@ -344,6 +345,23 @@ std::vector<std::uint8_t> Harness::renderScreen(int& rows)
     target.read(pixels.data());
     rows = static_cast<int>(pixels[3] * 510.0 / 255.0 + 0.5);
     return pixels;
+}
+
+void Harness::saveShot(const std::string& path)
+{
+    auto rows = 0;
+    auto pixels = renderScreen(rows);
+
+    if (pixels.empty())
+        return;
+
+    for (std::size_t i = 3; i < pixels.size(); i += 4)
+        pixels[i] = 255;
+
+    auto data = Graphics::ImageData(pixels.size());
+    std::memcpy(data.data(), pixels.data(), pixels.size());
+    Graphics::Image(vgaWidth, vgaHeight, std::move(data)).save(path);
+    std::printf("  [Screenshot] saved %s (%d active rows)\n", path.c_str(), rows);
 }
 
 void Harness::startAudio()

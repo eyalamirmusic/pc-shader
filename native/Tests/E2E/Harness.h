@@ -99,6 +99,9 @@ public:
     // RGBA8, `rows` active rows from the top (the alpha of the first pixel).
     std::vector<std::uint8_t> renderScreen(int& rows);
 
+    // renderScreen saved as an opaque PNG (verify_gpu.mjs saveShot).
+    void saveShot(const std::string& path);
+
     // ---- Real time --------------------------------------------------------
     // Starts the simulated audio device (48 kHz, 480-sample callbacks).
     void startAudio();
