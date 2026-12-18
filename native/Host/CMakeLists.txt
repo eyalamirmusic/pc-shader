@@ -5,7 +5,6 @@ add_library(pcshader-host STATIC
         KeyMap.h KeyMap.cpp
         InputState.h InputState.cpp
         Pacer.h Pacer.cpp
-        AutoClock.h AutoClock.cpp
         PcmRing.h PcmRing.cpp
         DiskImages.h DiskImages.cpp
         SoundEffects.h SoundEffects.cpp

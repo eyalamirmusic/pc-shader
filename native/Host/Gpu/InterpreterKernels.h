@@ -26,14 +26,15 @@
 
 namespace PcShader
 {
-// Where, in the State buffer, the words the host reads sit. The kernels own
-// the state's layout (Kernels/PcLayout.h St::) and fill this in from it, so
-// the host never hard-codes an offset that only holds for one layout.
+// Where, in the State buffer, the words the host reads sit, as word offsets.
+// The kernels own the state's layout (the web's PcState: Generated/PcCpu.h
+// Layout::PcState) and fill this in from it, so the host never hard-codes an
+// offset.
 struct StateLayout
 {
-    // Word offset of the per-packet guest report the kernel leaves in the
-    // state: [instructions lo, instructions hi, cycles lo, halted, CS << 16 | IP].
-    std::uint32_t guestReport = 0;
+    std::uint32_t cs = 0, ip = 0, halted = 0;
+    std::uint32_t cyclesLo = 0;
+    std::uint32_t instructionsLo = 0, instructionsHi = 0;
     // The 32 CRTC registers (vga_cr[0..31]), one a word.
     std::uint32_t vgaCrtc = 0;
     std::uint32_t words = 0; // words in use
@@ -51,11 +52,6 @@ public:
 
     // The state words the host may read (see StateLayout).
     virtual StateLayout stateLayout() const = 0;
-
-    // Called with each dispatch chunk's packet before it is uploaded, so the
-    // kernels can fill in what the host leaves to them (with auto pacing the
-    // host sends cyclesPerSample 0 and the GPU picks the clock).
-    virtual void beginPacket(InputPacket&) {}
 
     // One dispatch chunk's work (main.js encodeJitComputePass), recorded onto
     // `commands`, which the caller commits; the kernels open their own passes

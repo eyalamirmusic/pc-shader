@@ -81,4 +81,19 @@ option(PCSHADER_BUILD_TESTS "Build the host unit tests" ON)
 if (PCSHADER_BUILD_TESTS)
     enable_testing()
     add_subdirectory(Host/Tests)
+
+    # The golden replays (test/replay_native.mjs): the BIOS run is short and
+    # runs by default; the DOS one (402 packets) is labelled `long`.
+    find_program(PCSHADER_NODE node)
+
+    if (PCSHADER_NODE AND TARGET PcShader AND PCSHADER_HAS_KERNELS)
+        foreach (scenario bios dos)
+            add_test(NAME GoldenReplay.${scenario}
+                     COMMAND "${PCSHADER_NODE}" "${PCSHADER_REPO_ROOT}/test/replay_native.mjs"
+                             --app "$<TARGET_FILE:PcShader>" --scenario ${scenario})
+        endforeach ()
+
+        set_tests_properties(GoldenReplay.dos PROPERTIES LABELS long TIMEOUT 3600)
+        set_tests_properties(GoldenReplay.bios PROPERTIES TIMEOUT 1800)
+    endif ()
 endif ()
