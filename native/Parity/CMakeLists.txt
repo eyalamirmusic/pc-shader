@@ -44,7 +44,6 @@ if (PARITY_COMPILE_PC_CPU)
             SOURCES PcCpuCompile.cpp
             TARGETS eacp-gpu)
     target_include_directories(PcCpuCompile PRIVATE
-            "${CMAKE_CURRENT_SOURCE_DIR}/../Kernels/Generated"
-            "${CMAKE_CURRENT_SOURCE_DIR}/dryrun")
+            "${CMAKE_CURRENT_SOURCE_DIR}/../Kernels/Generated")
     set_default_target_setting(PcCpuCompile)
 endif ()
