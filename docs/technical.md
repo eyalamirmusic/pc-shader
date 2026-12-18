@@ -119,6 +119,10 @@ node test/verify_gpu.mjs --ems    # Check all 16 KiB across switches and unmappi
 node test/verify_gpu.mjs --tight  # Measure a translated arithmetic loop across 100 packets
 node test/verify_gpu.mjs --pairs  # Check reads around a store and patch the second block of a hot pair
 
+# Replay the golden packet streams for native parity tests (see test/golden/README.md)
+node test/capture_golden.mjs --check
+node test/capture_golden.mjs --repeat  # Recapture, and confirm two runs match
+
 # Time a default Auto boot to DOS and run CPUTEST
 node test/verify_gpu.mjs --startup
 
