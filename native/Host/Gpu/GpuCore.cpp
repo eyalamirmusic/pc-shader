@@ -282,6 +282,12 @@ std::string GpuCore::textScreen()
 
 std::optional<GuestStatus> GpuCore::guestStatus()
 {
+#ifdef __EMSCRIPTEN__
+    // A blocking read, which the web refuses outside main() (WebReadback.h).
+    return std::nullopt;
+#endif
+
+
     auto layout = kernels->stateLayout();
     std::uint32_t words[5] {};
     gpuBuffers[BufferId::State].read(words, sizeof(words), layout.guestReport * 4);

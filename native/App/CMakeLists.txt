@@ -2,7 +2,8 @@
 
 # On the web (Emscripten) the app is an eacp THREADS executable, so
 # MakeASound's device callback runs on an AudioWorklet thread; the page must
-# then be cross-origin isolated (Web/README.md). Elsewhere THREADS is ignored.
+# then be cross-origin isolated (Web/Web.cmake, scripts/build-web.sh).
+# Elsewhere THREADS is ignored.
 set(PCSHADER_WEB_APP_OPTIONS "")
 
 if (EMSCRIPTEN)
