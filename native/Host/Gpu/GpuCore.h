@@ -18,10 +18,18 @@
 // CommandBuffer::isComplete, read with CommandBuffer::read, which waits for
 // that buffer alone). A submit that finds every slot busy waits for the
 // oldest and delivers it first. waitIdle() is the synchronous path.
+//
+// On the web nothing can wait (WebReadback.h): a packet is complete once its
+// readback copy is mapped, and one delivered before that (a full ring,
+// waitIdle) is delivered without its report and PCM.
 
 #include "../EmulatorCore.h"
 #include "GpuBuffers.h"
 #include "InterpreterKernels.h"
+
+#ifdef __EMSCRIPTEN__
+#include "WebReadback.h"
+#endif
 
 #include <array>
 #include <memory>
@@ -82,6 +90,10 @@ private:
         std::optional<eacp::GPU::CommandBuffer> commands;
         std::vector<std::unique_ptr<eacp::GPU::Buffer>> uploads;
         std::unique_ptr<eacp::GPU::Buffer> readback;
+#ifdef __EMSCRIPTEN__
+        // The web reads `readback` through a map it does not wait for.
+        std::unique_ptr<WebReadback> webReadback;
+#endif
         std::size_t uploadIndex = 0;
         std::int64_t uploadOffset = 0;
         PacketDone done;
@@ -96,6 +108,7 @@ private:
     Slot& freeSlot();
     void recordStaged(Slot& slot);
     void deliverOldest();
+    bool oldestComplete() const;
 
     eacp::GPU::Device& device;
     GpuBuffers gpuBuffers;

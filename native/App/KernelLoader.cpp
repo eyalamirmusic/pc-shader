@@ -71,6 +71,24 @@ void KernelLoader::compile()
     compileMs = nowMs();
     onProgress({"Compiling the emulator's GPU kernels", -1.f});
 
+    // The web has one GPU device, the page's, usable on the page's thread
+    // only: no warm-up worker and no priming Device. GpuCore::prepare makes
+    // the pipelines there, on a later turn so the loading screen shows first;
+    // the browser compiles them without blocking the page.
+    if (Platform::isWeb())
+    {
+        primer = std::make_shared<Primer>();
+        primer->finished = [this] { finish(); };
+
+        Threads::callAsync(
+            [state = primer]
+            {
+                if (!state->cancelled)
+                    state->finished();
+            });
+        return;
+    }
+
     warmUp = std::make_unique<GPU::ShaderWarmUp>();
     addInterpreterKernels(*warmUp);
     ++outstanding;

@@ -27,6 +27,13 @@ if (EACP_HAS_GPU)
 
     target_include_directories(pcshader-host-gpu PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(pcshader-host-gpu PUBLIC pcshader-host eacp-gpu)
+
+    # The web's readback without waiting (Gpu/WebReadback.h), on the WebGPU
+    # C++ API of emdawnwebgpu, which eacp-gpu compiles with privately.
+    if (EMSCRIPTEN)
+        target_sources(pcshader-host-gpu PRIVATE Gpu/WebReadback.h Gpu/WebReadback.cpp)
+        target_compile_options(pcshader-host-gpu PRIVATE --use-port=emdawnwebgpu)
+    endif ()
 endif ()
 
 foreach (target pcshader-host pcshader-host-gpu)
