@@ -5,8 +5,9 @@
 
 namespace PcShader
 {
-PcCpuKernel::PcCpuKernel()
+PcCpuKernel::PcCpuKernel(HotStorage storage)
     : ComputeProgram(ThreadGroupShape {1})
+    , hotStorage(storage)
 {
     compile();
 }
@@ -16,7 +17,11 @@ void PcCpuKernel::define()
     // One thread runs the machine; the index only fixes the dispatch rank.
     auto thread = threadId();
 
-    h = shared<UInt>((int) Hot::words);
+    if (hotStorage == HotStorage::Private)
+        hotPrivate = std::make_unique<Held<PrivateArray<UInt, (int) Hot::words>>>(
+            [&] { return moduleArray<UInt, (int) Hot::words>(); });
+    else
+        h = shared<UInt>((int) Hot::words);
 
     defineMemory();
     defineChipset();

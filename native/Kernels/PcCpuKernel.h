@@ -20,13 +20,24 @@
 
 #include <eacp/GPU/GPU.h>
 
+#include <memory>
+
 namespace PcShader
 {
 using namespace eacp::GPU;
 
+// Where the HotState words live. WGSL keeps them in workgroup memory (Apple
+// tile memory) on purpose; Private puts them in a module-scope private array
+// (WGSL var<private>, a `thread` array on Metal) to compare.
+enum class HotStorage
+{
+    Workgroup,
+    Private
+};
+
 struct PcCpuKernel final : ComputeProgram
 {
-    PcCpuKernel();
+    explicit PcCpuKernel(HotStorage storage = HotStorage::Workgroup);
 
     void define() override;
 
@@ -58,11 +69,29 @@ private:
     Int let(const Int& value) { return var(value).get(); }
     Bool let(const Bool& value) { return var(value).get(); }
 
-    UInt hot(unsigned index) { return h[index]; }
-    UInt hot(const UInt& index) { return h[index]; }
-    void setHot(unsigned index, const UInt& value) { write(h, u(index), value); }
-    void setHot(unsigned index, unsigned value) { write(h, u(index), u(value)); }
-    void setHot(const UInt& index, const UInt& value) { write(h, index, value); }
+    UInt hot(unsigned index)
+    {
+        return hotStorage == HotStorage::Private ? hotPrivate->value[(int) index] : h[index];
+    }
+    UInt hot(const UInt& index)
+    {
+        return hotStorage == HotStorage::Private ? hotPrivate->value[index] : h[index];
+    }
+    void setHot(unsigned index, const UInt& value)
+    {
+        if (hotStorage == HotStorage::Private)
+            hotPrivate->value.set((int) index, value);
+        else
+            write(h, u(index), value);
+    }
+    void setHot(unsigned index, unsigned value) { setHot(u(index), u(value)); }
+    void setHot(const UInt& index, const UInt& value)
+    {
+        if (hotStorage == HotStorage::Private)
+            hotPrivate->value.set(index, value);
+        else
+            write(h, index, value);
+    }
 
     UInt state(unsigned index) { return st[index]; }
     UInt state(const UInt& index) { return st[index]; }
@@ -71,38 +100,54 @@ private:
     void setState(const UInt& index, const UInt& value) { write(st, index, value); }
 
     // Named HotState fields, as the WGSL spells h.p_regs[i], h.p_ip, ...
-    UInt reg(const UInt& index) { return h[index]; }
-    UInt reg(unsigned index) { return h[index]; }
-    void setReg(const UInt& index, const UInt& value) { write(h, index, value); }
-    void setReg(unsigned index, const UInt& value) { write(h, u(index), value); }
-    UInt sbase(unsigned index) { return h[Hot::sbase + index]; }
-    UInt sreg(unsigned index) { return h[Hot::sregs + index]; }
-    UInt flags() { return h[Hot::flags]; }
+    UInt reg(const UInt& index) { return hot(index); }
+    UInt reg(unsigned index) { return hot(index); }
+    void setReg(const UInt& index, const UInt& value) { setHot(index, value); }
+    void setReg(unsigned index, const UInt& value) { setHot(index, value); }
+    UInt sbase(unsigned index) { return hot(Hot::sbase + index); }
+    UInt sreg(unsigned index) { return hot(Hot::sregs + index); }
+    UInt flags() { return hot(Hot::flags); }
     void setFlagsWord(const UInt& value) { setHot(Hot::flags, value); }
     void setFlags(const UInt& value)
     {
         setFlagsWord((value & FLAGS_VALID_MASK) | FLAGS_FIXED_ON);
     }
-    UInt ip() { return h[Hot::ip]; }
+    UInt ip() { return hot(Hot::ip); }
     void setIp(const UInt& value) { setHot(Hot::ip, value); }
-    UInt modrmMod() { return h[Hot::modrmMod]; }
-    UInt modrmReg() { return h[Hot::modrmReg]; }
-    UInt modrmRm() { return h[Hot::modrmRm]; }
-    UInt eaBase() { return h[Hot::eaBase]; }
-    UInt eaOff() { return h[Hot::eaOff]; }
+    UInt modrmMod() { return hot(Hot::modrmMod); }
+    UInt modrmReg() { return hot(Hot::modrmReg); }
+    UInt modrmRm() { return hot(Hot::modrmRm); }
+    UInt eaBase() { return hot(Hot::eaBase); }
+    UInt eaOff() { return hot(Hot::eaOff); }
 
     // The data segment base, or the overriding segment's when a prefix set
     // one (DS for most instructions).
     UInt dataSegmentBase()
     {
-        auto override = h[Hot::segOverride];
-        return h[u(Hot::sbase)
-                 + select(override != Hot::noSegment, override, u(3u))];
+        auto override = hot(Hot::segOverride);
+        return hot(u(Hot::sbase) + select(override != Hot::noSegment, override, u(3u)));
     }
 
     static constexpr unsigned noIrq = 0xFFFFFFFFu;
 
-    Shared<UInt> h; // HotState words (Hot::)
+    // A Var or PrivateArray can be neither copied nor moved, so one made by
+    // moduleArray() is held through a factory constructor (guaranteed copy
+    // elision) to be kept as a member.
+    template <typename T>
+    struct Held
+    {
+        template <typename Make>
+        explicit Held(Make&& make)
+            : value(make())
+        {
+        }
+
+        T value;
+    };
+
+    HotStorage hotStorage;
+    Shared<UInt> h; // HotState words (Hot::) in workgroup memory
+    std::unique_ptr<Held<PrivateArray<UInt, (int) Hot::words>>> hotPrivate;
 
     // --- Memory.cpp ---
     ShaderFunction<UInt(UInt)> vgaMemR8;

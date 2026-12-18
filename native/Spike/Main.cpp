@@ -8,7 +8,7 @@
 //
 //   pc-spike [--root DIR] [--packets N] [--samples N] [--cps N]
 //            [--floppy IMG | --spin] [--png OUT.png] [--dump-shaders DIR]
-//            [--overhead N]
+//            [--overhead N] [--private-hot]
 
 #include <PcCpuKernel.h>
 #include <TextModeKernel.h>
@@ -51,6 +51,7 @@ struct Options
     std::string png;
     std::string dumpShaders;
     int overheadPackets = 200;
+    bool privateHot = false;
 };
 
 Options parse(int argc, char* argv[])
@@ -78,6 +79,8 @@ Options parse(int argc, char* argv[])
             options.png = next();
         else if (arg == "--dump-shaders")
             options.dumpShaders = next();
+        else if (arg == "--private-hot")
+            options.privateHot = true;
         else if (arg == "--overhead")
             options.overheadPackets = std::stoi(next());
     }
@@ -350,7 +353,7 @@ int run()
 
     // --- Record and compile the kernels, timed ---
     auto recordStart = Clock::now();
-    auto cpu = PcCpuKernel {};
+    auto cpu = PcCpuKernel {options.privateHot ? HotStorage::Private : HotStorage::Workgroup};
     auto recordMs = millisecondsSince(recordStart);
     auto text = TextModeKernel {};
 
