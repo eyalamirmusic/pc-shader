@@ -6,7 +6,8 @@
 //     pc_cpu.wgsl `main`) instead of cold_init / compile_page / fast_main /
 //     cold_step / cold_finish; `slots` is ignored.
 //   - encodeDisplay draws VGA text mode only (TextModeScreen), stretched over
-//     the whole view, with no CRT effect.
+//     the CRT scene's 640 x 480 vga target (opaque, so the tube shows all its
+//     rows); the tube itself is the scene's (App/CrtScene.h).
 //   - PcCpuKernel has no reset kernel and no input ingest, so the adapter
 //     uploads the reset state from the host (PcReset.h) before the first
 //     packet and on a reset request; keys, mouse and the RTC beyond reset are
@@ -129,19 +130,25 @@ public:
         pass.dispatch(cpu, 1);
     }
 
-    void setDisplaySampleCount(int sampleCount) override
+    void setDisplayTarget(eacp::GPU::TextureFormat format, int sampleCount) override
     {
-        if (sampleCount == preparedSampleCount)
+        if (prepared && format == preparedFormat && sampleCount == preparedSampleCount)
             return;
 
-        screen.prepare(sampleCount);
+        auto descriptor = eacp::GPU::RenderPipelineDescriptor {};
+        descriptor.colorFormat = eacp::GPU::pixelFormatFor(format);
+        descriptor.sampleCount = sampleCount;
+        screen.prepare(descriptor);
+
+        prepared = true;
+        preparedFormat = format;
         preparedSampleCount = sampleCount;
     }
 
     void encodeDisplay(eacp::GPU::RenderPass& pass) override
     {
-        if (preparedSampleCount == 0)
-            setDisplaySampleCount(1);
+        if (!prepared)
+            setDisplayTarget(eacp::GPU::TextureFormat::RGBA8Unorm, 1);
 
         pass.draw(screen);
     }
@@ -150,7 +157,9 @@ private:
     GpuBuffers* buffers = nullptr;
     PcCpuKernel cpu;
     TextModeScreen screen;
-    int preparedSampleCount = 0;
+    bool prepared = false;
+    eacp::GPU::TextureFormat preparedFormat = eacp::GPU::TextureFormat::RGBA8Unorm;
+    int preparedSampleCount = 1;
     bool booted = false;
 };
 } // namespace

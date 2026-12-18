@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- The monitor page's room, without the monitor or the clock, stretched over
+     the whole window: bake.mjs screenshots it at the room's aspect (1672 x 941)
+     and the native backdrop shader places it as #room is placed in panel.css. -->
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="../../panel.css">
+  <style>
+    #room {left:0;top:0;translate:none;height:100vh;width:100vw}
+    #clock {display:none}
+    #room::before,#trees::before,#trees::after {animation:none!important}
+  </style>
+</head>
+<body data-design="monitor">
+  <div id="room">
+    <div id="trees" aria-hidden="true"></div>
+    <canvas id="clock" width="440" height="168"></canvas>
+  </div>
+</body>
+</html>

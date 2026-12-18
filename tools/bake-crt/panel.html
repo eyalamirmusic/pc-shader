@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- Prints the monitor's front-panel texture with the web version's own code
+     (monitor-model.js, panelPrint) and writes the PNGs as data URLs into #out
+     for bake.mjs, which reads them with headless Chrome's --dump-dom. -->
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<pre id="out"></pre>
+<script src="../../monitor-model.js"></script>
+<script>
+const capture = 'click to capture mouse';
+const captured = 'Ctrl+Alt releases the mouse';
+const model = monitorModel();
+const {canvas, printHint} = panelPrint(model, capture);
+const panel = canvas.toDataURL('image/png');
+
+// The hint strip monitor.js re-uploads when the hint changes: 1024 x 64 at (512, 172).
+function strip(text) {
+  printHint(text);
+  const out = document.createElement('canvas');
+  out.width = 1024;
+  out.height = 64;
+  out.getContext('2d').drawImage(canvas, 512, 172, 1024, 64, 0, 0, 1024, 64);
+  return out.toDataURL('image/png');
+}
+
+document.getElementById('out').textContent = JSON.stringify({
+  'crt-panel.png': panel,
+  'crt-hint-capture.png': strip(capture),
+  'crt-hint-captured.png': strip(captured),
+});
+</script>
+</body>
+</html>
