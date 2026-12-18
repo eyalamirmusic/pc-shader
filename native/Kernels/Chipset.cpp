@@ -776,6 +776,7 @@ void PcCpuKernel::defineChipset()
                                      write(mem, to + i.get(), disk[from + i.get()]);
                                      i += 1u;
                                  });
+                            setHot(Hot::fetchWord, Hot::noFetchWord);
                         },
                         [&]
                         {

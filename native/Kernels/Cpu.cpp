@@ -51,32 +51,74 @@ void PcCpuKernel::defineCpu()
                           (current & 0xFF00u) | value));
         });
 
-    fetch8 = function<UInt()>(
-        "fetch8",
-        [&]
-        {
-            auto address = let((sbase(1) + ip()) & 0xFFFFFu);
-            setIp((ip() + 1u) & 0xFFFFu);
-            return (mem[address >> 2u] >> ((address & 3u) * 8u)) & 0xFFu;
-        });
+    // Instruction bytes come from a two-word window (Hot::fetchWord), refilled
+    // with two independent loads when IP leaves it, so straight-line code
+    // costs one memory round trip per 4-8 bytes instead of one per byte. Stores
+    // into the window invalidate it (see Memory.cpp), so it always reads what
+    // memory holds. Split storage only: in workgroup memory the window costs
+    // more than it saves (0.79 -> 0.75 MIPS on Metal, 0.17 -> 0.16 on Vulkan),
+    // so the other storages fetch as the WGSL does.
+    if (!fetchWindow())
+    {
+        fetch8 = function<UInt()>(
+            "fetch8",
+            [&]
+            {
+                auto address = let((sbase(1) + ip()) & 0xFFFFFu);
+                setIp((ip() + 1u) & 0xFFFFu);
+                return (mem[address >> 2u] >> ((address & 3u) * 8u)) & 0xFFu;
+            });
 
-    fetch16 = function<UInt()>(
-        "fetch16",
-        [&]
-        {
-            auto pc = let(ip());
-            auto address = let((sbase(1) + pc) & 0xFFFFFu);
-            ifThen(pc < 0xFFFFu && (address & 3u) <= 2u,
-                   [&]
-                   {
-                       setIp(pc + 2u);
-                       returnEarly((mem[address >> 2u] >> ((address & 3u) * 8u))
-                                   & 0xFFFFu);
-                   });
-            auto low = fetch8();
-            auto high = fetch8();
-            return low | (high << 8u);
-        });
+        fetch16 = function<UInt()>(
+            "fetch16",
+            [&]
+            {
+                auto pc = let(ip());
+                auto address = let((sbase(1) + pc) & 0xFFFFFu);
+                ifThen(pc < 0xFFFFu && (address & 3u) <= 2u,
+                       [&]
+                       {
+                           setIp(pc + 2u);
+                           returnEarly((mem[address >> 2u] >> ((address & 3u) * 8u))
+                                       & 0xFFFFu);
+                       });
+                auto low = fetch8();
+                auto high = fetch8();
+                return low | (high << 8u);
+            });
+    }
+    else
+    {
+        fetch8 = function<UInt()>(
+            "fetch8",
+            [&]
+            {
+                auto address = let((sbase(1) + ip()) & 0xFFFFFu);
+                setIp((ip() + 1u) & 0xFFFFu);
+                auto word = let(address >> 2u);
+                ifThen(word - hot(Hot::fetchWord) >= 2u,
+                       [&]
+                       {
+                           setHot(Hot::fetchWord, word);
+                           setHot(Hot::fetchW0, mem[word]);
+                           setHot(Hot::fetchW1, mem[(word + 1u) & 0x3FFFFu]);
+                       });
+                auto bytes = select(word == hot(Hot::fetchWord),
+                                    hot(Hot::fetchW0),
+                                    hot(Hot::fetchW1));
+                return (bytes >> ((address & 3u) * 8u)) & 0xFFu;
+            });
+
+        // Two fetch8s (the WGSL's slow path, which is also its definition):
+        // both usually hit the window.
+        fetch16 = function<UInt()>("fetch16",
+                                   [&]
+                                   {
+                                       auto low = fetch8();
+                                       auto high = fetch8();
+                                       return low | (high << 8u);
+                                   });
+    }
 
     push16 = function<void(UInt)>(
         "push16",

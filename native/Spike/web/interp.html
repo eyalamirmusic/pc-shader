@@ -1,0 +1,91 @@
+<!DOCTYPE html><html><body><pre id=o></pre><script type=module>
+// Web baseline for pc-spike --spin: runs shaders/pc_cpu.wgsl (+ speaker.wgsl,
+// as main.js builds it) on the same boot sector, one dispatch per 800-sample
+// packet, and reports instructions per second. Driven by interp_drive.mjs.
+// 'normal' is the shipped kernel (interpreter + run_fast_burst); 'nofast'
+// disables run_fast_burst, which is what the EDSL spike ports.
+const SZ = {state: 16384, mem: 3*1024*1024 + 4*1024*1024 + 16384, vram: 256*1024, disk: 19*1024*1024, audio: 4096*4, input: 256};
+const BOOT = [0xB9,0x34,0x12,0x01,0xC8,0x31,0xC2,0x43,0xA3,0x00,0x05,0x49,0x75,0xF5,0xEB,0xF0];
+const txt = u => fetch(u).then(r => r.text());
+window.setup = async () => {
+  const adapter = await navigator.gpu.requestAdapter({powerPreference: 'high-performance'});
+  const device = await adapter.requestDevice({requiredLimits: {maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize, maxBufferSize: adapter.limits.maxBufferSize, maxStorageBuffersPerShaderStage: adapter.limits.maxStorageBuffersPerShaderStage}});
+  device.lost.then(i => { window.lost = i.message; });
+  const [cpu, speaker, bios] = await Promise.all([txt('/shaders/pc_cpu.wgsl'), txt('/shaders/speaker.wgsl'), fetch('/bios/bios.bin').then(r => r.arrayBuffer())]);
+  window.G = {device, cpu, speaker, bios: new Uint8Array(bios), info: adapter.info};
+  return {vendor: adapter.info.vendor, arch: adapter.info.architecture, biosLen: bios.byteLength};
+};
+window.makePipeline = async (variant) => {
+  const {device, cpu, speaker} = G;
+  let src = cpu;
+  if (variant === 'nofast') {
+    const anchor = '            if (can_fast) {\n                let fr = run_fast_burst(tgt_cyc - blk_cyc, safety);';
+    // The first call site is the one in `main` (later entry points have their own).
+    if (src.indexOf(anchor) < 0 || src.indexOf(anchor) > src.indexOf('fn main()') + 8000) throw Error('anchor not found in main');
+    src = src.replace(anchor, '            if (false) {\n                let fr = run_fast_burst(tgt_cyc - blk_cyc, safety);');
+  }
+  const code = src + '\n' + speaker; // mirrors main.js cpuWgsl
+  const t0 = performance.now();
+  const module = device.createShaderModule({code});
+  const ci = await module.getCompilationInfo();
+  const t1 = performance.now();
+  const errs = ci.messages.filter(m => m.type === 'error').map(m => m.lineNum + ':' + m.message);
+  if (errs.length) throw Error(errs.join('\n'));
+  const pipeline = await device.createComputePipelineAsync({layout: 'auto', compute: {module, entryPoint: 'main'}});
+  const t2 = performance.now();
+  G[variant] = pipeline;
+  return {moduleMs: +(t1 - t0).toFixed(1), pipelineAsyncMs: +(t2 - t1).toFixed(1), totalMs: +(t2 - t0).toFixed(1)};
+};
+window.runBench = async (variant, C, packets = 110, warm = 10) => {
+  const {device} = G;
+  const U = GPUBufferUsage, S = U.STORAGE | U.COPY_SRC | U.COPY_DST;
+  const mk = (size, usage = S) => device.createBuffer({size, usage});
+  const b = {0: mk(SZ.state), 1: mk(SZ.mem), 2: mk(SZ.vram), 3: mk(SZ.disk), 5: mk(SZ.audio), 6: mk(SZ.input),
+             7: mk(44, S | U.INDIRECT), 8: mk(16, S | U.INDIRECT), 9: mk(16, S | U.INDIRECT)};
+  device.queue.writeBuffer(b[1], 0xF0000, G.bios);
+  const disk = new Uint8Array(1474560); disk.set(BOOT); disk[510] = 0x55; disk[511] = 0xAA;
+  device.queue.writeBuffer(b[3], 0, disk);
+  const pipeline = G[variant];
+  const layout = pipeline.getBindGroupLayout(0);
+  device.pushErrorScope('validation');
+  // layout 'auto' keeps only the bindings `main` uses (7..9 serve other entry points).
+  const entries = Object.entries(b).filter(([k]) => +k <= 6).map(([k, buf]) => ({binding: +k, resource: {buffer: buf}}));
+  const group = device.createBindGroup({layout, entries});
+  const err = await device.popErrorScope();
+  if (err) throw Error('bindgroup: ' + err.message);
+  const stg = device.createBuffer({size: 128, usage: U.MAP_READ | U.COPY_DST});
+  const inp = new Uint32Array(64);
+  const now = new Date();
+  const rows = [];
+  for (let p = 0; p < packets; p++) {
+    inp.fill(0);
+    inp[36] = 32768; inp[37] = 32768;
+    inp[40] = now.getFullYear(); inp[41] = now.getMonth() + 1; inp[42] = now.getDate();
+    inp[43] = C; inp[44] = 800; inp[45] = 0; inp[46] = now.getDay();
+    inp[47] = 1; inp[48] = p === 0 ? 1 : 0; inp[49] = 0; inp[50] = 1474560; inp[51] = 0;
+    inp[52] = now.getHours(); inp[53] = now.getMinutes(); inp[54] = now.getSeconds(); inp[55] = 5;
+    device.queue.writeBuffer(b[6], 0, inp);
+    const enc = device.createCommandEncoder();
+    const pass = enc.beginComputePass(); pass.setPipeline(pipeline); pass.setBindGroup(0, group); pass.dispatchWorkgroups(1); pass.end();
+    enc.copyBufferToBuffer(b[0], 0, stg, 0, 128);
+    const t0 = performance.now();
+    device.queue.submit([enc.finish()]);
+    await stg.mapAsync(GPUMapMode.READ);
+    const t1 = performance.now();
+    const u = new Uint32Array(stg.getMappedRange()).slice(); stg.unmap();
+    rows.push({t0, t1, ms: t1 - t0, c: u[17] * 2**32 + u[16], i: u[19] * 2**32 + u[18], cs: u[9], ip: u[12], cx: u[1], halted: u[14]});
+    if (window.lost) throw Error('device lost at packet ' + p + ': ' + window.lost);
+  }
+  const m = rows.slice(warm);
+  const d = m.slice(1).map((r, k) => ({ms: r.ms, di: r.i - m[k].i, dc: r.c - m[k].c}));
+  const sorted = d.map(x => x.ms).sort((a, b) => a - b);
+  const wall = (m.at(-1).t1 - m[0].t1) / 1000;
+  const sum = (k) => d.reduce((s, x) => s + x[k], 0);
+  Object.values(b).forEach(x => x.destroy()); stg.destroy();
+  return {variant, C, packetsMeasured: d.length, MIPS: +(sum('di') / wall / 1e6).toFixed(3), McyclesPerS: +(sum('dc') / wall / 1e6).toFixed(2),
+    msPerPacket: {p50: +sorted[sorted.length >> 1].toFixed(2), p90: +sorted[Math.floor(sorted.length * 0.9)].toFixed(2), min: +sorted[0].toFixed(2), max: +sorted.at(-1).toFixed(2)},
+    instsPerPacket: Math.round(sum('di') / d.length), cyclesPerPacket: Math.round(sum('dc') / d.length), budgetMet: +(sum('dc') / d.length / (C * 800)).toFixed(3),
+    cyclesPerInst: +(sum('dc') / sum('di')).toFixed(2),
+    last: {cs: rows.at(-1).cs.toString(16), ip: rows.at(-1).ip.toString(16), cx: rows.at(-1).cx.toString(16), halted: rows.at(-1).halted, insts: rows.at(-1).i}};
+};
+</script></body></html>

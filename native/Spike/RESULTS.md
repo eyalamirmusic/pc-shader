@@ -35,13 +35,95 @@ At ~0.8 MIPS (about 3.6 cycles per instruction in this mix), the interpreter alo
 time only up to ~57 cycles per sample (~2.7 MHz emulated): a busy 800-sample packet at main.js's
 starting clock (80 cps) takes 23 ms against a 16.7 ms frame.
 
-## Web version
+## Performance pass (orch/perf, 2026-12-17)
 
-No web instruction-rate number is recorded in the repository (`test/verify_gpu.mjs` prints a
-"Tight loop ... MIPS" figure when run, but no result is checked in), so there is nothing to
-compare against yet. The web version reaches its speed through the JIT path (uop_compile /
-fast_exec), which this spike does not port; the pure-interpreter rate above is the baseline the
-JIT has to improve on.
+### Web baseline, same Studio
+
+`node native/Spike/web/interp_drive.mjs 80 800 2000` (headless Chrome 159, WebGPU on Metal,
+adapter apple/metal-3) runs `shaders/pc_cpu.wgsl` + `speaker.wgsl` as main.js builds them, on
+the same spin boot sector, one 800-sample dispatch per packet, 100 measured packets:
+
+| WGSL kernel | 80 cps | 800 cps | 2000 cps |
+|---|---|---|---|
+| `nofast` (run_fast_burst disabled: the pure interpreter, what PcCpuKernel ports) | 0.742 MIPS, 25.8 ms/packet | 0.756 | 0.757 |
+| `normal` (as shipped: interpreter + run_fast_burst) | 1.869 MIPS, 10.3 ms/packet | 1.957 | 1.958 |
+
+(At 800+ cps both are capped by the 128-instructions-per-sample safety limit: 102400
+instructions a packet.) So the EDSL interpreter was never slower than the WGSL one: it was
+~8% faster than the WGSL interpreter (0.81 vs 0.75). The web's 2.4x lead comes from
+`run_fast_burst`, the fast path inside pc_cpu.wgsl's `main` that keeps IP, flags and segment
+bases in locals, fetches instruction bytes a word at a time and computes flags lazily.
+
+### What the generated MSL shows
+
+`pc-spike --dump-shaders DIR --dump-only` (new: exits before building the pipeline). The MSL
+mirrors the WGSL one function to one function; the switch, select and loop shapes are the
+WGSL's. The cost is that every HotState access is a threadgroup load or store (`s0[16u]` for
+IP, `s0[17u]` for flags...), in long dependent chains: fetch8 alone reads CS base and IP from
+threadgroup memory, stores IP back, then loads memory. One finding in EACP's recording: a
+`ShaderFunction` call that touches module or shared state is recorded as a statement ahead of
+the condition it appears in, so `a && f()` always runs `f()` (the packet loop ran
+`pic_pending_irq` after every instruction). Fixed here by nesting the `ifThen`.
+
+### Changes (all behaviour-preserving)
+
+- `HotStorage::Split` (`--split-hot`): the HotState words only ever indexed by a constant
+  become module-scope private scalars (`moduleVar`), which Metal keeps in registers; the words
+  indexed at run time (registers, segment registers and bases, PIT counters) stay in workgroup
+  memory. `segOverride` and `eaOff` stay in workgroup memory too (below).
+- Instruction-fetch window (Split only): fetch8 reads from two memory words held as scalars
+  and reloads them (two independent loads) only when IP leaves them; fetch16 is two fetch8s.
+  Every store into those words invalidates the window, so fetches see memory as it is.
+- `pic_pending_irq` only when halted, after each instruction (above).
+- Default storage: Split on Apple and Windows, Workgroup elsewhere (`defaultHotStorage`).
+
+Parity: BIOS boot (60 packets at 80 cps) and a 300-packet FreeDOS boot at 800 cps
+(`--floppy disks/freedos.img`, 30,025,073 instructions to the FreeDOS menu) give the same
+instruction counts, CS:IP at every logged packet and screen text as the main-branch kernel.
+
+### Results (`--spin`, 800 samples at 80 cps, busy packets)
+
+| Platform | Before (workgroup) | After (default) | Other variants | Pipeline build |
+|---|---|---|---|---|
+| Studio, M4 Max, Metal | 0.79-0.83 | **1.50-1.63** (Split + window) | Split without window 1.41-1.56; workgroup + window 0.75 | 0.6 s -> ~22 s (cold; OS cache afterwards) |
+| mbp-linux, M1 Max, Vulkan (Mesa, Asahi) | 0.17 | 0.17 (Workgroup) | Split 0.12-0.13; workgroup + window 0.16 | 6 s |
+| win, RTX 5070 Ti, D3D12 (DXC; run on win-desktop) | 2.43 | **3.00** (Split + window) | - | 74-102 s (DXC + driver) |
+
+FreeDOS boot (300 packets at 800 cps) on the Studio: 0.62 -> 0.86 MIPS. The 80 cps busy packet
+drops from 23.3 ms to ~12 ms, so the interpreter alone now keeps real time to ~5 MHz emulated
+on the Studio. Web shipped kernel on the same machine: 1.87-1.96 MIPS.
+
+On FXC (the spike's default on Windows) the pipeline did not finish building in 15 minutes;
+`--dxc` (new) loads DXC from eacp's cache.
+
+### Why `--private-hot` kills the Metal compiler
+
+Bisected with Split over subsets of words (each failure costs ~3 minutes): every word can be a
+private scalar except `segOverride`. With it as a register, AGXMetalG16X compiles for more than
+three minutes and its XPC service dies (XPC_ERROR_CONNECTION_INTERRUPTED), every time; with
+it in workgroup memory the same kernel builds in 3-22 s. segOverride is set to a constant
+(none, or 0..3 by a prefix) inside the prefix loop at the top of cpu_step and read only as a
+dynamic index into the segment-base array. The likely mechanism is jump threading / tail
+duplication on that constant-valued variable, cloning the 3000-line cpu_step body once per
+value; `--private-hot` puts it (with everything else) in a private array that Metal promotes to
+registers, so it hits the same blow-up. eaOff as a scalar builds but is slower (1.43 vs 1.56).
+This is a Metal compiler limit, not EACP's codegen: the emitted MSL is plain. Nothing to
+change in EACP; the kernel keeps segOverride in workgroup memory.
+
+### The generated kernel (native/Kernels/Generated/PcCpu.h, `--generated`)
+
+`pc-spike --generated` runs the wgsl2edsl translation of the whole pc_cpu.wgsl `main`
+(interpreter + run_fast_burst + speaker) with the buffers and input words of interp.html:
+
+| Platform | Pipeline | MIPS | State |
+|---|---|---|---|
+| Studio, Metal | 1.07 s | 1.19-1.23 | never reaches the boot sector: CS:IP stays in 0241:xxxx, blank text screen, every packet hits the 102400-instruction safety cap |
+| win, DXC | 134 s | 2.46 | same (CS:IP 0241:57DE) |
+| mbp-linux, Vulkan | 0.04 s | ~0 | same (CS:IP 0241:5E1B), 4537 instructions in 50 packets |
+
+The same input words boot the WGSL kernel in Chrome to 0000:7C05 (the spin loop), so the
+generated kernel has a translation bug on the boot path; its MIPS figure measures whatever loop
+it is stuck in and is not comparable yet.
 
 ## The app (`PcShader --smoke`)
 
