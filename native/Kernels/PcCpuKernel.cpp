@@ -23,6 +23,15 @@ void PcCpuKernel::define()
     else
         h = shared<UInt>((int) Hot::words);
 
+    if (hotStorage == HotStorage::Split)
+    {
+        hotScalars.resize(Hot::words);
+        for (auto index = 0u; index < Hot::words; ++index)
+            if (isScalarWord(index))
+                hotScalars[index] = std::make_unique<Held<Var<UInt>>>(
+                    [&] { return moduleVar(u(0u)); });
+    }
+
     defineMemory();
     defineChipset();
     defineCpu();

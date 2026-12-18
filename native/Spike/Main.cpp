@@ -8,7 +8,8 @@
 //
 //   pc-spike [--root DIR] [--packets N] [--samples N] [--cps N]
 //            [--floppy IMG | --spin] [--png OUT.png] [--dump-shaders DIR]
-//            [--overhead N] [--private-hot] [--dump-only]
+//            [--overhead N] [--workgroup-hot | --private-hot | --split-hot]
+//            [--dump-only]
 //
 // --dump-only exits after writing the --dump-shaders sources, before the
 // native pipeline is built.
@@ -55,7 +56,7 @@ struct Options
     std::string png;
     std::string dumpShaders;
     int overheadPackets = 200;
-    bool privateHot = false;
+    HotStorage hotStorage = HotStorage::Workgroup;
     bool dumpOnly = false;
 };
 
@@ -85,7 +86,11 @@ Options parse(int argc, char* argv[])
         else if (arg == "--dump-shaders")
             options.dumpShaders = next();
         else if (arg == "--private-hot")
-            options.privateHot = true;
+            options.hotStorage = HotStorage::Private;
+        else if (arg == "--workgroup-hot")
+            options.hotStorage = HotStorage::Workgroup;
+        else if (arg == "--split-hot")
+            options.hotStorage = HotStorage::Split;
         else if (arg == "--dump-only")
             options.dumpOnly = true;
         else if (arg == "--overhead")
@@ -271,7 +276,7 @@ int run()
 
     // --- Record and compile the kernels, timed ---
     auto recordStart = Clock::now();
-    auto cpu = PcCpuKernel {options.privateHot ? HotStorage::Private : HotStorage::Workgroup};
+    auto cpu = PcCpuKernel {options.hotStorage};
     auto recordMs = millisecondsSince(recordStart);
     auto text = TextModeKernel {};
 
