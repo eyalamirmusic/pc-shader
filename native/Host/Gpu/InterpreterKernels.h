@@ -26,6 +26,19 @@
 
 namespace PcShader
 {
+// Where, in the State buffer, the words the host reads sit. The kernels own
+// the state's layout (Kernels/PcLayout.h St::) and fill this in from it, so
+// the host never hard-codes an offset that only holds for one layout.
+struct StateLayout
+{
+    // Word offset of the per-packet guest report the kernel leaves in the
+    // state: [instructions lo, instructions hi, cycles lo, halted, CS << 16 | IP].
+    std::uint32_t guestReport = 0;
+    // The 32 CRTC registers (vga_cr[0..31]), one a word.
+    std::uint32_t vgaCrtc = 0;
+    std::uint32_t words = 0; // words in use
+};
+
 class InterpreterKernels
 {
 public:
@@ -36,8 +49,19 @@ public:
     // then falls back to FakeCore.
     virtual bool prepare(GpuBuffers& buffers, std::string& error) = 0;
 
-    // One dispatch chunk's compute (main.js encodeJitComputePass). The input
-    // buffer already holds the chunk's InputPacket. Records:
+    // The state words the host may read (see StateLayout).
+    virtual StateLayout stateLayout() const = 0;
+
+    // Called with each dispatch chunk's packet before it is uploaded, so the
+    // kernels can fill in what the host leaves to them (with auto pacing the
+    // host sends cyclesPerSample 0 and the GPU picks the clock).
+    virtual void beginPacket(InputPacket&) {}
+
+    // One dispatch chunk's work (main.js encodeJitComputePass), recorded onto
+    // `commands`, which the caller commits; the kernels open their own passes
+    // (and may record copies between them). The input buffer already holds
+    // `packet`, which is also passed here so the host never has to read the
+    // input buffer back. The web version records:
     //   cold_init x1,
     //   `slots` x { compile_page indirect(IndCompFin, 0),
     //               fast_main   indirect(IndFast, 0),
@@ -45,7 +69,9 @@ public:
     //   cold_finish indirect(IndCompFin, finishArgsOffset).
     // On return the report sits at IndCompFin + reportOffset and the chunk's
     // PCM at Audio[audioOffset .. audioOffset + dispatchSamples).
-    virtual void encodePacket(eacp::GPU::ComputePass& pass, std::uint32_t slots) = 0;
+    virtual void encodePacket(eacp::GPU::CommandBuffer& commands,
+                              const InputPacket& packet,
+                              std::uint32_t slots) = 0;
 
     // The format and sample count of the target encodeDisplay draws into
     // (the CRT scene's offscreen vga target: RGBA8, one sample), which the

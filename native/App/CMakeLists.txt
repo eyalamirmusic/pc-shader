@@ -2,6 +2,7 @@
 
 eacp_add_app(PcShader
         Main.cpp
+        Headless.h Headless.cpp
         PcApp.h PcApp.cpp
         PcView.h PcView.cpp
         AudioOutput.h AudioOutput.cpp

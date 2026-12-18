@@ -173,13 +173,12 @@ struct RenderUniform
 };
 static_assert(sizeof(RenderUniform) == 16);
 
-// ---- PcState words the host reads (main.js __pcDebug) ---------------------
-
-namespace StateWords
-{
-inline constexpr std::uint32_t crtcStartHigh = 306; // vga_cr[12], with [13] after it
-inline constexpr std::uint32_t displayChanges = 908;
-} // namespace StateWords
+// ---- PcState words ---------------------------------------------------------
+//
+// The host does not hard-code PcState offsets: the EDSL kernels flatten the
+// state into their own word layout (Kernels/PcLayout.h St::), which is not
+// the WGSL struct's. Whatever the host reads from the state buffer it reads
+// at the offsets the kernels report (Gpu/InterpreterKernels.h StateLayout).
 
 // ---- The buffer set and its bindings (main.js createBindGroup calls) ------
 

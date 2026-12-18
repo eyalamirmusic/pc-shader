@@ -7,6 +7,7 @@ add_library(pcshader-kernels STATIC
         Cpu.cpp
         CpuStep.cpp
         PcCpuKernel.cpp
+        PcIngestKernel.h PcIngestKernel.cpp
         PcReset.h PcReset.cpp
         TextModeBody.h
         TextModeKernel.cpp)

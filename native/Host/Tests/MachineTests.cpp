@@ -65,6 +65,31 @@ auto machineAudioPaced = test("Machine/audioConsumptionPacesPackets") = []
     check(rig.ring.status().underruns == 0);
 };
 
+auto machineSlowPackets = test("Machine/slowPacketsNeverLeaveAPlanBehind") = []
+{
+    // Every packet takes 24 ms (each clock read moves time on), so the pacer
+    // builds its full jitter reserve and a frame refills up to maxRefills
+    // times. Every packet it plans must reach the core: with a synchronous
+    // core nothing stays in flight between frames, and every planned sample
+    // reaches the ring.
+    auto time = 0.0;
+    auto core = FakeCore {};
+    auto ring = PcmRing {};
+    auto machine = Machine {core, ring, [&] { return time += 24.0; }};
+    float out[800];
+
+    for (int i = 0; i < 300; ++i)
+    {
+        machine.frame(true);
+        check(machine.pacer().inFlight() == 0);
+        check(machine.pacer().submittedSamples() == ring.written());
+        ring.render(out, 800, 48000);
+    }
+
+    check(machine.pacer().reserve() > 60.0);
+    check(machine.packetsSubmitted() > 300);
+};
+
 auto machineKeys = test("Machine/keysReachTheCoreAndTheSpeaker") = []
 {
     auto rig = Rig {};

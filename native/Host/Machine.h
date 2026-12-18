@@ -53,6 +53,11 @@ public:
 
     std::uint64_t packetsSubmitted() const { return submitted; }
     PcmRing::Status audioStatus() const { return ring.status(); }
+    std::int64_t ringWritten() const { return ring.written(); }
+
+    // Pumps a frame runs at most: the display callback's, then refills on
+    // completions while audio plays.
+    static constexpr int maxRefills = 4;
 
 private:
     void readAudioStatus(bool playing);

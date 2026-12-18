@@ -10,6 +10,7 @@ nano_add_executable(PcShaderHostTests
             KeyMapTests.cpp
             InputStateTests.cpp
             PacerTests.cpp
+            AutoClockTests.cpp
             PcmRingTests.cpp
             DiskImageTests.cpp
             SoundEffectTests.cpp
