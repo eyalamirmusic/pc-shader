@@ -2946,6 +2946,19 @@ struct UopCompile final : ComputeProgram
         {
             case Entry::CompilePage:
             {
+                {
+                    auto z = var(localIndex());
+                    forLoop(z.get() < unsignedInteger(128u),
+                        [&]
+                        {
+                            z = z.get() + 64u;
+                        },
+                        [&]
+                        {
+                            write(w_u1, z.get(), unsignedInteger(0u));
+                        });
+                }
+                barrier();
                 auto pg = var(st[Layout::PcStateHeader::comp_page]);
                 auto valid_pg = pg.get() < 0x100u;
                 auto off = threadId();

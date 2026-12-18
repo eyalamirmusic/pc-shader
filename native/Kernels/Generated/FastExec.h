@@ -858,6 +858,54 @@ struct FastExec final : ComputeProgram
         {
             case Entry::FastMain:
             {
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(22u),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(mismatch, z.get(), unsignedInteger(0u));
+                        });
+                }
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(1u),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(heads, z.get(), unsignedInteger(0u));
+                        });
+                }
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(1u),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(extra, z.get(), unsignedInteger(0u));
+                        });
+                }
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(8u),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(block_pages, z.get(), unsignedInteger(0u));
+                        });
+                }
                 auto valid = var(false);
                 ifThen((st[Layout::PcState::fs_s] >= st[Layout::PcState::fs_num_samples]) || (st[Layout::PcState::fs_state] != 1u),
                     [&]

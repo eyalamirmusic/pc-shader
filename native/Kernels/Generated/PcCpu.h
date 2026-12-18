@@ -9787,6 +9787,30 @@ struct PcCpu final : ComputeProgram
         {
             case Entry::Main:
             {
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(Layout::HotState::words),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(h, z.get(), unsignedInteger(0u));
+                        });
+                }
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(3u),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(remap, z.get(), unsignedInteger(0u));
+                        });
+                }
                 ifThen(inp[Layout::InputFrame::reset_request] != 0u,
                     [&]
                     {
@@ -10015,6 +10039,30 @@ struct PcCpu final : ComputeProgram
             }
             case Entry::ColdInit:
             {
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(Layout::HotState::words),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(h, z.get(), unsignedInteger(0u));
+                        });
+                }
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(3u),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(remap, z.get(), unsignedInteger(0u));
+                        });
+                }
                 ifThen(inp[Layout::InputFrame::reset_request] != 0u,
                     [&]
                     {
@@ -10057,6 +10105,31 @@ struct PcCpu final : ComputeProgram
             }
             case Entry::ColdStep:
             {
+                {
+                    auto z = var(localIndex());
+                    forLoop(z.get() < unsignedInteger(Layout::HotState::words),
+                        [&]
+                        {
+                            z = z.get() + 32u;
+                        },
+                        [&]
+                        {
+                            write(h, z.get(), unsignedInteger(0u));
+                        });
+                }
+                {
+                    auto z = var(localIndex());
+                    forLoop(z.get() < unsignedInteger(3u),
+                        [&]
+                        {
+                            z = z.get() + 32u;
+                        },
+                        [&]
+                        {
+                            write(remap, z.get(), unsignedInteger(0u));
+                        });
+                }
+                barrier();
                 auto run = var(((localIndex() == 0u) && (st[Layout::PcState::fs_s] < st[Layout::PcState::fs_num_samples])) && (st[Layout::PcState::fs_state] == 2u));
                 ifThen(run.get(),
                     [&]
@@ -10080,6 +10153,30 @@ struct PcCpu final : ComputeProgram
             }
             case Entry::ColdFinish:
             {
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(Layout::HotState::words),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(h, z.get(), unsignedInteger(0u));
+                        });
+                }
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(3u),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(remap, z.get(), unsignedInteger(0u));
+                        });
+                }
                 auto s = var(st[Layout::PcState::fs_s]);
                 auto num_samples = var(st[Layout::PcState::fs_num_samples]);
                 ifThen(s.get() >= num_samples.get(),

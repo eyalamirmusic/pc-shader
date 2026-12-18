@@ -1910,6 +1910,43 @@ struct Translate final : ComputeProgram
         {
             case Entry::Scan:
             {
+                {
+                    auto z = var(localIndex());
+                    forLoop(z.get() < unsignedInteger(2816u),
+                        [&]
+                        {
+                            z = z.get() + 64u;
+                        },
+                        [&]
+                        {
+                            write(spans, z.get(), unsignedInteger(0u));
+                        });
+                }
+                {
+                    auto z = var(localIndex());
+                    forLoop(z.get() < unsignedInteger(1024u),
+                        [&]
+                        {
+                            z = z.get() + 64u;
+                        },
+                        [&]
+                        {
+                            write(seen, z.get(), unsignedInteger(0u));
+                        });
+                }
+                {
+                    auto z = var(localIndex());
+                    forLoop(z.get() < unsignedInteger(128u),
+                        [&]
+                        {
+                            z = z.get() + 64u;
+                        },
+                        [&]
+                        {
+                            write(offsets, z.get(), unsignedInteger(0u));
+                        });
+                }
+                barrier();
                 auto mask = var(0u);
                 auto threshold = max(unsignedInteger(16u), wgslDiv(ram[1835008u], select(ram[1835009u] == 1u, unsignedInteger(0x898u), unsignedInteger(0x1388u))));
                 {
@@ -1934,6 +1971,42 @@ struct Translate final : ComputeProgram
             }
             case Entry::Generate:
             {
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(2816u),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(spans, z.get(), unsignedInteger(0u));
+                        });
+                }
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(1024u),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(seen, z.get(), unsignedInteger(0u));
+                        });
+                }
+                {
+                    auto z = var(0u);
+                    forLoop(z.get() < unsignedInteger(128u),
+                        [&]
+                        {
+                            z = z.get() + 1u;
+                        },
+                        [&]
+                        {
+                            write(offsets, z.get(), unsignedInteger(0u));
+                        });
+                }
                 write(out_, 0u, unsignedInteger(0u));
                 write(out_, 1u, unsignedInteger(0u));
                 write(out_, 2u, unsignedInteger(0u));
@@ -2006,6 +2079,43 @@ struct Translate final : ComputeProgram
             }
             case Entry::Expand:
             {
+                {
+                    auto z = var(localIndex());
+                    forLoop(z.get() < unsignedInteger(2816u),
+                        [&]
+                        {
+                            z = z.get() + 128u;
+                        },
+                        [&]
+                        {
+                            write(spans, z.get(), unsignedInteger(0u));
+                        });
+                }
+                {
+                    auto z = var(localIndex());
+                    forLoop(z.get() < unsignedInteger(1024u),
+                        [&]
+                        {
+                            z = z.get() + 128u;
+                        },
+                        [&]
+                        {
+                            write(seen, z.get(), unsignedInteger(0u));
+                        });
+                }
+                {
+                    auto z = var(localIndex());
+                    forLoop(z.get() < unsignedInteger(128u),
+                        [&]
+                        {
+                            z = z.get() + 128u;
+                        },
+                        [&]
+                        {
+                            write(offsets, z.get(), unsignedInteger(0u));
+                        });
+                }
+                barrier();
                 auto end = var(select((out_[0u] != 0u) && (out_[1u] <= out_Length), out_[1u], 0xDC4u));
                 auto span = ((end.get() - 0xDC4u) + 127u) / 128u;
                 auto start = 0xDC4u + (localIndex() * span);
