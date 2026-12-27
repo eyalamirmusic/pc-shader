@@ -14,6 +14,12 @@
 // blocks inside it) becomes a breakLoop out of a one-trip loop around the
 // same code, so every jump lands where the WGSL's does; after the switch,
 // `if !bail {continue;}` as in the text.
+//
+// The label switch itself is recorded as a balanced tree of ifs on Vulkan
+// (Linux), where Mesa runs a switch as a linear chain of compares, and as a
+// switch on Metal and D3D12. PCSHADER_JIT_SWITCH_TREE=0|1 overrides that, for
+// comparing the two. The generated kernels' own switches are separate
+// (Wgsl::switchTree).
 
 #include <Gpu/GpuBuffers.h>
 #include <JitProgram.h>

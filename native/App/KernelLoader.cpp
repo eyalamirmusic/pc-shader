@@ -49,17 +49,28 @@ void KernelLoader::start()
     }
 
     // The build embedded DXIL for every kernel (Kernels/KernelShaderSet.cpp):
-    // they load with no compiler, so neither DXC nor its download is needed.
+    // they load with no compiler, and only the JIT needs DXC.
     if (interpreterKernelsPrecompiled())
     {
-        std::printf("pc-shader: kernels precompiled (DXIL), DXC not needed (%.1f s)\n",
+        std::printf("pc-shader: kernels precompiled (DXIL), DXC not needed for them (%.1f s)\n",
                     (nowMs() - startMs) / 1000.0);
         std::fflush(stdout);
-        compile();
+
+        if (!jitRequested())
+        {
+            compile();
+            return;
+        }
+
+        dxcForJit.onProgress = [this](const DxcForJit::Progress& progress)
+        { onProgress({progress.stage, progress.fraction, progress.detail, true}); };
+        dxcForJit.onDone = [this] { compile(); };
+        dxcForJit.start(unattended);
         return;
     }
 
     onProgress({"Loading the DirectX shader compiler", -1.f});
+    auto source = DxcSource::fromEnvironment();
 
     GPU::Dxc::enableFromOnlineResourceAsync(
         [this](const OnlineResource::Progress& progress)
@@ -74,7 +85,9 @@ void KernelLoader::start()
                         (nowMs() - startMs) / 1000.0);
             std::fflush(stdout);
             compile();
-        });
+        },
+        source.info,
+        source.directory);
 }
 
 void KernelLoader::compile()
@@ -100,8 +113,13 @@ void KernelLoader::compile()
         return;
     }
 
+    auto jit = jitAvailable();
     warmUp = std::make_unique<GPU::ShaderWarmUp>();
     addInterpreterKernels(*warmUp);
+
+    if (jit)
+        addTranslatorKernels(*warmUp);
+
     ++outstanding;
     warmUp->start().then([this](const GPU::ShaderWarmUp::Result& result)
                          {
@@ -116,7 +134,7 @@ void KernelLoader::compile()
     ++outstanding;
 
     std::thread(
-        [state = primer]
+        [state = primer, jit]
         {
             {
                 auto device = GPU::Device {};
@@ -124,8 +142,8 @@ void KernelLoader::compile()
                 auto kernels = makeInterpreterKernels();
                 auto error = std::string {};
 
-                if (buffers.isValid())
-                    kernels->prepare(buffers, error);
+                if (buffers.isValid() && kernels->prepare(buffers, error) && jit)
+                    kernels->prepareTranslator(error);
             }
 
             Threads::callAsync(

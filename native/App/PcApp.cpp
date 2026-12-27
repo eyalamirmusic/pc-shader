@@ -159,6 +159,20 @@ void PcApp::startKernels()
     loader->onProgress = [this, loading](const KernelLoader::Progress& progress)
     {
         loading->setProgress(progress.fraction);
+
+        // Only a stage that can be skipped, the first launch's DXC download
+        // on Windows, puts text on the tube.
+        if (progress.canSkip)
+        {
+            loading->setText(progress.stage, {progress.detail, "First launch only", "Press Esc to skip"});
+            view.onSkip = [this] { loader->skip(); };
+        }
+        else
+        {
+            loading->setText({}, {});
+            view.onSkip = nullptr;
+        }
+
         view.setLoadingStatus(progress.stage + (progress.fraction >= 0.f
                                                     ? " " + std::to_string(int(progress.fraction * 100.f)) + "%"
                                                     : std::string("...")));
@@ -179,6 +193,7 @@ void PcApp::startKernels()
         useCore(std::move(gpu), raw);
     };
 
+    loader->unattended = options.smokeFrames > 0 || !options.snapshotPath.empty();
     loader->start();
 #else
     armTestModes();

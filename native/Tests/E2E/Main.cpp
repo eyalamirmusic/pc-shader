@@ -19,7 +19,9 @@
 //                 (verify_gpu --tight/--pairs/--loops/--ems/--latch)
 //   wolf          Wolfenstein 3D on floor 1 in real time with audio: >= 30 page
 //                 flips a second over 10 s, no gap over 66.67 ms, three pages
-//                 (0 among them), zero audio underruns (verify_gpu --wolf)
+//                 (0 among them), zero audio underruns (verify_gpu --wolf).
+//                 --speed N measures at N guest cycles per sample instead of
+//                 auto pacing
 //
 // --dxc (Windows) compiles the kernels through DXC instead of FXC.
 
@@ -461,7 +463,7 @@ int wolf(Harness& pc)
     }
 
     pc.stepFrames(200);
-    pc.setSpeed(0);
+    pc.setSpeed(static_cast<std::uint32_t>(numberArg("--speed", 0.0)));
     pc.pushScancodes({77});
     pc.startAudio();
     pc.startDisplayTrace();

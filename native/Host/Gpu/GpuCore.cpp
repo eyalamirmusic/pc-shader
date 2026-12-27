@@ -7,6 +7,9 @@
 #include <cstring>
 #include <fstream>
 
+#include <eacp/Core/Platform/Platform.h>
+#include <eacp/GPU/Shader/Dxc.h>
+
 namespace PcShader
 {
 namespace
@@ -32,20 +35,61 @@ std::optional<std::string> jitRecordsSetting()
 #endif
 }
 
-// PCSHADER_JIT set to anything but "" or "0".
+// PCSHADER_JIT: "0" off, anything else on; unset or "" on, unless a mode that
+// is defined by installing nothing was asked for: PCSHADER_JIT_RECORDS or
+// PCSHADER_TRANSLATED_EMPTY (Kernels/InterpreterKernels.cpp).
 bool jitSetting()
 {
 #ifdef __EMSCRIPTEN__
     return false;
 #else
 #if defined(_MSC_VER)
-#pragma warning(suppress : 4996) // getenv
+#pragma warning(push)
+#pragma warning(disable : 4996) // getenv
 #endif
     const char* value = std::getenv("PCSHADER_JIT");
-    return value != nullptr && *value != '\0' && std::strcmp(value, "0") != 0;
+    const char* empty = std::getenv("PCSHADER_TRANSLATED_EMPTY");
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+
+    if (value != nullptr && *value != '\0')
+        return std::strcmp(value, "0") != 0;
+
+    auto translatedEmpty = empty != nullptr && *empty != '\0' && std::strcmp(empty, "0") != 0;
+    return !translatedEmpty && !jitRecordsSetting();
 #endif
 }
+
+// The JIT compiles its kernels from source. On Windows that takes DXC: FXC,
+// which eacp uses without it, does not finish these kernels in reasonable time.
+bool jitCompilerReady()
+{
+    return !eacp::Platform::isWindows()
+           || eacp::GPU::Dxc::load().state == eacp::GPU::Dxc::State::loaded;
+}
+
+// The labelled passes of a finished command buffer; 0 without GPU timestamps.
+double passMilliseconds(eacp::GPU::CommandBuffer& commands)
+{
+    auto total = 0.0;
+
+    for (auto& pass: commands.timings().passes)
+        total += pass.milliseconds;
+
+    return total;
+}
 } // namespace
+
+bool jitRequested()
+{
+    return jitSetting();
+}
+
+bool jitAvailable()
+{
+    return jitSetting() && jitCompilerReady();
+}
 
 GpuCore::GpuCore(std::unique_ptr<InterpreterKernels> kernelsToUse, eacp::GPU::Device& deviceToUse)
     : device(deviceToUse)
@@ -97,8 +141,14 @@ bool GpuCore::prepare(std::string& error)
     if (!kernels->prepare(gpuBuffers, error))
         return false;
 
+    stats = JitStats::create();
+    kernels->setPassTimings(stats != nullptr);
+
     auto records = jitRecordsSetting();
-    auto installs = jitSetting();
+    auto installs = jitAvailable();
+
+    if (jitRequested() && !installs)
+        std::fprintf(stderr, "jit: off (DXC is not loaded), the interpreter runs\n");
 
     if (records || installs)
     {
@@ -108,14 +158,15 @@ bool GpuCore::prepare(std::string& error)
         if (kernels->prepareTranslator(why))
         {
             auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started);
-            std::fprintf(stderr, "jit records: translator kernels ready in %.0f ms\n", ms.count());
+            std::fprintf(stderr, "%s, translator kernels ready in %.0f ms\n",
+                         installs ? "jit: on" : "jit records: on", ms.count());
             translator.emplace();
             recordsDir = records.value_or(std::string {});
             jitInstalls = installs;
         }
         else
         {
-            std::fprintf(stderr, "jit records: off (%s)\n", why.c_str());
+            std::fprintf(stderr, "jit: off (%s), the interpreter runs\n", why.c_str());
         }
     }
 
@@ -211,6 +262,9 @@ void GpuCore::deliverTranslatorJob(Slot& slot)
     if (!job.generate)
         return;
 
+    if (stats)
+        stats->translated(passMilliseconds(*slot.commands));
+
 #ifndef __EMSCRIPTEN__
     // The dump, then the whole out buffer (encodeTranslate).
     auto all = std::vector<std::uint32_t>(translateDumpWords + translateOutBytes / 4);
@@ -263,22 +317,34 @@ bool GpuCore::startJit(const Translator::Job& job,
     auto error = std::string {};
     auto at = static_cast<unsigned long long>(packet);
 
-    if (!translator->current(job))
+    auto reject = [&](const std::string& why)
+    {
+        if (stats)
+            stats->rejected(job, why);
+
         return false;
+    };
+
+    if (!translator->current(job))
+        return reject("superseded before its pass was read");
 
     if (!parseJitDump(words, program, error))
     {
         std::fprintf(stderr, "jit: packet %llu: records rejected (%s)\n", at, error.c_str());
-        return false;
+        return reject(error);
     }
 
     if (program.selected == 0)
-        return false;
+        return reject("the pass selected nothing");
 
     if (program.ops == 0)
     {
         std::fprintf(stderr, "jit: packet %llu: slot %u reused\n", at, program.selected);
-        activateJit(job, program.selected, false);
+
+        if (stats)
+            stats->hit(job, program.selected);
+
+        activateJit(job, program.selected, false, 0);
         return false;
     }
 
@@ -288,14 +354,17 @@ bool GpuCore::startJit(const Translator::Job& job,
     if (!translatedTextFits(textBytes))
     {
         std::fprintf(stderr, "jit: packet %llu: %u bytes of WGSL text, not installed\n", at, textBytes);
-        return false;
+        return reject(std::to_string(textBytes) + " bytes of WGSL text");
     }
 
     if (!kernels->buildJit(program, job.epoch, jitSynchronous, error))
     {
         std::fprintf(stderr, "jit: packet %llu: nothing built (%s)\n", at, error.c_str());
-        return false;
+        return reject(error);
     }
+
+    if (stats)
+        stats->miss(job, program, textBytes);
 
     pendingJit = PendingJit {job, program.selected, packet, slotsDelivered};
 
@@ -312,11 +381,22 @@ void GpuCore::serviceJit()
 {
     while (auto built = kernels->takeJitBuild())
     {
+        if (stats)
+            stats->compiled(*built);
+
         if (!pendingJit || pendingJit->job.epoch != built->ticket)
+        {
+            if (stats)
+                stats->superseded(built->ticket, "a newer build was started");
+
             continue;
+        }
 
         auto pending = *pendingJit;
         pendingJit.reset();
+
+        if (stats && built->ok && !translator->current(pending.job))
+            stats->superseded(built->ticket, "a newer request came");
 
         if (!built->ok)
             std::fprintf(stderr, "jit: request %llu: nothing built (%s)\n",
@@ -324,7 +404,8 @@ void GpuCore::serviceJit()
         else if (!translator->current(pending.job))
             std::fprintf(stderr, "jit: request %llu: superseded, not installed\n",
                          static_cast<unsigned long long>(built->ticket));
-        else if (activateJit(pending.job, pending.selected, true) && !jitSynchronous)
+        else if (activateJit(pending.job, pending.selected, true, slotsDelivered - pending.delivered)
+                 && !jitSynchronous)
             std::fprintf(stderr, "jit: packet %llu: installed %llu packets later\n",
                          static_cast<unsigned long long>(pending.packet),
                          static_cast<unsigned long long>(slotsDelivered - pending.delivered));
@@ -335,16 +416,27 @@ void GpuCore::serviceJit()
 
 // translator.js activate(): the kernel and its op table, then META+1..3 (the
 // compact mode 2, the instruction counters cleared) before the next packet.
-bool GpuCore::activateJit(const Translator::Job& job, std::uint32_t selected, bool built)
+bool GpuCore::activateJit(const Translator::Job& job, std::uint32_t selected, bool built, std::uint64_t packetsWaited)
 {
     // A reused slot keeps the kind it was built as (out[3] is not set then).
     auto compact = false;
     auto error = std::string {};
+    auto started = std::chrono::steady_clock::now();
 
     if (!kernels->activateJit(selected, built, slotsSubmitted, compact, error))
     {
         std::fprintf(stderr, "jit: slot %u: nothing installed (%s)\n", selected, error.c_str());
+
+        if (stats)
+            stats->rejected(job, error);
+
         return false;
+    }
+
+    if (stats)
+    {
+        auto took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started);
+        stats->installed(job, compact, packetsWaited, took.count());
     }
 
     std::uint32_t meta[3] = {compact ? 2u : 0u, 0u, 0u};
@@ -408,6 +500,14 @@ void GpuCore::submit(const PacketRequest& request, PacketDone done)
                            && request.chunks.front().phase != static_cast<std::uint32_t>(TranslatorPhase::Manual);
     slot.translatorEpoch = translator ? translator->epoch() : 0;
     slot.pcmFloats = request.captureAudio ? std::min(request.totalSamples, audioBufFloats) : 0;
+
+    if (stats)
+    {
+        auto* first = request.chunks.empty() ? nullptr : &request.chunks.front();
+        slot.statsTag = stats->tag(first ? first->phase : 0);
+        slot.statsClock = first ? first->cyclesPerSample : 0;
+        slot.statsSamples = request.totalSamples;
+    }
 
     if (slot.hasReport)
         commands.copy(gpuBuffers[BufferId::IndCompFin],
@@ -489,6 +589,12 @@ void GpuCore::deliverOldest()
     }
 #endif
 
+    if (stats)
+    {
+        auto clock = slot.statsClock == 0 && result.hasReport ? result.report.clock : slot.statsClock;
+        stats->packet(slot.statsTag, passMilliseconds(commands), double(clock) * slot.statsSamples);
+    }
+
     auto done = std::move(slot.done);
     slot.done = {};
     oldest = (oldest + 1) % ringSize;
@@ -502,11 +608,20 @@ void GpuCore::deliverOldest()
     if (translator && result.hasReport && slot.translatorFeeds
         && slot.translatorEpoch == translator->epoch())
     {
+        auto before = translator->phase();
         auto job = translator->update(result.report.request, result.report.confirmed);
+
+        if (stats && !job.empty())
+            stats->request(job, before, packet);
 
         // translator.js update(START): install() with no pipeline.
         if (jitInstalls && job.clearProfile)
+        {
             kernels->uninstallJit();
+
+            if (stats)
+                stats->uninstalled();
+        }
 
         if (!job.empty())
             submitTranslatorJob(job, packet);

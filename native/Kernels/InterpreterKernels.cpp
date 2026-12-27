@@ -19,12 +19,13 @@
 // and the 20-byte report (pace_packet's clock, slots, packet size) in
 // IndCompFin at reportOffset. The host only uploads the packet.
 //
-// By default the JIT is off: the host sends phase Idle and ignores the
-// report's translator requests, so the base fast path runs, as in the web's
-// interpreter runs. PCSHADER_JIT_RECORDS and PCSHADER_JIT (Gpu/GpuCore.h)
-// turn on the translator below.
+// Natively the JIT is on by default and uses the translator below. With
+// PCSHADER_JIT=0 (Gpu/GpuCore.h), and always on the web, the host sends phase
+// Idle and ignores the report's translator requests, so the base fast path
+// runs, as in the web's interpreter runs.
 //
-// PCSHADER_TRANSLATED_EMPTY=1 in the environment dispatches the translated
+// PCSHADER_TRANSLATED_EMPTY=1 in the environment (which turns the JIT off
+// unless PCSHADER_JIT asks for it) dispatches the translated
 // fast_exec (FastExecVariant<true, false>, 128 lanes) with no blocks in place
 // of the base fast_main: validate(), the hash tables and the fall-through
 // into the interpreter body run on an empty op table (ram[TRACE_TABLE] = 0,
@@ -243,13 +244,15 @@ public:
         return layout;
     }
 
+    void setPassTimings(bool on) override { passTimings = on; }
+
     void encodePacket(eacp::GPU::CommandBuffer& commands,
                       const InputPacket&,
                       std::uint32_t slots) override
     {
         auto& b = *buffers;
         auto& indCompFin = b[BufferId::IndCompFin];
-        auto pass = commands.beginCompute();
+        auto pass = commands.beginCompute(passTimings ? "packet" : "");
 
         pass.dispatch(coldInit, 1);
 
@@ -329,7 +332,7 @@ public:
     void encodeTranslate(eacp::GPU::CommandBuffer& commands, eacp::GPU::Buffer& dump) override
     {
         {
-            auto pass = commands.beginCompute();
+            auto pass = commands.beginCompute(passTimings ? "translate" : "");
             // Work items, not groups: translator.js's 320 groups of 64.
             pass.dispatch(*scan, 320 * 64);
             pass.dispatch(*generate, 1);
@@ -376,10 +379,17 @@ public:
         auto result = JitBuild {};
         result.ticket = built.ticket;
         result.error = built.error;
+        result.compact = built.program.compact;
+        result.ops = built.program.ops;
+        result.recordMs = built.recordMs;
+        result.libraryMs = built.libraryMs;
+        result.pipelineMs = built.pipelineMs;
         ready.reset();
 
         if (!built.kernel.program)
             return result;
+
+        result.sourceBytes = built.kernel.program->source().source.size();
 
         // Bound and prepared here, on the main device: a worker's compile
         // left the library in its cache and the pipeline in the system's.
@@ -388,6 +398,7 @@ public:
         built.kernel.program->prepare();
         auto prepareMs =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+        result.prepareMs = prepareMs;
 
         if (!built.kernel.program->isValid())
         {
@@ -544,6 +555,7 @@ private:
     // kernel in flight.
     std::unique_ptr<JitCompiler> compiler;
     bool compactActive = false;
+    bool passTimings = false;
     Gen::VgaRender::VgaRender screen;
     bool prepared = false;
     eacp::GPU::TextureFormat preparedFormat = eacp::GPU::TextureFormat::RGBA8Unorm;
@@ -564,6 +576,11 @@ void addInterpreterKernels(eacp::GPU::ShaderWarmUp& warmUp)
         .addNamed<ColdFinish>("cold_finish")
         .addNamed<Compile>("compile_page", Compile::Entry::CompilePage)
         .addNamed<Fast>("fast_main", Fast::Entry::FastMain);
+}
+
+void addTranslatorKernels(eacp::GPU::ShaderWarmUp& warmUp)
+{
+    warmUp.addNamed<Scan>("translate_scan").addNamed<Generate>("translate_generate");
 }
 
 bool interpreterKernelsPrecompiled()

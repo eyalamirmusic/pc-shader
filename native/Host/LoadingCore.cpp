@@ -8,6 +8,10 @@ namespace
 {
 constexpr int barX = 120, barY = 190, barW = 400, barH = 20;
 
+// The IBM PC's 8x8 glyphs for characters 0-127, at F000:FA6E in every BIOS.
+constexpr std::size_t fontOffset = 0xFA6E, fontBytes = 128 * 8;
+constexpr int textScale = 2, glyphSize = 8 * textScale, lineHeight = 28;
+
 void fill(Framebuffer& fb, int x0, int y0, int w, int h, std::uint8_t r, std::uint8_t g, std::uint8_t b)
 {
     for (auto y = std::max(0, y0); y < std::min(fb.height, y0 + h); ++y)
@@ -28,6 +32,15 @@ LoadingCore::LoadingCore()
     screen.height = height;
     screen.rgba.assign(static_cast<std::size_t>(width * height * 4), 0);
     draw();
+}
+
+void LoadingCore::loadBios(std::span<const std::uint8_t> rom)
+{
+    if (rom.size() < fontOffset + fontBytes)
+        return;
+
+    auto glyphs = rom.subspan(fontOffset, fontBytes);
+    font.assign(glyphs.begin(), glyphs.end());
 }
 
 void LoadingCore::writeDisk(std::uint32_t byteOffset, std::span<const std::uint8_t> bytes)
@@ -78,10 +91,45 @@ void LoadingCore::setProgress(float fraction)
     draw();
 }
 
+void LoadingCore::setText(std::string above, std::vector<std::string> below)
+{
+    if (above == textAbove && below == textBelow)
+        return;
+
+    textAbove = std::move(above);
+    textBelow = std::move(below);
+    draw();
+}
+
 void LoadingCore::setFailed()
 {
     failed = true;
     draw();
+}
+
+void LoadingCore::drawLine(const std::string& text, int y)
+{
+    if (font.empty())
+        return;
+
+    auto left = (width - static_cast<int>(text.size()) * glyphSize) / 2;
+
+    for (std::size_t i = 0; i < text.size(); ++i)
+    {
+        auto* glyph = &font[static_cast<std::size_t>(text[i] & 0x7F) * 8];
+
+        for (auto row = 0; row < 8; ++row)
+            for (auto column = 0; column < 8; ++column)
+                if (glyph[row] & (0x80 >> column))
+                    fill(screen,
+                         left + static_cast<int>(i) * glyphSize + column * textScale,
+                         y + row * textScale,
+                         textScale,
+                         textScale,
+                         170,
+                         170,
+                         170);
+    }
 }
 
 void LoadingCore::draw()
@@ -103,6 +151,11 @@ void LoadingCore::draw()
         fill(screen, barX + std::max(0, at), barY, std::min(band + std::min(0, at), barW - std::max(0, at)),
              barH, 170, 170, 170);
     }
+
+    drawLine(textAbove, barY - lineHeight);
+
+    for (std::size_t i = 0; i < textBelow.size(); ++i)
+        drawLine(textBelow[i], barY + barH + 12 + static_cast<int>(i) * lineHeight);
 
     ++screen.version;
 }

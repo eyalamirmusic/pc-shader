@@ -233,6 +233,14 @@ CrtSource PcView::uploadFramebuffer()
 
 void PcView::keyDown(const Graphics::KeyEvent& event)
 {
+    if (onSkip && event.keyCode == Graphics::KeyCode::Escape)
+    {
+        // A copy: skipping clears onSkip.
+        auto skip = onSkip;
+        skip();
+        return;
+    }
+
     if (auto id = Keys::idForKeyCode(event.keyCode))
         machine.input().keyDown(*id);
 

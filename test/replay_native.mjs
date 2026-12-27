@@ -6,9 +6,10 @@
 //                               [--golden test/golden-translated-empty]
 //                               [--mode interp|jit]
 //
-// --mode jit replays the JIT run (runs.jit) instead of the interpreter run; the app needs
-// PCSHADER_JIT=1 in its environment to run the native JIT, whose translator phase replaces
-// the recorded one. Checked: every packet's PcState words 0..18 and 20-byte report,
+// --mode jit replays the JIT run (runs.jit) instead of the interpreter run, on the native
+// JIT, whose translator phase replaces the recorded one. The app gets PCSHADER_JIT=1 for it
+// and 0 for the interpreter run, unless the environment sets PCSHADER_JIT; with
+// PCSHADER_JIT_RECORDS set it is 0 as well (records only). Checked: every packet's PcState words 0..18 and 20-byte report,
 // every PCM sample (bit-exact, or max |delta| <= 1e-6 with a warning), and at each
 // checkpoint the full SHA-256 of state, ram, ems, vram, floppy and hdd, the frame
 // (identical, or <= 1 per channel with a warning) and the 80x25 text.
@@ -53,11 +54,13 @@ fs.writeFileSync(inputsPath, gunzip(run.inputs));
 
 const checkpoints = run.checkpoints;
 const started = Date.now();
+const jit = mode === 'jit' && !process.env.PCSHADER_JIT_RECORDS ? '1' : '0';
+const env = { ...process.env, PCSHADER_JIT: process.env.PCSHADER_JIT || jit };
 try {
   const dxcArgs = option('dxc-args');
   execFileSync(app, ['--headless', '--replay', inputsPath, '--replay-out', out,
     '--replay-checkpoints', checkpoints.map(c => c.packet).join(','),
-    ...(dxcArgs ? ['--dxc-args', dxcArgs] : [])], { stdio: 'inherit' });
+    ...(dxcArgs ? ['--dxc-args', dxcArgs] : [])], { stdio: 'inherit', env });
 } catch (e) {
   console.error(`the app failed: ${e.message}`);
   process.exit(1);

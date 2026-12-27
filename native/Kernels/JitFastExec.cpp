@@ -2,9 +2,14 @@
 
 #include "Generated/FastExec.h"
 
+#include <eacp/Core/Platform/Platform.h>
+
+#include <cstdlib>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace PcShader
 {
@@ -16,6 +21,30 @@ using Wgsl::wgslDiv;
 using Wgsl::wgslShl;
 using Wgsl::wgslShr;
 using State = Gen::Layout::PcState;
+
+// Whether the label switch is recorded as a tree of ifs: on Linux (Vulkan) as
+// the generated kernels decide (Wgsl::switchTree), a switch on Metal and
+// D3D12, unless PCSHADER_JIT_SWITCH_TREE says 0 or 1.
+bool labelSwitchAsTree(const std::vector<JitCase>& cases)
+{
+#if defined(_MSC_VER)
+#pragma warning(suppress : 4996) // getenv
+#endif
+    const char* value = std::getenv("PCSHADER_JIT_SWITCH_TREE");
+
+    if (value != nullptr && *value != '\0')
+        return std::strcmp(value, "0") != 0;
+
+    if (!eacp::Platform::isLinux())
+        return false;
+
+    auto values = std::size_t {0};
+
+    for (auto& entry: cases)
+        values += entry.paired ? 2 : 1;
+
+    return Wgsl::switchTree(unsigned(values));
+}
 
 // The translated fast_main with `program`'s blocks at TRANSLATED_BLOCKS. The
 // comments name the translate.wgsl function each part mirrors.
@@ -45,19 +74,11 @@ protected:
         bail = &bailVar;
         auto label = this->var(s->tag.get() >> 20u);
 
-        auto cases = SwitchCases {};
+        if (labelSwitchAsTree(program->cases))
+            labelTree(label);
+        else
+            labelSwitch(label);
 
-        for (auto& entry: program->cases)
-        {
-            if (entry.paired)
-                cases.add(eacp::GPU::caseOf({std::int64_t(entry.block), std::int64_t(entry.pairedBlock)},
-                                            [this, entry, &label] { pairCase(entry, label.get()); }));
-            else
-                cases.add(eacp::GPU::caseOf(std::int64_t(entry.block), [this, entry] { singleCase(entry.block); }));
-        }
-
-        cases.add(eacp::GPU::defaultCase([this] { *bail = true; }));
-        this->switchOn(label.get(), cases);
         this->ifThen(!bail->get(), [this] { this->continueLoop(); });
         bail = nullptr;
         s = nullptr;
@@ -116,6 +137,144 @@ private:
     }
 
     // ---- dispatch() ------------------------------------------------------
+
+    // The cases as a switch.
+    void labelSwitch(Var<UInt>& label)
+    {
+        auto cases = SwitchCases {};
+
+        for (auto& entry: program->cases)
+        {
+            if (entry.paired)
+                cases.add(eacp::GPU::caseOf({std::int64_t(entry.block), std::int64_t(entry.pairedBlock)},
+                                            [this, entry, &label] { pairCase(entry, label.get()); }));
+            else
+                cases.add(eacp::GPU::caseOf(std::int64_t(entry.block), [this, entry] { singleCase(entry.block); }));
+        }
+
+        cases.add(eacp::GPU::defaultCase([this] { *bail = true; }));
+        this->switchOn(label.get(), cases);
+    }
+
+    static constexpr auto noCase = std::size_t(-1);
+
+    // Labels from `first` up to the next segment's run `clause`: an index
+    // into program->cases, or noCase for the default.
+    struct Segment
+    {
+        std::uint32_t first = 0;
+        std::size_t clause = noCase;
+    };
+
+    // The cases as a balanced tree of ifs, as the generated kernels lower
+    // theirs (translate.py if_tree_lines). A case's body is inside a one-trip
+    // loop, so its breaks stay within it here as they do in a switch. A pair
+    // whose blocks are not neighbours is reached from two leaves: those only
+    // set its number, and a second tree over the numbers records it once.
+    void labelTree(Var<UInt>& label)
+    {
+        auto clauses = std::map<std::uint32_t, std::size_t> {};
+
+        for (std::size_t i = 0; i < program->cases.size(); ++i)
+        {
+            auto& entry = program->cases[i];
+            clauses.emplace(entry.block, i);
+
+            if (entry.paired)
+                clauses.emplace(entry.pairedBlock, i);
+        }
+
+        auto segments = std::vector<Segment> {};
+        auto next = std::uint32_t {0};
+        auto add = [&](std::uint32_t first, std::size_t clause)
+        {
+            if (segments.empty() || segments.back().clause != clause)
+                segments.push_back({first, clause});
+        };
+
+        for (auto [value, clause]: clauses)
+        {
+            if (value > next)
+                add(next, noCase);
+
+            add(value, clause);
+            next = value + 1;
+        }
+
+        add(next, noCase);
+
+        auto leaves = std::map<std::size_t, unsigned> {};
+
+        for (auto& segment: segments)
+            ++leaves[segment.clause];
+
+        auto numbers = std::map<std::size_t, unsigned> {};
+        auto shared = std::vector<Segment> {{0, noCase}};
+
+        for (auto [clause, count]: leaves)
+        {
+            if (clause == noCase || count == 1)
+                continue;
+
+            auto number = unsigned(shared.size());
+            numbers.emplace(clause, number);
+            shared.push_back({number, clause});
+        }
+
+        auto runCase = [&](std::size_t clause)
+        {
+            auto entry = program->cases[clause];
+
+            if (entry.paired)
+                pairCase(entry, label.get());
+            else
+                singleCase(entry.block);
+        };
+
+        auto clauseNumber = this->var(u(0));
+
+        ifTree(label,
+               segments,
+               0,
+               segments.size(),
+               [&](std::size_t clause)
+               {
+                   if (clause == noCase)
+                       *bail = true;
+                   else if (auto number = numbers.find(clause); number != numbers.end())
+                       clauseNumber = u(number->second);
+                   else
+                       runCase(clause);
+               });
+
+        if (numbers.empty())
+            return;
+
+        this->ifThen(clauseNumber.get() != 0u,
+                     [&] { ifTree(clauseNumber, shared, 1, shared.size(), runCase); });
+    }
+
+    // Runs leaf(clause) of the one of segments [begin, end) that holds
+    // `selector`, which must be in one of them.
+    template <typename Leaf>
+    void ifTree(Var<UInt>& selector,
+                const std::vector<Segment>& segments,
+                std::size_t begin,
+                std::size_t end,
+                const Leaf& leaf)
+    {
+        if (end - begin == 1)
+        {
+            leaf(segments[begin].clause);
+            return;
+        }
+
+        auto middle = begin + (end - begin) / 2;
+        this->ifThen(
+            selector.get() < segments[middle].first,
+            [&] { ifTree(selector, segments, begin, middle, leaf); },
+            [&] { ifTree(selector, segments, middle, end, leaf); });
+    }
 
     void singleCase(unsigned i)
     {

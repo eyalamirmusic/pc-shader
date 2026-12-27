@@ -72,6 +72,11 @@ public:
                               const InputPacket& packet,
                               std::uint32_t slots) = 0;
 
+    // Whether encodePacket and encodeTranslate label their compute pass, so
+    // CommandBuffer::timings() reports its GPU time (JitStats.h). Off unless
+    // asked: an unlabelled pass takes no timestamps.
+    virtual void setPassTimings(bool) {}
+
     // The format and sample count of the target encodeDisplay draws into
     // (the CRT scene's offscreen vga target: RGBA8, one sample), which the
     // display pipeline is built for. Called before the first frame.
@@ -119,6 +124,11 @@ public:
         std::uint64_t ticket = 0;
         bool ok = false; // ready to activate: activateJit(.., true, ..)
         std::string error;
+        // What was built and what it cost (JitStats.h).
+        bool compact = false;
+        std::uint32_t ops = 0;
+        std::size_t sourceBytes = 0;
+        double recordMs = 0, libraryMs = 0, pipelineMs = 0, prepareMs = 0;
     };
 
     // A finished build, prepared on the main device (fast once a worker
@@ -157,6 +167,10 @@ std::unique_ptr<InterpreterKernels> makeInterpreterKernels();
 // worker into the device's ShaderLibraryCache and prepare() finds them there
 // (App/KernelLoader.h). Also defined by pcshader-kernels.
 void addInterpreterKernels(eacp::GPU::ShaderWarmUp& warmUp);
+
+// The same for the programs prepareTranslator() builds, when the JIT runs
+// (jitAvailable(), GpuCore.h).
+void addTranslatorKernels(eacp::GPU::ShaderWarmUp& warmUp);
 
 // Whether every compute kernel prepare() builds has D3D12 blobs embedded
 // (Kernels/KernelShaderSet.cpp, compiled at build time on Windows) for the

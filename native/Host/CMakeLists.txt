@@ -24,6 +24,7 @@ if (EACP_HAS_GPU)
     add_library(pcshader-host-gpu STATIC
             Gpu/GpuBuffers.h Gpu/GpuBuffers.cpp
             Gpu/InterpreterKernels.h
+            Gpu/JitStats.h Gpu/JitStats.cpp
             Gpu/GpuCore.h Gpu/GpuCore.cpp)
 
     target_include_directories(pcshader-host-gpu PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")

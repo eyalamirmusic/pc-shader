@@ -19,13 +19,21 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
 - Results: replays are bit-exact on Metal, Vulkan and D3D12. E2E passes on Studio, Linux
   and Windows. Windows launches on precompiled DXIL. Older speed figures (not re-measured, the boxes were down): Windows 3.9-6
   MIPS, web on Studio ~1.9 MIPS.
-- The JIT works natively behind `PCSHADER_JIT=1` (not on by default). JIT replays of bios
-  and dos are bit-exact against the web JIT goldens on Metal and Vulkan. Windows is
-  untested (the boxes were down).
+- The JIT is on by default in the native app on macOS, Windows and Linux (2026-12-26). The
+  interpreter runs until a kernel is ready and wherever the JIT cannot run. JIT replays of
+  bios and dos are bit-exact against the web JIT goldens on Metal, Vulkan and D3D12. The
+  EDSL web build has no JIT.
+- JIT environment variables (native only):
+  - `PCSHADER_JIT`: unset or 1 on, 0 off. Unset with `PCSHADER_TRANSLATED_EMPTY` or
+    `PCSHADER_JIT_RECORDS` set is off, since those modes install nothing.
+  - `PCSHADER_JIT_SWITCH_TREE=0|1`: the block switch as a tree of ifs. Default on for
+    Vulkan/Linux, off for Metal and D3D12.
+  - `PCSHADER_JIT_STATS=1`: logs compiles, installs and packet cost per kernel.
+  - `PCSHADER_JIT_RECORDS=1|DIR`: dumps the micro-op records.
 - Release speed, JIT off → on:
   - MIPS tight/pairs/loops: Studio 2.4/1.8/2.1 → 7.5/7.9/4.2; Linux 1.3/0.9/0.7 →
     6.0/6.4/1.6.
-  - Wolf3D: Studio 21-24 → 31-39 fps; Linux 6.4 → 2.8 fps (worse).
+  - Wolf3D fps: Studio 24-26 → 38-41; Windows ~31 → 40-43; Linux 3.6-5.6 → 10-15.
 - Details and numbers: `native/Spike/RESULTS.md`.
 
 ## Shape
@@ -110,8 +118,9 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
 - Startup:
   - The emulator boots straight away on the precompiled interpreter. JIT code switches in as
     it's ready, as the web version already does.
-  - On Windows, DXC downloads in the background with the async fetch. When it finishes, the
-    app points EACP at that copy and loads it. If the download fails, FXC is used.
+  - On Windows, the first launch shows the loading screen while DXC downloads with the async
+    fetch, then points EACP at that copy and loads it. If the download fails, stalls or is
+    skipped, the precompiled interpreter runs without the JIT.
   - EACP's waiting-screen example (with a progress bar) covers anything that has to block,
     such as a first launch with no precompiled kernels or the FXC fallback.
   - Done (orch/async-dxc): packets are submitted asynchronously, and the app opens on a
@@ -123,7 +132,7 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
   - Done: all six WGSL files, through `wgsl2edsl` rather than by hand. Parity tests. Native
     host with pacing, async packets on a 4-slot ring, GPU-side ingest, pacing and speaker,
     and a headless mode. Loading screen with background kernel compile. Async DXC download.
-  - Done: the JIT, behind `PCSHADER_JIT=1`. Built in order:
+  - Done: the JIT, on by default natively (`PCSHADER_JIT=0` turns it off). Built in order:
     - The translated FastExec variant and hook (`wgsl2edsl --variant/--hook`).
       `PCSHADER_TRANSLATED_EMPTY=1` is verified against web goldens in
       `test/golden-translated-empty` (web capture mode `?capture&translated-empty`).
@@ -136,12 +145,22 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
     - `JitCompiler` compiles asynchronously on a worker with its own device and swaps at a
       packet boundary. Replays run it synchronously. Replaced kernels are freed after
       in-flight packets finish. The web's 512 KiB size guard is computed from tokens.
-  - Left (JIT): Windows untested. The JIT is opt-in. Wolf3D e2e still fails its max-gap check by 1-10 ms
+    - The block switch is a tree of ifs on Vulkan/Linux, which makes the JIT faster than the
+      interpreter there.
+    - On Windows the JIT needs DXC (`App/DxcForJit.h`). The app loads a cached copy at
+      launch. Without one, the first launch keeps the loading screen up while DXC downloads
+      and then has the JIT at once. An error, 15 s without progress or Esc starts the
+      interpreter instead; the download goes on in the background for the next launch.
+      A cached copy that does not load is deleted and downloaded again.
+      For tests, `PCSHADER_DXC_DIR` replaces the cache directory and `PCSHADER_DXC_URL` the
+      release URL.
+  - Left (JIT): a persistent cache of translated kernels. Windows spends 11-19 s compiling
+    per Wolf3D run, and the same kernels recur. Wolf3D e2e still fails its max-gap check
     with the JIT on or off, plus one underrun that also happens with it off (probably at
-    startup). Studio reaches Wolf3D at 31-39 fps with the JIT on.
-  - Done: precompiled DXIL at build time. The Windows build embeds the kernels' DXIL, so a
-    launch has its kernels in ~1.1 s instead of 60-85 s, with no DXC download. Runtime
-    DXC remains the fallback when the blobs are missing or stale.
+    startup).
+  - Done: precompiled DXIL at build time. The Windows build embeds the interpreter kernels'
+    DXIL, so they need no DXC at launch (kernels in ~1 s instead of 60-85 s, with
+    the JIT on or off). Runtime DXC remains the fallback when the blobs are missing or stale.
   - Fixed: the D3D12 divergence. `pc_cpu` bound 9 storage buffers and D3D12's root
     signature dropped the 9th. `wgsl2edsl` now emits one kernel per entry point, binding
     only the buffers it uses, and refuses more than 8. Windows replays are bit-exact.
@@ -150,8 +169,7 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
     the Studio). With them, parity passes on Vulkan and D3D12.
   - Fixed: disks mounted during the loading screen survive startup.
   - Left: Linux speed. With the JIT off it is about 1.9-3x slower than Studio in MIPS. With
-    the JIT on it gains raw speed (6.0/6.4/1.6 MIPS) but Wolf3D gets slower (6.4 → 2.8 fps);
-    translated kernels appear slow on Mesa.
+    the JIT and its switch tree Wolf3D runs at 10-15 fps, still below the 30 fps target.
 
 ## Phase 3: audio and input
 
@@ -182,8 +200,8 @@ moves to the EDSL as well, as a build target. This fork is not connected to the 
 - Status: mostly done. The E2E suite (`native/Tests/E2E`) and the golden replay test pass on
   Studio, Linux and Windows. Left: the Wolf3D e2e check. It fails even with the JIT
   off: max frame gap 1-10 ms over the 66.67 ms limit, and one underrun, probably at startup
-  (counted from audio start, including the 4 s warm-up). The fps target itself is met on
-  Studio with `PCSHADER_JIT=1` (31-39 fps); Linux drops to 2.8 and Windows is untested.
+  (counted from audio start, including the 4 s warm-up). The fps target itself is met with
+  the default JIT on Studio (38-41 fps) and Windows (40-43); Linux reaches 10-15.
 
 ## Phase 6: web version on the EDSL
 

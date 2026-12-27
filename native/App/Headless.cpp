@@ -106,7 +106,8 @@ void type(InputState& input, const std::string& text)
 
 #if PCSHADER_HAS_KERNELS
 // --dxc: compile through DXC on D3D12 (fetched into eacp's per-user cache,
-// blocking), with --dxc-args "<args>" in place of eacp's default -O1.
+// blocking), with --dxc-args "<args>" in place of eacp's default -O1. On
+// Windows the JIT runs only with it.
 void enableDxcIfAsked()
 {
     if (!hasArg("--dxc"))
@@ -142,6 +143,10 @@ std::unique_ptr<EmulatorCore> makeCore()
     {
         auto warmUp = GPU::ShaderWarmUp {};
         addInterpreterKernels(warmUp);
+
+        if (jitAvailable())
+            addTranslatorKernels(warmUp);
+
         warmUp.start();
 
         while (!warmUp.progress().isFinished())

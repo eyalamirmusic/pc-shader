@@ -70,6 +70,10 @@ public:
     // Status, for the window title: packets a second and the guest's clock.
     std::function<void(const std::string&)> onStatus = [](const std::string&) {};
 
+    // While set, Esc calls it instead of reaching the guest (the loading
+    // screen's skip key).
+    std::function<void()> onSkip;
+
     // --smoke: quit after this many refreshes, printing what ran.
     void quitAfter(int frames) { smokeFrames = frames; }
 

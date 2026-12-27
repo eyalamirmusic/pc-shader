@@ -34,7 +34,11 @@
 // jit.<packet>.bin (Translator.h translateDumpWords: the layout of
 // test/capture_golden.mjs --records), <packet> counting delivered packets.
 //
-// PCSHADER_JIT (opt in; native only) is the JIT itself (step 3): the same
+// PCSHADER_JIT (native only; on unless it is 0, or unset with
+// PCSHADER_JIT_RECORDS or PCSHADER_TRANSLATED_EMPTY set) is the JIT itself
+// (step 3). The interpreter runs instead where the translator's kernels do
+// not build, on Windows without DXC, and for a translated kernel that does
+// not compile; the web build never runs it. The same
 // translator, and each pass's answer is installed as translator.js finish()
 // installs it, the translated kernel built from the records
 // (Kernels/JitFastExec.h). As on the web, the compile is asynchronous: a
@@ -45,12 +49,16 @@
 // is delivered, so it runs from the next packet on (replays). A pass whose
 // WGSL text would exceed the web's 512 KiB buffer installs nothing, as on the
 // web. Combines with PCSHADER_JIT_RECORDS (a directory for the dumps).
+//
+// PCSHADER_JIT_STATS (opt in; native only) logs what the JIT did and what
+// packets cost under each kernel (JitStats.h), with the JIT on or off.
 
 #include "../EmulatorCore.h"
 #include "../JitProgram.h"
 #include "../Translator.h"
 #include "GpuBuffers.h"
 #include "InterpreterKernels.h"
+#include "JitStats.h"
 
 #ifdef __EMSCRIPTEN__
 #include "WebReadback.h"
@@ -63,6 +71,12 @@
 
 namespace PcShader
 {
+// Whether PCSHADER_JIT asks for the JIT (see above), and whether a GpuCore
+// prepared now would run it: on Windows, only with DXC enabled and loaded.
+// The second loads an enabled DXC, so call it on the main thread.
+bool jitRequested();
+bool jitAvailable();
+
 class GpuCore final : public EmulatorCore
 {
 public:
@@ -152,6 +166,10 @@ private:
         std::optional<Translator::Job> jitJob;
         std::uint64_t jitPacket = 0;
         std::unique_ptr<eacp::GPU::Buffer> jitDump;
+        // For `stats` only: the kernel the packet runs, its samples and its
+        // guest clock (0: auto-paced, in its report).
+        JitStats::Tag statsTag;
+        std::uint32_t statsSamples = 0, statsClock = 0;
     };
 
     // Where in a slot's readback buffer the report and the PCM land.
@@ -169,7 +187,8 @@ private:
                   std::span<const std::uint32_t> outWords,
                   std::uint64_t packet);
     void serviceJit();
-    bool activateJit(const Translator::Job& job, std::uint32_t selected, bool built);
+    // `packetsWaited`: ring slots delivered since the build began, for `stats`.
+    bool activateJit(const Translator::Job& job, std::uint32_t selected, bool built, std::uint64_t packetsWaited);
 
     eacp::GPU::Device& device;
     GpuBuffers gpuBuffers;
@@ -197,6 +216,8 @@ private:
         std::uint64_t delivered = 0;
     };
     std::optional<PendingJit> pendingJit;
+
+    std::unique_ptr<JitStats> stats; // PCSHADER_JIT_STATS, else null
 
     std::optional<RenderUniform> viewWritten;
 };

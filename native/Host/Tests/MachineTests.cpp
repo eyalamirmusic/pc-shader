@@ -231,6 +231,35 @@ auto loadingScreen = test("LoadingCore/silenceAndAProgressBar") = []
     check(!lit(500));
 };
 
+auto loadingText = test("LoadingCore/drawsTextInTheBiosFont") = []
+{
+    auto core = LoadingCore {};
+    auto* fb = core.framebuffer();
+    auto litBelowTheBar = [&]
+    {
+        auto count = 0;
+
+        for (auto y = 214; y < fb->height; ++y)
+            for (auto x = 0; x < fb->width; ++x)
+                count += fb->rgba[static_cast<std::size_t>((y * fb->width + x) * 4)] != 0;
+
+        return count;
+    };
+
+    // Without a ROM there is no font, and the bar stands alone.
+    core.setText("above", {"A"});
+    check(litBelowTheBar() == 0);
+
+    auto rom = std::vector<std::uint8_t>(65536, 0);
+    std::fill_n(rom.begin() + 0xFA6E + 'A' * 8, 8, std::uint8_t {0xF0});
+    core.loadBios(rom);
+    core.setText("above", {"AA"});
+    check(litBelowTheBar() == 2 * 32 * 4);
+
+    core.setText({}, {});
+    check(litBelowTheBar() == 0);
+};
+
 auto machineKeys = test("Machine/keysReachTheCoreAndTheSpeaker") = []
 {
     auto rig = Rig {};

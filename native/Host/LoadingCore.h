@@ -19,7 +19,8 @@ public:
     LoadingCore();
 
     std::string name() const override { return "LoadingCore (kernels compiling)"; }
-    void loadBios(std::span<const std::uint8_t>) override {}
+    // Keeps the ROM's 8x8 font, which setText draws with.
+    void loadBios(std::span<const std::uint8_t> rom) override;
     // The disks mounted meanwhile are kept, for Machine::setCore to hand to
     // the real core.
     void writeDisk(std::uint32_t byteOffset, std::span<const std::uint8_t> bytes) override;
@@ -29,10 +30,18 @@ public:
 
     // 0..1, or below 0 for work whose length is unknown (a moving band).
     void setProgress(float fraction);
+    // One line above the bar and any number below it, centred, at most 40
+    // ASCII characters each. Empty (the default) draws the bar alone.
+    void setText(std::string above, std::vector<std::string> below);
     void setFailed();
 
 private:
     void draw();
+    void drawLine(const std::string& text, int y);
+
+    std::vector<std::uint8_t> font;
+    std::string textAbove;
+    std::vector<std::string> textBelow;
 
     float progress = -1.f;
     bool failed = false;

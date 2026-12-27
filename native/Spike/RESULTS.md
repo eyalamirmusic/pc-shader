@@ -397,3 +397,21 @@ the WGSL page offers, so `node test/verify_gpu.mjs --edsl` runs against the EDSL
 Speed against the WGSL web version (Studio): tight loop 2.2 MIPS vs 34; Wolfenstein 3D under
 load 8.7 MHz vs 18 (0.48x). Closing the gap needs the JIT. Open: an idle guest (HLT at the DOS prompt) costs as much GPU time per packet
 as a running one on the EDSL web build.
+
+## The JIT on by default (2026-12-26)
+
+`PcShaderE2E wolf`, Release, page flips per second:
+
+| Box | JIT off | JIT on |
+|---|---|---|
+| Studio (Metal) | 24-26 | 38-41 |
+| Windows (D3D12, DXC) | ~31 | 40-43 |
+| Linux (Asahi, Vulkan) | 3.6-5.6 | 10-15 |
+
+- **Switch tree:** the Linux figure needs the translated kernels' block switch as a tree of
+  ifs (`PCSHADER_JIT_SWITCH_TREE`, on by default there only). Without it the JIT gets
+  2.8-3.5 fps, slower than the interpreter.
+- **Tried and removed:** bringing the previous translated kernel back while its replacement
+  is built ("JIT resume"). It gained no fps, and the Windows menu got 13% slower.
+- **Next:** Windows spends 11-19 s compiling per run, and the same kernels recur. A
+  persistent cache of translated kernels is the suggested next step.
